@@ -1,0 +1,228 @@
+"""Configuration loading with YAML defaults and environment variable overrides."""
+
+from __future__ import annotations
+
+import os
+import re
+from pathlib import Path
+from typing import Any
+
+import yaml
+from pydantic import BaseModel, Field
+
+_ENV_EXPR = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-(.*?))?\}")
+
+
+def _expand_env(value: Any) -> Any:
+    if isinstance(value, str):
+        return _ENV_EXPR.sub(lambda m: os.environ.get(m.group(1), m.group(2) or ""), value)
+    if isinstance(value, list):
+        return [_expand_env(item) for item in value]
+    if isinstance(value, dict):
+        return {k: _expand_env(v) for k, v in value.items()}
+    return value
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None or raw == "":
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+class ServerConfig(BaseModel):
+    host: str = "0.0.0.0"
+    port: int = 8000
+    cors_origins: list[str] = Field(default_factory=lambda: ["*"])
+
+
+class EmotionsConfig(BaseModel):
+    profile_path: str = "config/emotions.default.json"
+    profile_name: str = "demo_9state"
+    prompt_template: str = "runtime/prompts/emotion.tmpl"
+
+
+class OpenAIWhisperConfig(BaseModel):
+    base_url: str = "https://api.openai.com/v1"
+    api_key: str = ""
+    model: str = "whisper-1"
+    language: str = "zh"
+
+
+class SenseVoiceLocalConfig(BaseModel):
+    url: str = "http://127.0.0.1:50000/api/v1/asr"
+
+
+class ASRConfig(BaseModel):
+    enabled: bool = False
+    provider: str = "off"
+    openai_whisper: OpenAIWhisperConfig = Field(default_factory=OpenAIWhisperConfig)
+    sensevoice_local: SenseVoiceLocalConfig = Field(default_factory=SenseVoiceLocalConfig)
+
+
+class OpenAICompatLLMConfig(BaseModel):
+    base_url: str = "https://api.openai.com/v1"
+    api_key: str = ""
+    model: str = "gpt-4o-mini"
+    temperature: float = 0.7
+    timeout_s: float = 30.0
+    system_prompt: str = (
+        "You are TalkAlive, a helpful, concise, real-time digital human assistant. "
+        "Respond naturally in conversational speech."
+    )
+
+
+class LLMConfig(BaseModel):
+    provider: str = "openai_compat"
+    openai_compat: OpenAICompatLLMConfig = Field(default_factory=OpenAICompatLLMConfig)
+
+
+class EdgeTTSConfig(BaseModel):
+    voice: str = "zh-CN-XiaoxiaoNeural"
+    rate: str = "+0%"
+
+
+class OpenAITTSConfig(BaseModel):
+    base_url: str = "https://api.openai.com/v1"
+    api_key: str = ""
+    model: str = "tts-1"
+    voice: str = "alloy"
+
+
+class TTSConfig(BaseModel):
+    enabled: bool = True
+    provider: str = "edge_tts"
+    edge_tts: EdgeTTSConfig = Field(default_factory=EdgeTTSConfig)
+    openai_tts: OpenAITTSConfig = Field(default_factory=OpenAITTSConfig)
+
+
+class LiveTalkingClientConfig(BaseModel):
+    base_url: str = "http://127.0.0.1:8010"
+    pcm_v1_enabled: bool = True
+    ice_servers: list[dict[str, Any]] = Field(
+        default_factory=lambda: [{"urls": ["stun:stun.l.google.com:19302"]}]
+    )
+
+
+class LipSyncConfig(BaseModel):
+    backend: str = "mock"
+    livetalking: LiveTalkingClientConfig = Field(default_factory=LiveTalkingClientConfig)
+
+
+class LocalDocsConfig(BaseModel):
+    docs_dir: str = "examples/knowledge"
+    top_k: int = 3
+
+
+class KnowledgeConfig(BaseModel):
+    enabled: bool = True
+    provider: str = "local_docs"
+    local_docs: LocalDocsConfig = Field(default_factory=LocalDocsConfig)
+
+
+class TimeToolConfig(BaseModel):
+    enabled: bool = True
+    timezone: str = "Asia/Shanghai"
+
+
+class WebhookToolConfig(BaseModel):
+    enabled: bool = False
+    allowed_hosts: list[str] = Field(default_factory=list)
+    timeout_s: float = 8.0
+
+
+class BuiltinToolsConfig(BaseModel):
+    get_current_time: TimeToolConfig = Field(default_factory=TimeToolConfig)
+    http_webhook: WebhookToolConfig = Field(default_factory=WebhookToolConfig)
+
+
+class ToolsConfig(BaseModel):
+    enabled: bool = True
+    thinking_trigger_ms: int = 450
+    builtins: BuiltinToolsConfig = Field(default_factory=BuiltinToolsConfig)
+
+
+class TalkAliveConfig(BaseModel):
+    server: ServerConfig = Field(default_factory=ServerConfig)
+    emotions: EmotionsConfig = Field(default_factory=EmotionsConfig)
+    asr: ASRConfig = Field(default_factory=ASRConfig)
+    llm: LLMConfig = Field(default_factory=LLMConfig)
+    tts: TTSConfig = Field(default_factory=TTSConfig)
+    lipsync: LipSyncConfig = Field(default_factory=LipSyncConfig)
+    knowledge: KnowledgeConfig = Field(default_factory=KnowledgeConfig)
+    tools: ToolsConfig = Field(default_factory=ToolsConfig)
+
+    @property
+    def active_asr_provider(self) -> str:
+        return self.asr.provider if self.asr.enabled else "off"
+
+    @property
+    def active_tts_provider(self) -> str:
+        return self.tts.provider if self.tts.enabled else "off"
+
+    @property
+    def active_knowledge_provider(self) -> str:
+        return self.knowledge.provider if self.knowledge.enabled else "off"
+
+    @property
+    def active_lipsync_provider(self) -> str:
+        return "mock" if self.lipsync.backend == "mock" else "livetalking"
+
+
+def repo_root() -> Path:
+    return Path(__file__).resolve().parent.parent
+
+
+def resolve_repo_path(relative_or_abs: str | Path) -> Path:
+    p = Path(relative_or_abs)
+    return p if p.is_absolute() else (repo_root() / p)
+
+
+def load_config(path: str | Path | None = None) -> TalkAliveConfig:
+    env_path = os.environ.get("TALKALIVE_CONFIG")
+    cfg_path = Path(path or env_path or (repo_root() / "config" / "talkalive.example.yaml"))
+    raw: dict[str, Any] = {}
+    if cfg_path.is_file():
+        loaded = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
+        if isinstance(loaded, dict):
+            raw = _expand_env(loaded)
+
+    cfg = TalkAliveConfig.model_validate(raw)
+
+    # Explicit environment overrides for 60s quickstart and container profiles
+    if "ASR_PROVIDER" in os.environ:
+        cfg.asr.provider = os.environ["ASR_PROVIDER"].strip()
+        cfg.asr.enabled = cfg.asr.provider != "off"
+    if "ASR_ENABLED" in os.environ:
+        cfg.asr.enabled = _env_bool("ASR_ENABLED", cfg.asr.enabled)
+
+    if "TTS_PROVIDER" in os.environ:
+        cfg.tts.provider = os.environ["TTS_PROVIDER"].strip()
+        cfg.tts.enabled = cfg.tts.provider != "off"
+    if "TTS_ENABLED" in os.environ:
+        cfg.tts.enabled = _env_bool("TTS_ENABLED", cfg.tts.enabled)
+
+    if "LIPSYNC_BACKEND" in os.environ:
+        cfg.lipsync.backend = os.environ["LIPSYNC_BACKEND"].strip()
+    if "LIVETALKING_URL" in os.environ:
+        cfg.lipsync.livetalking.base_url = os.environ["LIVETALKING_URL"].strip()
+
+    if "KNOWLEDGE_ENABLED" in os.environ:
+        cfg.knowledge.enabled = _env_bool("KNOWLEDGE_ENABLED", cfg.knowledge.enabled)
+    if "TOOLS_ENABLED" in os.environ:
+        cfg.tools.enabled = _env_bool("TOOLS_ENABLED", cfg.tools.enabled)
+
+    if "OPENAI_API_KEY" in os.environ:
+        key = os.environ["OPENAI_API_KEY"].strip()
+        cfg.llm.openai_compat.api_key = key
+        cfg.asr.openai_whisper.api_key = key
+        cfg.tts.openai_tts.api_key = key
+    if "OPENAI_BASE_URL" in os.environ:
+        url = os.environ["OPENAI_BASE_URL"].strip()
+        cfg.llm.openai_compat.base_url = url
+        cfg.asr.openai_whisper.base_url = url
+        cfg.tts.openai_tts.base_url = url
+    if "OPENAI_MODEL" in os.environ:
+        cfg.llm.openai_compat.model = os.environ["OPENAI_MODEL"].strip()
+
+    return cfg

@@ -1,0 +1,47 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Environment & local secrets
+.env
+.env.*
+!.env.example
+config/talkalive.local.yaml
+
+# Model weights & large binary assets (never commit weights)
+weights/
+models/
+checkpoints/
+*.pth
+*.pt
+*.ckpt
+*.onnx
+*.safetensors
+*.bin
+*.pkl
+*.tar.gz
+*.zip
+*.mp4
+*.mov
+*.wav
+*.mp3
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+.vscode/
+.idea/

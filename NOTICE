@@ -1,0 +1,34 @@
+TalkAlive
+Copyright 2026 TalkAlive Contributors
+
+This product includes software developed by the TalkAlive project
+under the Apache License, Version 2.0.
+
+========================================================================
+Upstream Attribution: LiveTalking
+========================================================================
+
+The GPU LipSync backend under `backends/livetalking/` (integrated in Stage 2)
+is derived from `lipku/LiveTalking`:
+  - Upstream Repository: https://github.com/lipku/LiveTalking
+  - Upstream License: Apache License, Version 2.0
+  - Upstream Attribution: Public demonstrations and derivative deployments
+    using LiveTalking should acknowledge the upstream LiveTalking project.
+
+Planned and applied incremental modifications in `backends/livetalking/`
+relative to upstream `lipku/LiveTalking`:
+  1. Low-latency PCM v1 WebSocket ingest (`/api/pcm_stream`) with 20 ms
+     (320-sample) framed packets, 32,000-sample sliding backpressure window,
+     and `pcm.begin` / `pcm.end` / `pcm.cancel` / `pcm.progress` / `pcm.drained`
+     control/feedback messages.
+  2. Frame-anchor seamless avatar switching (`/set_avatar` with `immediate`
+     support: immediate frame-0 start from resting poses, atomic N-1 -> 0
+     transition between active speaking poses).
+  3. MuseTalk 1.5 inference integration updates (PIL RGB frame loading,
+     LANCZOS4 + USM paste-back refinement, PCM v1 compatibility, and removal
+     of inference-unused SyncNet dependencies).
+  4. Optional experimental QuickTalk backend support gated behind explicit
+     `ENABLE_QUICKTALK=1` opt-in.
+
+All retained upstream source files keep their original Apache-2.0 copyright
+headers and carry prominent modification notices per Apache-2.0 Section 4(b).

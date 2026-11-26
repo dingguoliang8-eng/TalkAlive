@@ -1,0 +1,40 @@
+services:
+  talkalive-mock:
+    image: python:3.12-slim
+    profiles: ["mock"]
+    working_dir: /app
+    volumes:
+      - .:/app
+    ports:
+      - "${TALKALIVE_PORT:-8000}:8000"
+    environment:
+      LIPSYNC_BACKEND: mock
+      ASR_PROVIDER: "${ASR_PROVIDER:-off}"
+      TTS_PROVIDER: "${TTS_PROVIDER:-edge_tts}"
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+      OPENAI_BASE_URL: "${OPENAI_BASE_URL:-https://api.openai.com/v1}"
+      OPENAI_MODEL: "${OPENAI_MODEL:-gpt-4o-mini}"
+    command: >
+      sh -c "pip install --no-cache-dir -e . &&
+      uvicorn runtime.server:app --host 0.0.0.0 --port 8000"
+
+  talkalive-gpu:
+    image: python:3.12-slim
+    profiles: ["gpu"]
+    working_dir: /app
+    volumes:
+      - .:/app
+      - ./weights:/app/weights
+    ports:
+      - "${TALKALIVE_PORT:-8000}:8000"
+    environment:
+      LIPSYNC_BACKEND: "${LIPSYNC_BACKEND:-musetalk-1.5}"
+      LIVETALKING_URL: "${LIVETALKING_URL:-http://livetalking-worker:8010}"
+      ASR_PROVIDER: "${ASR_PROVIDER:-off}"
+      TTS_PROVIDER: "${TTS_PROVIDER:-edge_tts}"
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+      OPENAI_BASE_URL: "${OPENAI_BASE_URL:-https://api.openai.com/v1}"
+      OPENAI_MODEL: "${OPENAI_MODEL:-gpt-4o-mini}"
+    command: >
+      sh -c "pip install --no-cache-dir -e . &&
+      uvicorn runtime.server:app --host 0.0.0.0 --port 8000"

@@ -1,0 +1,248 @@
+"""Unified LiveTalking GPU Worker client adapter (WebRTC /offer + PCM v1 WS + /set_avatar).
+
+Connects TalkAlive's runtime to `backends/livetalking/` (integrated in Stage 2)
+covering `musetalk-1.5`, `quicktalk`, `wav2lip-256`, and `wav2lip-384`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import secrets
+import struct
+from typing import Any
+from urllib.parse import urlencode, urlsplit, urlunsplit
+
+import httpx
+from websockets.asyncio.client import ClientConnection, connect as ws_connect
+
+from runtime.contracts import AudioChunk
+
+PCM_V1_VERSION = 1
+PCM_V1_FRAME_BYTES = 640  # 320 samples @ 16 kHz mono PCM16LE (20 ms)
+PCM_V1_MAX_WINDOW_SAMPLES = 32000
+
+
+def pack_pcm_v1_frame(seq: int, pcm_20ms: bytes) -> bytes:
+    """Pack a PCM v1 binary WebSocket packet: big-endian uint32 seq + 20 ms PCM16LE frame."""
+    if seq < 0 or seq > 0xFFFFFFFF:
+        raise ValueError(f"PCM v1 seq out of uint32 range: {seq}")
+    if len(pcm_20ms) == 0 or len(pcm_20ms) > PCM_V1_FRAME_BYTES or len(pcm_20ms) % 2 != 0:
+        raise ValueError(f"Invalid PCM v1 frame byte length: {len(pcm_20ms)}")
+    return struct.pack(">I", seq) + pcm_20ms
+
+
+def _require_worker_ok(payload: dict[str, Any], path: str) -> None:
+    if payload.get("code", 0) != 0:
+        msg = payload.get("msg") or "unknown worker error"
+        raise RuntimeError(f"LiveTalking {path} returned code={payload.get('code')}: {msg}")
+
+
+class LiveTalkingSession:
+    """Client session bound to a single LiveTalking GPU worker lease."""
+
+    def __init__(
+        self,
+        *,
+        session_id: str,
+        worker_session_id: int | str,
+        base_url: str,
+        avatar_id: str,
+        backend: str,
+        pcm_version: int,
+        answer_sdp: str,
+        client: httpx.AsyncClient,
+        connect_pcm=ws_connect,
+    ) -> None:
+        self.session_id = session_id
+        self.worker_session_id = worker_session_id
+        self.base_url = base_url.rstrip("/")
+        self.current_avatar_id = avatar_id
+        self.backend = backend
+        self.pcm_version = pcm_version
+        self.answer_sdp = answer_sdp
+        self._client = client
+        self._connect_pcm = connect_pcm
+        self._pcm_ws: ClientConnection | None = None
+        self._pcm_seq: int = 0
+        self._avatar_seq: int = 0
+        self._lock = asyncio.Lock()
+        self.closed = False
+
+    def pcm_ws_url(self) -> str:
+        parsed = urlsplit(self.base_url)
+        scheme = "wss" if parsed.scheme == "https" else "ws"
+        return urlunsplit(
+            (
+                scheme,
+                parsed.netloc,
+                parsed.path.rstrip("/") + "/api/pcm_stream",
+                urlencode({"sessionid": self.worker_session_id}),
+                "",
+            )
+        )
+
+    async def ensure_pcm_ws(self) -> ClientConnection:
+        if self.pcm_version != PCM_V1_VERSION:
+            raise RuntimeError("Worker did not negotiate PCM v1 streaming")
+        if self._pcm_ws is None:
+            self._pcm_ws = await self._connect_pcm(
+                self.pcm_ws_url(),
+                open_timeout=5,
+                close_timeout=1,
+                max_size=2048,
+                compression=None,
+            )
+            await self._pcm_ws.send(json.dumps({"type": "pcm.begin", "sample_rate": 16000}))
+        return self._pcm_ws
+
+    async def push_pcm(self, frame: AudioChunk) -> None:
+        if self.closed or not frame.data:
+            return
+        ws = await self.ensure_pcm_ws()
+        for offset in range(0, len(frame.data), PCM_V1_FRAME_BYTES):
+            slice_bytes = frame.data[offset : offset + PCM_V1_FRAME_BYTES]
+            self._pcm_seq += 1
+            await ws.send(pack_pcm_v1_frame(self._pcm_seq, slice_bytes))
+        if frame.final:
+            await ws.send(json.dumps({"type": "pcm.end"}))
+
+    async def set_avatar(
+        self,
+        avatar_id: str,
+        *,
+        immediate: bool = False,
+        seq: int | None = None,
+    ) -> None:
+        if self.closed:
+            return
+        async with self._lock:
+            if seq is not None:
+                if seq < self._avatar_seq:
+                    return
+                self._avatar_seq = seq
+            resp = await self._client.post(
+                f"{self.base_url}/set_avatar",
+                json={
+                    "sessionid": self.worker_session_id,
+                    "avatarid": avatar_id,
+                    "immediate": immediate,
+                },
+                timeout=3.0,
+            )
+            resp.raise_for_status()
+            _require_worker_ok(resp.json(), "/set_avatar")
+            self.current_avatar_id = avatar_id
+
+    async def cancel(self) -> None:
+        if self.closed:
+            return
+        if self._pcm_ws is not None:
+            try:
+                await self._pcm_ws.send(json.dumps({"type": "pcm.cancel"}))
+            except Exception:
+                pass
+        async with self._lock:
+            resp = await self._client.post(
+                f"{self.base_url}/interrupt_talk",
+                json={"sessionid": str(self.worker_session_id)},
+                timeout=3.0,
+            )
+            resp.raise_for_status()
+            _require_worker_ok(resp.json(), "/interrupt_talk")
+
+    async def close(self) -> None:
+        if self.closed:
+            return
+        self.closed = True
+        if self._pcm_ws is not None:
+            try:
+                await self._pcm_ws.close()
+            except Exception:
+                pass
+            self._pcm_ws = None
+        async with self._lock:
+            try:
+                resp = await self._client.post(
+                    f"{self.base_url}/api/close_session",
+                    json={"sessionid": self.worker_session_id},
+                    timeout=5.0,
+                )
+                resp.raise_for_status()
+                _require_worker_ok(resp.json(), "/api/close_session")
+            finally:
+                await self._client.aclose()
+
+
+class LiveTalkingLipSyncProvider:
+    """Creates WebRTC + PCM v1 sessions against a LiveTalking GPU worker."""
+
+    def __init__(
+        self,
+        *,
+        base_url: str = "http://127.0.0.1:8010",
+        backend: str = "musetalk-1.5",
+        pcm_v1_enabled: bool = True,
+        transport: httpx.AsyncBaseTransport | None = None,
+        connect_pcm=ws_connect,
+    ) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.backend = backend
+        self.pcm_v1_enabled = pcm_v1_enabled
+        self.transport = transport
+        self.connect_pcm = connect_pcm
+
+    async def open_session(
+        self,
+        avatar_id: str,
+        *,
+        pcm_v1: bool = True,
+        **kwargs: Any,
+    ) -> LiveTalkingSession:
+        offer_sdp = str(kwargs.get("offer_sdp", "")).strip()
+        if not offer_sdp:
+            raise ValueError("LiveTalking open_session requires offer_sdp")
+        avatar_ids: list[str] = list(kwargs.get("avatar_ids") or [avatar_id])
+        worker_model: str = str(kwargs.get("worker_model") or self.backend.split("-")[0])
+        session_id = kwargs.get("session_id") or f"lt-{secrets.token_hex(6)}"
+
+        payload: dict[str, Any] = {
+            "type": "offer",
+            "sdp": offer_sdp,
+            "avatar": avatar_id,
+            "model": worker_model,
+            "auto_choreography": False,
+            "multiavatar_config": [{"avatarid": aid} for aid in avatar_ids],
+        }
+        if pcm_v1 and self.pcm_v1_enabled:
+            payload["pcm_stream_version"] = PCM_V1_VERSION
+
+        client = httpx.AsyncClient(transport=self.transport, trust_env=False)
+        try:
+            resp = await client.post(f"{self.base_url}/offer", json=payload, timeout=30.0)
+            resp.raise_for_status()
+            result = resp.json()
+            _require_worker_ok(result, "/offer")
+            worker_id = result.get("sessionid")
+            answer_sdp = result.get("sdp")
+            if worker_id is None or not isinstance(answer_sdp, str) or not answer_sdp:
+                raise RuntimeError("LiveTalking /offer response missing sessionid or answer sdp")
+            negotiated_pcm = (
+                PCM_V1_VERSION
+                if (pcm_v1 and self.pcm_v1_enabled and result.get("pcm_stream_version") == PCM_V1_VERSION)
+                else 0
+            )
+            return LiveTalkingSession(
+                session_id=session_id,
+                worker_session_id=worker_id,
+                base_url=self.base_url,
+                avatar_id=avatar_id,
+                backend=self.backend,
+                pcm_version=negotiated_pcm,
+                answer_sdp=answer_sdp,
+                client=client,
+                connect_pcm=self.connect_pcm,
+            )
+        except Exception:
+            await client.aclose()
+            raise

@@ -1,0 +1,552 @@
+"""FastAPI HTTP + WebSocket gateway for TalkAlive runtime and zero-build web frontend."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import secrets
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from typing import Any
+
+from fastapi import FastAPI, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from runtime.config import TalkAliveConfig, load_config, resolve_repo_path
+from runtime.contracts import AgentEvent, AgentRequest, AudioChunk, PCMFormat
+from runtime.emotions import EmotionProfile, load_emotion_profile
+from runtime.pipeline import TurnPipeline
+from runtime.providers.bootstrap import build_registries
+from runtime.providers.lipsync.base import LipSyncSession
+from runtime.providers.llm.openai_compat import OpenAICompatLLM
+from runtime.providers.tts.edge_tts import EdgeTTSProvider
+from runtime.registry import RuntimeRegistries
+
+
+class SessionCreateRequest(BaseModel):
+    backend: str | None = None
+    avatar_id: str | None = None
+
+
+class AvatarSwitchRequest(BaseModel):
+    avatar_id: str = Field(min_length=1, max_length=100)
+    immediate: bool = False
+    seq: int | None = Field(default=None, ge=1)
+
+
+class OfferRequest(BaseModel):
+    type: str = "offer"
+    sdp: str = Field(min_length=1)
+
+
+class RuntimeConfigUpdate(BaseModel):
+    base_url: str | None = None
+    api_key: str | None = None
+    model: str | None = None
+    tts_provider: str | None = None
+    lipsync_backend: str | None = None
+
+
+class TTSPreviewRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=1000)
+    voice: str | None = None
+
+
+@dataclass
+class SessionRecord:
+    session_id: str
+    lipsync: LipSyncSession
+    history: list[dict[str, str]] = field(default_factory=list)
+    active_task: asyncio.Task[None] | None = None
+
+
+class RuntimeState:
+    def __init__(self, config: TalkAliveConfig) -> None:
+        self.config = config
+        self.registries: RuntimeRegistries = build_registries(config)
+        self.profile: EmotionProfile = load_emotion_profile(
+            resolve_repo_path(config.emotions.profile_path),
+            profile_name=config.emotions.profile_name,
+        )
+        self.sessions: dict[str, SessionRecord] = {}
+        self.llm: OpenAICompatLLM = self.registries.get_llm(config.llm.provider)
+        self.knowledge = self.registries.get_knowledge(config.active_knowledge_provider)
+        self.tools = self.registries.get_tools("default" if config.tools.enabled else "off")
+
+    def build_pipeline(self) -> TurnPipeline:
+        tts_name = self.config.active_tts_provider
+        tts_voice = (
+            self.config.tts.edge_tts.voice
+            if tts_name == "edge_tts"
+            else self.config.tts.openai_tts.voice
+        )
+        return TurnPipeline(
+            llm=self.llm,
+            tts_factory=lambda: self.registries.create_tts(tts_name),
+            knowledge=self.knowledge,
+            tools=self.tools,
+            emotion_profile=self.profile,
+            system_prompt=self.config.llm.openai_compat.system_prompt,
+            thinking_trigger_ms=self.config.tools.thinking_trigger_ms,
+            knowledge_top_k=self.config.knowledge.local_docs.top_k,
+            tts_voice=tts_voice,
+        )
+
+    def demo_manifest(self) -> dict[str, Any]:
+        manifest_path = resolve_repo_path("assets/demo-avatar/manifest.json")
+        if manifest_path.is_file():
+            return json.loads(manifest_path.read_text(encoding="utf-8"))
+        return {}
+
+    async def aclose(self) -> None:
+        for rec in list(self.sessions.values()):
+            if rec.active_task is not None and not rec.active_task.done():
+                rec.active_task.cancel()
+            await rec.lipsync.close()
+        self.sessions.clear()
+        await self.llm.aclose()
+
+
+def _serialize_event(ev: AgentEvent) -> dict[str, Any]:
+    return {"kind": ev.kind, "text": ev.text, "metadata": ev.metadata}
+
+
+async def _run_local_rehearsal(
+    state: RuntimeState,
+    rec: SessionRecord,
+    turn_id: str,
+    thinking_delay_ms: int = 550,
+) -> AsyncIterator[AgentEvent]:
+    """Deterministic zero-key local rehearsal exercising 9-state [emo:*] + tool thinking + clean text."""
+    profile = state.profile
+    steps: list[tuple[str, str, str]] = [
+        ("welcome", "你好！欢迎来到 TalkAlive 开源实时数字人引擎。", "llm"),
+        ("explain_base", "当前运行在零显卡 Mock 模式，六个核心模块全部支持按需热插拔。", "llm"),
+    ]
+    seq = 0
+    for emo, text, source in steps:
+        seq += 1
+        avatar_id = profile.avatar_id_for(emo) or profile.idle_avatar_id
+        await rec.lipsync.set_avatar(avatar_id, immediate=(seq == 1))
+        yield AgentEvent(
+            kind="avatar.emotion",
+            metadata={"emo": emo, "source": source, "seq": seq, "turn_id": turn_id, "avatar_id": avatar_id},
+        )
+        yield AgentEvent(kind="delta", text=text, metadata={"turn_id": turn_id})
+        await asyncio.sleep(0.05)
+
+    # Simulate a tool call exceeding thinking_trigger_ms
+    yield AgentEvent(
+        kind="tool.start",
+        metadata={"turn_id": turn_id, "tool_call_id": "demo_tc_1", "name": "get_current_time", "arguments": {}},
+    )
+    await asyncio.sleep(max(0.01, thinking_delay_ms / 1000.0))
+
+    seq += 1
+    think_avatar = profile.avatar_id_for("thinking") or profile.idle_avatar_id
+    await rec.lipsync.set_avatar(think_avatar, immediate=False)
+    yield AgentEvent(
+        kind="avatar.emotion",
+        metadata={
+            "emo": "thinking",
+            "source": "tool",
+            "seq": seq,
+            "turn_id": turn_id,
+            "tool": "get_current_time",
+            "avatar_id": think_avatar,
+        },
+    )
+    tool_res = await state.tools.execute("get_current_time", {}, tool_call_id="demo_tc_1")
+    yield AgentEvent(
+        kind="tool.end",
+        text=tool_res.content,
+        metadata={
+            "turn_id": turn_id,
+            "tool_call_id": "demo_tc_1",
+            "name": "get_current_time",
+            "ok": tool_res.ok,
+            "duration_ms": float(thinking_delay_ms),
+            "thinking_triggered": True,
+        },
+    )
+
+    followups = [
+        ("explain_left", "左侧画布实时同步九态动作与 N-1 帧锚点防抖状态机；"),
+        ("explain_right", "右侧实时呈现净化后的口语字幕与工具调用过程。"),
+        ("happy", "演练完成！你也可以随时点击下方打断按钮，测试秒级回到呼吸待机态。"),
+    ]
+    full_parts = [s[1] for s in steps]
+    for emo, text in followups:
+        seq += 1
+        avatar_id = profile.avatar_id_for(emo) or profile.idle_avatar_id
+        await rec.lipsync.set_avatar(avatar_id, immediate=False)
+        yield AgentEvent(
+            kind="avatar.emotion",
+            metadata={"emo": emo, "source": "llm", "seq": seq, "turn_id": turn_id, "avatar_id": avatar_id},
+        )
+        yield AgentEvent(kind="delta", text=text, metadata={"turn_id": turn_id})
+        full_parts.append(text)
+        await asyncio.sleep(0.05)
+
+    full_text = "".join(full_parts)
+    yield AgentEvent(
+        kind="completed",
+        text=full_text,
+        metadata={"turn_id": turn_id, "text_chars": len(full_text)},
+    )
+
+
+def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
+    cfg = config or load_config()
+    state = RuntimeState(cfg)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        yield
+        await state.aclose()
+
+    app = FastAPI(title="TalkAlive Runtime", version="0.1.0", lifespan=lifespan)
+    app.state.runtime = state
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=cfg.server.cors_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @app.get("/api/v1/health")
+    def health() -> dict[str, Any]:
+        return {
+            "ok": True,
+            "version": "0.1.0",
+            "backend": state.config.lipsync.backend,
+            "sessions": len(state.sessions),
+        }
+
+    @app.get("/api/v1/status")
+    def status() -> dict[str, Any]:
+        return {
+            "version": "0.1.0",
+            "has_llm_key": state.llm.is_configured,
+            "llm": {
+                "provider": state.config.llm.provider,
+                "base_url": state.llm.base_url,
+                "model": state.llm.model,
+            },
+            "active": {
+                "asr": state.config.active_asr_provider,
+                "llm": state.config.llm.provider,
+                "tts": state.config.active_tts_provider,
+                "lipsync": state.config.lipsync.backend,
+                "knowledge": state.config.active_knowledge_provider,
+                "tools": "default" if state.config.tools.enabled else "off",
+            },
+            "providers": state.registries.summary(),
+            "profile": state.profile.to_client_payload(),
+            "demo_avatar": state.demo_manifest(),
+            "ice_servers": state.config.lipsync.livetalking.ice_servers,
+        }
+
+    @app.get("/api/v1/emotions")
+    def emotions() -> dict[str, Any]:
+        return state.profile.to_client_payload()
+
+    @app.post("/api/v1/config")
+    def update_runtime_config(body: RuntimeConfigUpdate) -> dict[str, Any]:
+        state.llm.configure(base_url=body.base_url, api_key=body.api_key, model=body.model)
+        if body.tts_provider is not None:
+            if not state.registries.tts.available(body.tts_provider):
+                raise HTTPException(422, f"TTS provider '{body.tts_provider}' is not implemented")
+            state.config.tts.provider = body.tts_provider
+            state.config.tts.enabled = body.tts_provider != "off"
+        if body.lipsync_backend is not None:
+            state.config.lipsync.backend = body.lipsync_backend
+        return {
+            "ok": True,
+            "has_llm_key": state.llm.is_configured,
+            "model": state.llm.model,
+            "base_url": state.llm.base_url,
+            "tts": state.config.active_tts_provider,
+            "lipsync": state.config.lipsync.backend,
+        }
+
+    @app.post("/api/v1/session")
+    async def create_session(body: SessionCreateRequest | None = None) -> dict[str, Any]:
+        requested_backend = (body.backend if body and body.backend else state.config.lipsync.backend).strip()
+        avatar_id = (body.avatar_id if body and body.avatar_id else state.profile.idle_avatar_id)
+        if avatar_id not in state.profile.avatar_ids:
+            raise HTTPException(422, f"Unknown avatar_id: {avatar_id}")
+
+        # Mock sessions open immediately; LiveTalking sessions wait for SDP /offer negotiation.
+        if requested_backend == "mock":
+            provider = state.registries.create_lipsync("mock")
+            ls_sess = await provider.open_session(avatar_id, pcm_v1=True)
+            state.sessions[ls_sess.session_id] = SessionRecord(session_id=ls_sess.session_id, lipsync=ls_sess)
+            return {
+                "session_id": ls_sess.session_id,
+                "backend": "mock",
+                "avatar_id": ls_sess.current_avatar_id,
+                "webrtc_required": False,
+            }
+
+        # Pre-allocate a session id backed by mock until /offer upgrades to LiveTalking
+        provider = state.registries.create_lipsync("mock")
+        ls_sess = await provider.open_session(avatar_id, pcm_v1=True)
+        ls_sess.backend = requested_backend
+        state.sessions[ls_sess.session_id] = SessionRecord(session_id=ls_sess.session_id, lipsync=ls_sess)
+        return {
+            "session_id": ls_sess.session_id,
+            "backend": requested_backend,
+            "avatar_id": ls_sess.current_avatar_id,
+            "webrtc_required": True,
+        }
+
+    def _get_session(session_id: str) -> SessionRecord:
+        rec = state.sessions.get(session_id)
+        if rec is None:
+            raise HTTPException(404, f"Unknown session: {session_id}")
+        return rec
+
+    @app.post("/api/v1/session/{session_id}/offer")
+    async def negotiate_offer(session_id: str, body: OfferRequest) -> dict[str, Any]:
+        rec = _get_session(session_id)
+        provider = state.registries.create_lipsync("livetalking")
+        try:
+            lt_sess = await provider.open_session(
+                state.profile.idle_avatar_id,
+                pcm_v1=True,
+                session_id=session_id,
+                offer_sdp=body.sdp,
+                avatar_ids=state.profile.avatar_ids,
+                worker_model=state.config.lipsync.backend.split("-")[0],
+            )
+        except Exception as exc:
+            raise HTTPException(502, f"LiveTalking worker /offer failed: {exc}") from exc
+        await rec.lipsync.close()
+        rec.lipsync = lt_sess
+        return {
+            "type": "answer",
+            "sdp": lt_sess.answer_sdp,
+            "pcm_stream_version": lt_sess.pcm_version,
+            "avatar_id": lt_sess.current_avatar_id,
+        }
+
+    @app.post("/api/v1/session/{session_id}/avatar")
+    async def switch_avatar(session_id: str, body: AvatarSwitchRequest) -> dict[str, Any]:
+        rec = _get_session(session_id)
+        if body.avatar_id not in state.profile.avatar_ids:
+            raise HTTPException(422, f"Avatar '{body.avatar_id}' is not part of active emotion profile")
+        await rec.lipsync.set_avatar(body.avatar_id, immediate=body.immediate, seq=body.seq)
+        return {
+            "ok": True,
+            "session_id": session_id,
+            "avatar_id": rec.lipsync.current_avatar_id,
+            "immediate": body.immediate,
+        }
+
+    @app.post("/api/v1/session/{session_id}/interrupt")
+    async def interrupt_session(session_id: str) -> dict[str, Any]:
+        rec = _get_session(session_id)
+        if rec.active_task is not None and not rec.active_task.done():
+            rec.active_task.cancel()
+        pipeline = state.build_pipeline()
+        await pipeline.barge_in(session_id, lipsync_session=rec.lipsync)
+        return {
+            "ok": True,
+            "session_id": session_id,
+            "avatar_id": rec.lipsync.current_avatar_id,
+        }
+
+    @app.post("/api/v1/asr/transcribe")
+    async def transcribe_audio(file: UploadFile = File(...)) -> dict[str, Any]:
+        asr_name = state.config.active_asr_provider
+        if asr_name == "off":
+            raise HTTPException(409, "ASR is disabled (asr.provider=off); switch to text chat or enable ASR.")
+        raw = await file.read()
+        fmt = PCMFormat()
+        aligned = raw[: (len(raw) // fmt.frame_size) * fmt.frame_size]
+        if not aligned:
+            raise HTTPException(422, "Empty audio payload")
+
+        async def _stream() -> AsyncIterator[AudioChunk]:
+            yield AudioChunk(data=aligned, format=fmt, seq=0, final=True)
+
+        asr = state.registries.create_asr(asr_name)
+        texts = [t.text async for t in asr.transcribe(_stream()) if t.text]
+        return {"ok": True, "text": " ".join(texts)}
+
+    @app.post("/api/v1/tts/preview")
+    async def tts_preview(body: TTSPreviewRequest) -> Response:
+        tts_name = state.config.active_tts_provider
+        if tts_name == "off":
+            return Response(status_code=204)
+        tts = state.registries.create_tts(tts_name)
+        if isinstance(tts, EdgeTTSProvider):
+            try:
+                mp3_bytes = await tts.synthesize_mp3(body.text, voice=body.voice)
+                if mp3_bytes:
+                    return Response(content=mp3_bytes, media_type="audio/mpeg")
+            except Exception as exc:
+                raise HTTPException(502, f"Edge-TTS synthesis failed: {exc}") from exc
+        return Response(status_code=204)
+
+    @app.post("/api/v1/demo/rehearsal")
+    async def demo_rehearsal_http(session_id: str | None = None) -> dict[str, Any]:
+        if session_id and session_id in state.sessions:
+            rec = state.sessions[session_id]
+        else:
+            provider = state.registries.create_lipsync("mock")
+            ls_sess = await provider.open_session(state.profile.idle_avatar_id, pcm_v1=True)
+            rec = SessionRecord(session_id=ls_sess.session_id, lipsync=ls_sess)
+            state.sessions[ls_sess.session_id] = rec
+        turn_id = f"rehearsal-{secrets.token_hex(4)}"
+        events = [_serialize_event(ev) async for ev in _run_local_rehearsal(state, rec, turn_id, thinking_delay_ms=20)]
+        return {"session_id": rec.session_id, "turn_id": turn_id, "events": events}
+
+    @app.websocket("/ws/chat/{session_id}")
+    async def ws_chat(websocket: WebSocket, session_id: str) -> None:
+        await websocket.accept()
+        rec = state.sessions.get(session_id)
+        if rec is None:
+            provider = state.registries.create_lipsync("mock")
+            ls_sess = await provider.open_session(state.profile.idle_avatar_id, pcm_v1=True, session_id=session_id)
+            rec = SessionRecord(session_id=session_id, lipsync=ls_sess)
+            state.sessions[session_id] = rec
+
+        pipeline = state.build_pipeline()
+        send_lock = asyncio.Lock()
+
+        async def _send(payload: dict[str, Any]) -> None:
+            async with send_lock:
+                await websocket.send_json(payload)
+
+        async def _run_turn_stream(turn_id: str, text: str) -> None:
+            req = AgentRequest(
+                session_id=session_id,
+                turn_id=turn_id,
+                text=text,
+                input_mode="text",
+                emotion_profile=state.profile,
+                history=list(rec.history),
+            )
+            full_answer = ""
+            try:
+                async for ev in pipeline.run_turn(req, lipsync_session=rec.lipsync):
+                    await _send(_serialize_event(ev))
+                    if ev.kind == "completed":
+                        full_answer = ev.text
+                if full_answer:
+                    rec.history.append({"role": "user", "content": text})
+                    rec.history.append({"role": "assistant", "content": full_answer})
+            except asyncio.CancelledError:
+                return
+            except Exception as exc:
+                await _send({"kind": "error", "text": str(exc), "metadata": {"turn_id": turn_id}})
+
+        async def _run_rehearsal_stream(turn_id: str, thinking_delay_ms: int) -> None:
+            try:
+                async for ev in _run_local_rehearsal(state, rec, turn_id, thinking_delay_ms=thinking_delay_ms):
+                    await _send(_serialize_event(ev))
+            except asyncio.CancelledError:
+                return
+
+        try:
+            while True:
+                msg = await websocket.receive_json()
+                msg_type = msg.get("type")
+
+                if msg_type == "interrupt":
+                    if rec.active_task is not None and not rec.active_task.done():
+                        rec.active_task.cancel()
+                        await asyncio.gather(rec.active_task, return_exceptions=True)
+                    await pipeline.barge_in(session_id, lipsync_session=rec.lipsync)
+                    await _send(
+                        {
+                            "kind": "interrupted",
+                            "text": "",
+                            "metadata": {
+                                "turn_id": msg.get("turn_id"),
+                                "avatar_id": rec.lipsync.current_avatar_id,
+                            },
+                        }
+                    )
+                elif msg_type == "set_avatar":
+                    avatar_id = str(msg.get("avatar_id") or "")
+                    if avatar_id in state.profile.avatar_ids:
+                        immediate = bool(msg.get("immediate", False))
+                        await rec.lipsync.set_avatar(avatar_id, immediate=immediate, seq=msg.get("seq"))
+                        await _send(
+                            {
+                                "kind": "avatar.applied",
+                                "text": "",
+                                "metadata": {"avatar_id": avatar_id, "immediate": immediate},
+                            }
+                        )
+                elif msg_type == "config":
+                    state.llm.configure(
+                        base_url=msg.get("base_url"),
+                        api_key=msg.get("api_key"),
+                        model=msg.get("model"),
+                    )
+                    await _send(
+                        {
+                            "kind": "config.updated",
+                            "text": "",
+                            "metadata": {
+                                "has_llm_key": state.llm.is_configured,
+                                "model": state.llm.model,
+                                "base_url": state.llm.base_url,
+                            },
+                        }
+                    )
+                elif msg_type == "rehearsal":
+                    if rec.active_task is not None and not rec.active_task.done():
+                        rec.active_task.cancel()
+                    turn_id = str(msg.get("turn_id") or f"rehearsal-{secrets.token_hex(4)}")
+                    delay_ms = int(msg.get("thinking_delay_ms", 550))
+                    rec.active_task = asyncio.create_task(_run_rehearsal_stream(turn_id, delay_ms))
+                elif msg_type == "chat":
+                    text = str(msg.get("text") or "").strip()
+                    if not text:
+                        continue
+                    if rec.active_task is not None and not rec.active_task.done():
+                        rec.active_task.cancel()
+                    turn_id = str(msg.get("turn_id") or f"turn-{secrets.token_hex(4)}")
+                    if not state.llm.is_configured:
+                        await _send(
+                            {
+                                "kind": "error",
+                                "text": "未检测到 LLM Key。请在右上角填入 OpenAI 兼容 API Key（或指向本地 Ollama），或点击「本地演练」免 Key 体验 9 态动作。",
+                                "metadata": {"turn_id": turn_id, "code": "NO_LLM_KEY"},
+                            }
+                        )
+                        continue
+                    rec.active_task = asyncio.create_task(_run_turn_stream(turn_id, text))
+        except WebSocketDisconnect:
+            if rec.active_task is not None and not rec.active_task.done():
+                rec.active_task.cancel()
+
+    # Static assets and zero-build web frontend
+    assets_dir = resolve_repo_path("assets")
+    if assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
+
+    web_dir = resolve_repo_path("web")
+
+    @app.get("/")
+    def index_page() -> FileResponse:
+        return FileResponse(web_dir / "index.html")
+
+    if web_dir.is_dir():
+        app.mount("/", StaticFiles(directory=str(web_dir)), name="web")
+
+    return app
+
+
+app = create_app()

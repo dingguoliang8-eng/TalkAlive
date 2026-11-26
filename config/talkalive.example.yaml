@@ -1,0 +1,81 @@
+# TalkAlive v1.0 Configuration Example
+# Copy to config/talkalive.local.yaml or override fields via environment variables.
+
+server:
+  host: "0.0.0.0"
+  port: 8000
+  cors_origins:
+    - "*"
+
+emotions:
+  profile_path: "config/emotions.default.json"
+  profile_name: "demo_9state"
+  prompt_template: "runtime/prompts/emotion.tmpl"
+
+# 1. ASR (Speech-to-Text) — per-turn fresh instance; set enabled: false for text-only chat
+asr:
+  enabled: false                      # ENV: ASR_ENABLED / ASR_PROVIDER=off
+  provider: "off"                     # off | openai_whisper | sensevoice_local
+  openai_whisper:
+    base_url: "${OPENAI_BASE_URL:-https://api.openai.com/v1}"
+    api_key: "${OPENAI_API_KEY:-}"
+    model: "whisper-1"
+    language: "zh"
+  sensevoice_local:
+    url: "${SENSEVOICE_URL:-http://127.0.0.1:50000/api/v1/asr}"
+
+# 2. LLM — singleton connection pool; supports any OpenAI-compatible endpoint
+llm:
+  provider: "openai_compat"           # openai_compat (OpenAI / DeepSeek / Qwen / Ollama / vLLM)
+  openai_compat:
+    base_url: "${OPENAI_BASE_URL:-https://api.openai.com/v1}"
+    api_key: "${OPENAI_API_KEY:-}"
+    model: "${OPENAI_MODEL:-gpt-4o-mini}"
+    temperature: 0.7
+    timeout_s: 30.0
+    system_prompt: >
+      You are TalkAlive, a helpful, concise, real-time digital human assistant.
+      Respond naturally in conversational speech.
+
+# 3. TTS (Text-to-Speech) — per-turn fresh instance; set enabled: false for silent subtitles
+tts:
+  enabled: true                       # ENV: TTS_ENABLED / TTS_PROVIDER=off
+  provider: "edge_tts"                # edge_tts | openai_tts | off (reserved: f5_tts, qwen3_tts)
+  edge_tts:
+    voice: "${EDGE_TTS_VOICE:-zh-CN-XiaoxiaoNeural}"
+    rate: "+0%"
+  openai_tts:
+    base_url: "${OPENAI_BASE_URL:-https://api.openai.com/v1}"
+    api_key: "${OPENAI_API_KEY:-}"
+    model: "tts-1"
+    voice: "alloy"
+
+# 4. LipSync — defaults to CPU-only mock for 60s zero-GPU quickstart
+lipsync:
+  backend: "${LIPSYNC_BACKEND:-mock}" # mock | musetalk-1.5 | quicktalk | wav2lip-256 | wav2lip-384
+  livetalking:
+    base_url: "${LIVETALKING_URL:-http://127.0.0.1:8010}"
+    pcm_v1_enabled: true
+    ice_servers:
+      - urls: ["stun:stun.l.google.com:19302"]
+
+# 5. Knowledge — lightweight local Markdown/JSON retrieval (zero external DB)
+knowledge:
+  enabled: true                       # ENV: KNOWLEDGE_ENABLED
+  provider: "local_docs"              # local_docs | off
+  local_docs:
+    docs_dir: "examples/knowledge"
+    top_k: 3
+
+# 6. Tools — function calling with automatic thinking_trigger_ms (450ms) emotion cue
+tools:
+  enabled: true                       # ENV: TOOLS_ENABLED
+  thinking_trigger_ms: 450
+  builtins:
+    get_current_time:
+      enabled: true
+      timezone: "Asia/Shanghai"
+    http_webhook:
+      enabled: false
+      allowed_hosts: []
+      timeout_s: 8.0

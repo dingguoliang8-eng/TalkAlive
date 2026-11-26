@@ -1,0 +1,227 @@
+{
+  "schema_version": "1.0",
+  "default_profile": "demo_9state",
+  "profiles": {
+    "demo_9state": {
+      "display_name": "TalkAlive Demo (9-State)",
+      "scene": "general_assistant",
+      "worker_model": "mock",
+      "idle_avatar_id": "demo_idle",
+      "fps": 25,
+      "auto_choreography": false,
+      "trigger_mode": "speech_segment",
+      "resting_poses": ["idle", "nod", "thinking", "explain_base"],
+      "policy": {
+        "tail_lead_ms": 800,
+        "tail_return_delay_ms": 400,
+        "watchdog_buffer_ms": 1500,
+        "idle_retry_ms": [300, 900],
+        "min_hold_ms": 1800,
+        "min_switch_interval_ms": 1200,
+        "same_emo_cooldown_ms": 4000,
+        "thinking_trigger_ms": 450,
+        "long_speech_beat_ms": 5000,
+        "short_text_max_chars": 12,
+        "short_text_emo": "nod",
+        "forbid_consecutive_heavy": true
+      },
+      "fallback": {
+        "default_speaking_emo": "explain_base",
+        "default_idle_emo": "idle",
+        "tool_only_emo": "thinking",
+        "keyword_rules": [
+          {
+            "pattern": "(你好|您好|欢迎|初次见面|hello|hi|welcome)",
+            "emo": "welcome"
+          },
+          {
+            "pattern": "(开心|高兴|太好了|恭喜|谢谢|真棒|厉害|happy|thanks|great)",
+            "emo": "happy"
+          },
+          {
+            "pattern": "(想想|思考|查询|查一下|稍等|计算|let me check|thinking)",
+            "emo": "thinking"
+          },
+          {
+            "pattern": "(好的|明白|收到|没错|对的|点头|ok|got it|sure)",
+            "emo": "nod"
+          },
+          {
+            "pattern": "(重点|核心|关键|特别注意|强调|important|key point)",
+            "emo": "explain"
+          }
+        ]
+      },
+      "emotions": {
+        "idle": {
+          "description": "自然呼吸待机状态，不说话时使用",
+          "repeat_mode": "loop_idle",
+          "aliases": ["neutral", "calm"],
+          "variants": [
+            {
+              "avatar_id": "demo_idle",
+              "duration_ms": 4000,
+              "frame_count": 100,
+              "weight": 1,
+              "loop_mode": "forward",
+              "min_text_chars": 0,
+              "cooldown_ms": 0,
+              "is_heavy": false
+            }
+          ]
+        },
+        "welcome": {
+          "description": "热情欢迎与开场问候",
+          "repeat_mode": "once_then_explain",
+          "aliases": ["greet", "greeting"],
+          "cooldown_ms": 6000,
+          "variants": [
+            {
+              "avatar_id": "demo_welcome",
+              "duration_ms": 4000,
+              "frame_count": 100,
+              "weight": 1,
+              "loop_mode": "forward",
+              "min_text_chars": 0,
+              "cooldown_ms": 0,
+              "is_heavy": true
+            }
+          ]
+        },
+        "thinking": {
+          "description": "思考、分析或等待工具查询结果",
+          "repeat_mode": "once_then_explain",
+          "aliases": ["ponder", "wait"],
+          "cooldown_ms": 3000,
+          "variants": [
+            {
+              "avatar_id": "demo_thinking",
+              "duration_ms": 4000,
+              "frame_count": 100,
+              "weight": 1,
+              "loop_mode": "forward",
+              "min_text_chars": 0,
+              "cooldown_ms": 0,
+              "is_heavy": false
+            }
+          ]
+        },
+        "explain_base": {
+          "description": "平稳自然的基础讲解，适合日常陈述与长句过渡",
+          "repeat_mode": "alternate_variants",
+          "aliases": ["base", "talk"],
+          "rotation_emotions": ["explain_left", "explain_right"],
+          "variants": [
+            {
+              "avatar_id": "demo_explain_base",
+              "duration_ms": 4000,
+              "frame_count": 100,
+              "weight": 3,
+              "loop_mode": "forward",
+              "min_text_chars": 0,
+              "cooldown_ms": 0,
+              "is_heavy": false
+            }
+          ]
+        },
+        "explain_left": {
+          "description": "向左侧展示或分点列举讲解",
+          "repeat_mode": "alternate_variants",
+          "aliases": ["left"],
+          "min_text_chars": 12,
+          "short_text_fallback": "explain_base",
+          "rotation_emotions": ["explain_base", "explain_right"],
+          "variants": [
+            {
+              "avatar_id": "demo_explain_left",
+              "duration_ms": 4000,
+              "frame_count": 100,
+              "weight": 2,
+              "loop_mode": "forward",
+              "min_text_chars": 12,
+              "cooldown_ms": 2000,
+              "is_heavy": false
+            }
+          ]
+        },
+        "explain_right": {
+          "description": "向右侧展示或对比补充讲解",
+          "repeat_mode": "alternate_variants",
+          "aliases": ["right"],
+          "min_text_chars": 12,
+          "short_text_fallback": "explain_base",
+          "rotation_emotions": ["explain_base", "explain_left"],
+          "variants": [
+            {
+              "avatar_id": "demo_explain_right",
+              "duration_ms": 4000,
+              "frame_count": 100,
+              "weight": 2,
+              "loop_mode": "forward",
+              "min_text_chars": 12,
+              "cooldown_ms": 2000,
+              "is_heavy": false
+            }
+          ]
+        },
+        "explain": {
+          "description": "重点强调或核心结论讲解（大幅手势）",
+          "repeat_mode": "alternate_variants",
+          "aliases": ["emphasis", "serious"],
+          "min_text_chars": 16,
+          "short_text_fallback": "explain_base",
+          "cooldown_ms": 4000,
+          "rotation_emotions": ["explain_base", "explain_left", "explain_right"],
+          "variants": [
+            {
+              "avatar_id": "demo_explain",
+              "duration_ms": 4000,
+              "frame_count": 100,
+              "weight": 2,
+              "loop_mode": "forward",
+              "min_text_chars": 16,
+              "cooldown_ms": 4000,
+              "is_heavy": true
+            }
+          ]
+        },
+        "happy": {
+          "description": "开心微笑、感谢、鼓励或分享好消息",
+          "repeat_mode": "once_then_explain",
+          "aliases": ["smile", "encourage", "surprised"],
+          "cooldown_ms": 4000,
+          "variants": [
+            {
+              "avatar_id": "demo_happy",
+              "duration_ms": 4000,
+              "frame_count": 100,
+              "weight": 1,
+              "loop_mode": "forward",
+              "min_text_chars": 0,
+              "cooldown_ms": 0,
+              "is_heavy": true
+            }
+          ]
+        },
+        "nod": {
+          "description": "点头认可、简短确认或致歉回应",
+          "repeat_mode": "once_then_explain",
+          "aliases": ["agree", "ack", "apologetic"],
+          "cooldown_ms": 2000,
+          "variants": [
+            {
+              "avatar_id": "demo_nod",
+              "duration_ms": 4000,
+              "frame_count": 100,
+              "weight": 1,
+              "loop_mode": "forward",
+              "min_text_chars": 0,
+              "cooldown_ms": 0,
+              "is_heavy": false
+            }
+          ]
+        }
+      }
+    }
+  }
+}

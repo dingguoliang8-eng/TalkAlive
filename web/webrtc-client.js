@@ -1,0 +1,318 @@
+/**
+ * TalkAlive Media Client:
+ * - Mock mode: plays pre-baked 9-state MP4 clips when present in assets/demo-avatar/,
+ *   or renders a smooth 25fps procedural 9-state avatar canvas when video clips are not yet bundled.
+ * - LiveTalking GPU mode: negotiates WebRTC SDP via /api/v1/session/{id}/offer and attaches remote stream.
+ */
+
+const STATE_PALETTE = {
+  demo_idle: { label: 'idle · 呼吸待机', accent: '#38bdf8', glow: 'rgba(56,189,248,0.22)', mouth: 0.08, tilt: 0, handL: 0, handR: 0 },
+  demo_welcome: { label: 'welcome · 热情欢迎', accent: '#34d399', glow: 'rgba(52,211,153,0.28)', mouth: 0.45, tilt: -0.04, handL: 0.3, handR: 0.85 },
+  demo_thinking: { label: 'thinking · 思考中', accent: '#fbbf24', glow: 'rgba(251,191,36,0.28)', mouth: 0.14, tilt: 0.08, handL: 0.15, handR: 0.65 },
+  demo_explain_base: { label: 'explain_base · 基础讲解', accent: '#60a5fa', glow: 'rgba(96,165,250,0.25)', mouth: 0.42, tilt: 0, handL: 0.35, handR: 0.35 },
+  demo_explain_left: { label: 'explain_left · 左向讲解', accent: '#818cf8', glow: 'rgba(129,140,248,0.28)', mouth: 0.44, tilt: -0.07, handL: 0.85, handR: 0.2 },
+  demo_explain_right: { label: 'explain_right · 右向讲解', accent: '#a78bfa', glow: 'rgba(167,139,250,0.28)', mouth: 0.44, tilt: 0.07, handL: 0.2, handR: 0.85 },
+  demo_explain: { label: 'explain · 强调讲解', accent: '#f472b6', glow: 'rgba(244,114,182,0.30)', mouth: 0.55, tilt: -0.02, handL: 0.8, handR: 0.8 },
+  demo_happy: { label: 'happy · 开心微笑', accent: '#fb7185', glow: 'rgba(251,113,133,0.32)', mouth: 0.62, tilt: -0.03, handL: 0.5, handR: 0.5 },
+  demo_nod: { label: 'nod · 点头认可', accent: '#2dd4bf', glow: 'rgba(45,212,191,0.26)', mouth: 0.28, tilt: 0, handL: 0.1, handR: 0.1 },
+};
+
+export class TalkAliveMediaClient {
+  constructor({ videoEl, canvasEl, manifest = {}, iceServers = [] }) {
+    this.videoEl = videoEl;
+    this.canvasEl = canvasEl;
+    this.ctx = canvasEl.getContext('2d');
+    this.manifest = manifest;
+    this.iceServers = iceServers;
+
+    this.mode = 'mock';
+    this.currentAvatarId = 'demo_idle';
+    this.speaking = false;
+    this.frame = 0;
+    this.fps = 25;
+    this.pc = null;
+    this.rafId = null;
+    this.lastDraw = 0;
+    this.audioEl = new Audio();
+    this.audioQueue = [];
+    this.playingAudio = false;
+    this._startCanvasLoop();
+  }
+
+  _videoForAvatar(avatarId) {
+    const states = this.manifest?.states || {};
+    for (const entry of Object.values(states)) {
+      if (entry.avatar_id === avatarId && entry.video) {
+        return `/assets/demo-avatar/${entry.video}`;
+      }
+    }
+    return null;
+  }
+
+  setSpeaking(isSpeaking) {
+    this.speaking = Boolean(isSpeaking);
+  }
+
+  setMockAvatar(avatarId) {
+    this.currentAvatarId = avatarId;
+    const videoSrc = this._videoForAvatar(avatarId);
+    if (videoSrc && this.mode === 'mock') {
+      this.videoEl.classList.remove('hidden');
+      this.canvasEl.classList.add('hidden');
+      if (this.videoEl.dataset.src !== videoSrc) {
+        this.videoEl.dataset.src = videoSrc;
+        this.videoEl.src = videoSrc;
+        this.videoEl.loop = true;
+        this.videoEl.muted = true;
+        this.videoEl.play().catch(() => {});
+      }
+    } else if (this.mode === 'mock') {
+      this.videoEl.classList.add('hidden');
+      this.canvasEl.classList.remove('hidden');
+    }
+  }
+
+  async playTTSPreview(text, enabled = true) {
+    if (!enabled || !text?.trim()) return;
+    try {
+      const resp = await fetch('/api/v1/tts/preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      });
+      if (!resp.ok || resp.status === 204) return;
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      this.audioQueue.push(url);
+      this._drainAudioQueue();
+    } catch {
+      // Offline or Edge-TTS unreachable: degrade gracefully to silent subtitles
+    }
+  }
+
+  _drainAudioQueue() {
+    if (this.playingAudio || !this.audioQueue.length) return;
+    const nextUrl = this.audioQueue.shift();
+    this.playingAudio = true;
+    this.setSpeaking(true);
+    this.audioEl.src = nextUrl;
+    this.audioEl.onended = () => {
+      URL.revokeObjectURL(nextUrl);
+      this.playingAudio = false;
+      if (!this.audioQueue.length) this.setSpeaking(false);
+      this._drainAudioQueue();
+    };
+    this.audioEl.onerror = () => {
+      URL.revokeObjectURL(nextUrl);
+      this.playingAudio = false;
+      this.setSpeaking(false);
+      this._drainAudioQueue();
+    };
+    this.audioEl.play().catch(() => {
+      this.playingAudio = false;
+      this.setSpeaking(false);
+    });
+  }
+
+  stopAudio() {
+    this.audioEl.pause();
+    this.audioEl.currentTime = 0;
+    while (this.audioQueue.length) {
+      URL.revokeObjectURL(this.audioQueue.shift());
+    }
+    this.playingAudio = false;
+    this.setSpeaking(false);
+  }
+
+  async connectWebRTC(sessionId) {
+    this.disconnectWebRTC();
+    this.mode = 'livetalking';
+    const pc = new RTCPeerConnection({ iceServers: this.iceServers });
+    this.pc = pc;
+    pc.addTransceiver('video', { direction: 'recvonly' });
+    pc.addTransceiver('audio', { direction: 'recvonly' });
+
+    pc.ontrack = (event) => {
+      if (event.streams && event.streams[0]) {
+        this.videoEl.srcObject = event.streams[0];
+        this.videoEl.classList.remove('hidden');
+        this.canvasEl.classList.add('hidden');
+        this.videoEl.play().catch(() => {});
+      }
+    };
+
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+
+    const resp = await fetch(`/api/v1/session/${encodeURIComponent(sessionId)}/offer`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'offer', sdp: offer.sdp }),
+    });
+    if (!resp.ok) {
+      this.mode = 'mock';
+      throw new Error(`WebRTC /offer failed (${resp.status})`);
+    }
+    const answer = await resp.json();
+    await pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
+    return answer;
+  }
+
+  disconnectWebRTC() {
+    if (this.pc) {
+      this.pc.close();
+      this.pc = null;
+    }
+    this.videoEl.srcObject = null;
+    this.mode = 'mock';
+    this.setMockAvatar(this.currentAvatarId);
+  }
+
+  _startCanvasLoop() {
+    const step = (ts) => {
+      this.rafId = requestAnimationFrame(step);
+      if (ts - this.lastDraw < 40) return; // 25fps lock
+      this.lastDraw = ts;
+      this.frame = (this.frame + 1) % 100;
+      if (this.mode === 'mock' && !this.canvasEl.classList.contains('hidden')) {
+        this._drawMockAvatar(ts / 1000);
+      }
+    };
+    this.rafId = requestAnimationFrame(step);
+  }
+
+  _drawMockAvatar(t) {
+    const ctx = this.ctx;
+    const w = this.canvasEl.width;
+    const h = this.canvasEl.height;
+    const style = STATE_PALETTE[this.currentAvatarId] || STATE_PALETTE.demo_idle;
+
+    // Background gradient
+    const bg = ctx.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0, '#0f172a');
+    bg.addColorStop(0.55, '#1e293b');
+    bg.addColorStop(1, '#020617');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+
+    // Ambient halo
+    const cx = w / 2;
+    const cy = h * 0.42;
+    const breath = Math.sin(t * 2.1) * 4;
+    const nod = this.currentAvatarId === 'demo_nod' ? Math.sin(t * 6.0) * 10 : 0;
+    const radial = ctx.createRadialGradient(cx, cy, 20, cx, cy, 190);
+    radial.addColorStop(0, style.glow);
+    radial.addColorStop(1, 'rgba(15,23,42,0)');
+    ctx.fillStyle = radial;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 190, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle 25fps anchor ring
+    const progress = this.frame / 100;
+    ctx.strokeStyle = 'rgba(148,163,184,0.18)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(cx, cy - 10, 118, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = style.accent;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(cx, cy - 10, 118, -Math.PI / 2, -Math.PI / 2 + progress * Math.PI * 2);
+    ctx.stroke();
+
+    // Shoulders & torso
+    ctx.fillStyle = '#334155';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 165 + breath * 0.5, 118, 86, 0, Math.PI, Math.PI * 2);
+    ctx.fill();
+
+    // Expressive hand indicators (left/right gesture motion)
+    const handWaveL = Math.sin(t * 4.2) * 12 * style.handL;
+    const handWaveR = Math.cos(t * 4.2) * 12 * style.handR;
+    if (style.handL > 0.15) {
+      ctx.fillStyle = style.accent;
+      ctx.globalAlpha = 0.8;
+      ctx.beginPath();
+      ctx.arc(cx - 95 - style.handL * 18, cy + 125 - style.handL * 45 + handWaveL, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    if (style.handR > 0.15) {
+      ctx.fillStyle = style.accent;
+      ctx.globalAlpha = 0.8;
+      ctx.beginPath();
+      ctx.arc(cx + 95 + style.handR * 18, cy + 125 - style.handR * 45 + handWaveR, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+
+    // Head
+    ctx.save();
+    ctx.translate(cx, cy - 8 + breath + nod);
+    ctx.rotate(style.tilt + Math.sin(t * 1.4) * 0.02);
+
+    ctx.fillStyle = '#e2e8f0';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 62, 74, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Eyes with natural blink
+    const blink = this.frame >= 94 && this.frame <= 97 ? 2 : 8;
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.ellipse(-22, -12, 7, blink, 0, 0, Math.PI * 2);
+    ctx.ellipse(22, -12, 7, blink, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Thinking orbit dots
+    if (this.currentAvatarId === 'demo_thinking') {
+      for (let i = 0; i < 3; i++) {
+        const pulse = (Math.sin(t * 5 - i * 1.1) + 1) * 0.5;
+        ctx.fillStyle = style.accent;
+        ctx.globalAlpha = 0.35 + pulse * 0.65;
+        ctx.beginPath();
+        ctx.arc(54 + i * 14, -62 - i * 8, 4 + pulse * 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // Mouth (animated lip-sync waveform when speaking or active state)
+    const talkAmp = this.speaking ? (Math.abs(Math.sin(t * 14)) * 0.65 + 0.2) : style.mouth;
+    ctx.strokeStyle = '#0f172a';
+    ctx.fillStyle = '#0f172a';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    if (this.currentAvatarId === 'demo_happy' || this.currentAvatarId === 'demo_welcome') {
+      ctx.arc(0, 18, 18, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.stroke();
+    } else if (talkAmp > 0.25) {
+      ctx.ellipse(0, 26, 15, Math.max(4, talkAmp * 14), 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.moveTo(-14, 26);
+      ctx.quadraticCurveTo(0, 30, 14, 26);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Top-right frame counter (N-1 anchor visibility)
+    ctx.fillStyle = 'rgba(15,23,42,0.72)';
+    ctx.fillRect(w - 132, 14, 118, 28);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '12px ui-monospace, SFMono-Regular, monospace';
+    ctx.fillText(`f:${String(this.frame).padStart(2, '0')}/99 · 25fps`, w - 124, 32);
+
+    // Subtle mock placeholder caption
+    ctx.fillStyle = 'rgba(226,232,240,0.78)';
+    ctx.font = '600 13px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Mock 9-State Live Visualizer (CPU Only)', cx, h - 78);
+    ctx.fillStyle = style.accent;
+    ctx.font = '12px ui-monospace, SFMono-Regular, monospace';
+    ctx.fillText(style.label, cx, h - 58);
+    ctx.textAlign = 'start';
+  }
+}

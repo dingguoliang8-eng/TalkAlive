@@ -1,0 +1,19 @@
+{
+  "schema_version": "1.0",
+  "avatar_pack": "demo_9state",
+  "description": "Royalty-free 9-state demo avatar index for TalkAlive Mock mode (video clips populated in M2).",
+  "fps": 25,
+  "frame_count": 100,
+  "duration_ms": 4000,
+  "states": {
+    "idle": { "avatar_id": "demo_idle", "video": null, "label": "呼吸待机" },
+    "welcome": { "avatar_id": "demo_welcome", "video": null, "label": "欢迎开场" },
+    "thinking": { "avatar_id": "demo_thinking", "video": null, "label": "思考查询" },
+    "explain_base": { "avatar_id": "demo_explain_base", "video": null, "label": "基础讲解" },
+    "explain_left": { "avatar_id": "demo_explain_left", "video": null, "label": "左向讲解" },
+    "explain_right": { "avatar_id": "demo_explain_right", "video": null, "label": "右向讲解" },
+    "explain": { "avatar_id": "demo_explain", "video": null, "label": "强调讲解" },
+    "happy": { "avatar_id": "demo_happy", "video": null, "label": "开心微笑" },
+    "nod": { "avatar_id": "demo_nod", "video": null, "label": "点头认可" }
+  }
+}
