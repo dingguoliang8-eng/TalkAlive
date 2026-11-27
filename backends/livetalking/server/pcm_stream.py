@@ -36,6 +36,10 @@ logger = logging.getLogger(__name__)
 PCM_VERSION = 1
 FRAME_SAMPLES = 320
 WINDOW_SAMPLES = 32_000
+# A finalized turn whose audio was flushed may never consume every submitted
+# sample. Report drained after this bounded wait so the runtime does not have to
+# fall back to its longer (15s) cancel timeout.
+FINAL_DRAIN_TIMEOUT_SECONDS = 5.0
 ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,100}")
 DEFAULT_PCM_MODELS = ("wav2lip", "musetalk", "quicktalk")
 
@@ -75,6 +79,7 @@ class PcmTurn:
         self.first_samples = self.first_frame_ms = 0
         self.first_frame_at = 0.0
         self.final = self.partial = False
+        self.finalized_at: float | None = None
 
     def event(self, kind: str, count: int, first_frame_ms: int | None = None) -> dict:
         event = {
@@ -96,6 +101,18 @@ class PcmStream:
         self.active: PcmTurn | None = None
         self.last_stream_id = 0
         self.closed = False
+        # Feedback queued by control frames (e.g. drained for a superseded turn),
+        # flushed by feedback() in order with normal progress events.
+        self.reports: list[dict] = []
+
+    def _queue_report(self, report: dict) -> None:
+        self.reports.append(report)
+        self.changed.set()
+
+    async def reject(self, socket, error: Exception) -> None:
+        """Reject one invalid event without tearing down the WebSocket or RTC session."""
+        logger.warning("LiveTalking PCM event rejected: %s", error)
+        await socket.send_json({"type": "pcm.rejected", "reason": str(error)})
 
     def control(self, raw: str) -> None:
         event = json.loads(raw)
@@ -119,12 +136,16 @@ class PcmStream:
                 raise ValueError("invalid PCM stream identity or expired stream_id")
             if self.active is not None:
                 previous = self.active
-                if not previous.final or not self.cancel_supported:
+                if not previous.final:
+                    # Genuine overlap: reject this begin, but leave the lease intact.
                     raise ValueError("PCM stream already active or expired")
-                # The previous turn ended but has not drained yet. Supersede it
-                # instead of rejecting the socket and tearing down the RTC session.
+                # The previous turn ended but has not drained yet. Retire it with a
+                # drained report so the runtime never waits on a stream we replaced,
+                # then hand the lease over instead of rejecting the socket.
+                self._queue_report(previous.event("pcm.drained", previous.consumed))
                 self.active = None
-                self.avatar.flush_talk()
+                if self.cancel_supported:
+                    self.avatar.flush_talk()
                 self.changed.set()
             self.active = PcmTurn(turn_id, stream_id)
             self.last_stream_id = stream_id
@@ -154,11 +175,21 @@ class PcmStream:
                 or (turn_id, stream_id) != (turn.turn_id, turn.stream_id)
                 or turn.final
                 or type(total) is not int
-                or total != turn.submitted
                 or not total
             ):
                 raise ValueError("invalid PCM end")
+            if total != turn.submitted:
+                # Runtime/worker counters may diverge when frames were dropped by a
+                # flush. The worker's received-sample count is authoritative; keep
+                # the turn recoverable instead of killing the shared RTC session.
+                logger.warning(
+                    "PCM end count mismatch on stream %s: declared=%d received=%d",
+                    stream_id,
+                    total,
+                    turn.submitted,
+                )
             turn.final = True
+            turn.finalized_at = time.monotonic()
             self.changed.set()
         else:
             raise ValueError("unknown PCM control")
@@ -215,6 +246,8 @@ class PcmStream:
         next_progress = 0.0
         while not self.closed:
             self.changed.clear()
+            while self.reports:
+                await socket.send_json(self.reports.pop(0))
             turn = self.active
             if turn is not None:
                 if turn.first_samples and not turn.reported:
@@ -229,6 +262,16 @@ class PcmStream:
                     self.active = None
                     await socket.send_json(turn.event("pcm.drained", turn.consumed))
                     continue
+                if (
+                    turn.final
+                    and turn.finalized_at is not None
+                    and time.monotonic() - turn.finalized_at >= FINAL_DRAIN_TIMEOUT_SECONDS
+                ):
+                    # Flushed/unplayed samples will never be consumed: close out
+                    # the lease so the next turn can start without a client cancel.
+                    self.active = None
+                    await socket.send_json(turn.event("pcm.drained", turn.consumed))
+                    continue
                 if turn.consumed > turn.reported:
                     delay = next_progress - time.monotonic()
                     if delay <= 0:
@@ -238,6 +281,14 @@ class PcmStream:
                         continue
                     try:
                         await asyncio.wait_for(self.changed.wait(), delay)
+                    except TimeoutError:
+                        pass
+                    continue
+            if turn is not None and turn.final and turn.finalized_at is not None:
+                remaining = FINAL_DRAIN_TIMEOUT_SECONDS - (time.monotonic() - turn.finalized_at)
+                if remaining > 0:
+                    try:
+                        await asyncio.wait_for(self.changed.wait(), remaining)
                     except TimeoutError:
                         pass
                     continue
@@ -260,13 +311,16 @@ async def pcm_stream(request):
 
     async def receive():
         async for msg in socket:
-            if msg.type == WSMsgType.TEXT:
-                stream.control(msg.data)
-            elif msg.type == WSMsgType.BINARY:
-                stream.frame(msg.data)
+            try:
+                if msg.type == WSMsgType.TEXT:
+                    stream.control(msg.data)
+                elif msg.type == WSMsgType.BINARY:
+                    stream.frame(msg.data)
+            except (KeyError, TypeError, ValueError) as exc:
+                # One bad event must not close the socket or recycle the RTC peer.
+                await stream.reject(socket, exc)
 
     tasks = set()
-    code = 1000
     try:
         await socket.prepare(request)
         await socket.send_json({"type": "pcm.ready", "cancel_supported": stream.cancel_supported})
@@ -274,9 +328,6 @@ async def pcm_stream(request):
         done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         for task in done:
             task.result()
-    except (KeyError, TypeError, ValueError):
-        logger.warning("LiveTalking PCM protocol rejected session %s", sessionid)
-        code = 1008
     except OSError:
         pass
     finally:
@@ -286,7 +337,7 @@ async def pcm_stream(request):
         await asyncio.gather(*tasks, return_exceptions=True)
         if socket.prepared:
             try:
-                await asyncio.wait_for(socket.close(code=code), 1)
+                await asyncio.wait_for(socket.close(), 1)
             except (OSError, TimeoutError):
                 pass
         # The media may still contain old PCM; the stream and its RTC peer share a lifetime.

@@ -28,6 +28,7 @@ from avatar_pack.providers import (
 )
 from avatar_pack.seamlock import DEFAULT_BLEND_FRAMES, seamlock_frames
 from avatar_pack.spec import ACTION_STATES, ProjectSpec, STATE_ORDER, load_spec
+from avatar_pack.verify import splice_boundaries_are_keyframes
 from runtime.emotions import load_emotion_profile
 
 
@@ -514,3 +515,12 @@ def test_stage_build_prefers_real_dynamic_idle_and_exports_scheme_a_fragment(tmp
     assert fb_states["idle"]["source_kind"] == "procedural_idle"
     assert fb_states["idle"]["seam_lock_frames"] == 10
     assert fb_manifest["anchor"]["derivation_method"] == "explicit_anchor"
+
+
+def test_splice_keyframe_gate_checks_boundaries_not_ffmpeg_gop_count():
+    """Concat gate must survive ffmpeg GOP policy changes while still proving every cut is keyframed."""
+    # 24-frame clips: hand-derived boundaries for four concatenated segments.
+    assert splice_boundaries_are_keyframes([0, 24, 48, 72], 24, 4) is True
+    # Extra in-GOP keyframes are harmless; the missing cut at frame 48 must fail.
+    assert splice_boundaries_are_keyframes([0, 12, 24, 36, 72], 24, 4) is False
+    assert splice_boundaries_are_keyframes([0, 12, 24, 36, 48, 60, 72], 24, 4) is True

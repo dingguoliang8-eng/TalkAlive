@@ -241,7 +241,13 @@ def test_pcm_v1_stream_protocol_and_backpressure(monkeypatch: pytest.MonkeyPatch
     with pytest.raises(ValueError, match="out of sequence"):
         stream.frame(struct.pack(">I", max_frames + 5) + frame_bytes)
 
-    # End with wrong total_samples rejected
+    # A mismatched total is reconciled by the worker (received-count wins); it is
+    # recoverable and must not be treated as a fatal protocol rejection.
+    stream.control(
+        json.dumps({"type": "pcm.end", "turn_id": "t1", "stream_id": 1, "total_samples": 123})
+    )
+    assert stream.active is not None
+    assert stream.active.final is True
     with pytest.raises(ValueError, match="invalid PCM end"):
         stream.control(
             json.dumps({"type": "pcm.end", "turn_id": "t1", "stream_id": 1, "total_samples": 123})
@@ -684,3 +690,177 @@ def test_pcm_finalized_turn_overlap_never_rejects_the_new_stream():
     busy.frame(struct.pack(">I", 0) + b"\x01\x00" * FRAME_SAMPLES)
     with pytest.raises(ValueError, match="already active"):
         busy.control(json.dumps({"type": "pcm.begin", "turn_id": "t2", "stream_id": 2}))
+
+
+async def _pcm_worker_app(tmp_path: Path, session_id: str):
+    """Build a real aiohttp PCM worker with a recording RTC manager (no GPU models)."""
+    _make_avatar_dir(tmp_path, "demo_idle", "musetalk")
+    _make_avatar_dir(tmp_path, "demo_happy", "musetalk")
+    opt = SimpleNamespace(
+        fps=25,
+        sessionid=session_id,
+        avatar_id="demo_idle",
+        model="musetalk",
+        batch_size=4,
+        transport="none",
+        customopt=[],
+    )
+    avatar = BaseAvatar(opt)
+    bundles = {
+        "demo_idle": ([np.zeros((16, 16, 3), dtype=np.uint8)] * 10,),
+        "demo_happy": ([np.zeros((16, 16, 3), dtype=np.uint8)] * 10,),
+    }
+    avatar.configure_multi_avatar("demo_idle", bundles["demo_idle"], loader=lambda aid: bundles[aid])
+    avatar._pcm_stream_allowed = True
+    cursors: list[dict] = []
+    original_put = avatar.put_audio_frame
+
+    def record_audio(samples, datainfo=None):
+        info = datainfo or {}
+        if "pcm_cursor" in info:
+            cursors.append(info["pcm_cursor"])
+        return original_put(samples, info)
+
+    avatar.put_audio_frame = record_audio
+
+    closed: list[str] = []
+
+    class RecordingRTCManager:
+        async def close_session(self, sid: str) -> bool:
+            closed.append(sid)
+            session_manager.remove_session(sid)
+            return True
+
+    worker_app = web.Application()
+    worker_app["opt"] = opt
+    worker_app["rtc_manager"] = RecordingRTCManager()
+    worker_app["avatar_root"] = tmp_path
+    worker_app["detect_avatar_model"] = lambda aid: lt_app.detect_avatar_model(aid, avatar_root=tmp_path)
+    setup_routes(worker_app)
+    session_manager.add_session(session_id, avatar)
+    return worker_app, avatar, cursors, closed
+
+
+async def _receive_pcm_event(ws, *, timeout: float = 2.0) -> dict:
+    """Read the next JSON feedback event; a closed socket is an explicit test failure."""
+    message = await asyncio.wait_for(ws.receive_json(), timeout)
+    assert isinstance(message, dict)
+    return message
+
+
+async def test_mismatched_pcm_end_keeps_worker_session_and_allows_next_turn(tmp_path: Path):
+    """D2 rework: a count-mismatched end is recoverable, never a WebSocket/RTC teardown."""
+    sid = "sess-d2-mismatch"
+    worker_app, avatar, cursors, closed = await _pcm_worker_app(tmp_path, sid)
+    try:
+        async with TestClient(TestServer(worker_app)) as client:
+            ws = await client.ws_connect(f"/api/pcm_stream?sessionid={sid}")
+            assert (await _receive_pcm_event(ws))["type"] == "pcm.ready"
+
+            await ws.send_json({"type": "pcm.begin", "turn_id": "turn-1", "stream_id": 1})
+            await ws.send_bytes(struct.pack(">I", 0) + b"\x01\x00" * FRAME_SAMPLES)
+            # Runtime and worker counters diverged: the worker must reconcile, not kill the lease.
+            await ws.send_json(
+                {"type": "pcm.end", "turn_id": "turn-1", "stream_id": 1, "total_samples": 321}
+            )
+            assert not ws.closed
+
+            await ws.send_json({"type": "pcm.begin", "turn_id": "turn-2", "stream_id": 2})
+            await ws.send_bytes(struct.pack(">I", 0) + b"\x02\x00" * FRAME_SAMPLES)
+            await ws.send_json(
+                {"type": "pcm.end", "turn_id": "turn-2", "stream_id": 2, "total_samples": 320}
+            )
+            assert not ws.closed
+            await asyncio.sleep(0.05)  # let the WS receive task process the binary frames
+
+            # The real outgoing track consumes both turns; turn-2 must reach pcm.drained.
+            assert len(cursors) == 2
+            for cursor in cursors:
+                avatar._pcm_stream.consume(cursor)
+            events: list[dict] = []
+            for _ in range(8):
+                events.append(await _receive_pcm_event(ws))
+                if any(e["type"] == "pcm.drained" and e["stream_id"] == 2 for e in events):
+                    break
+            assert any(e["type"] == "pcm.drained" and e["stream_id"] == 2 for e in events)
+
+            # Real worker avatar switch path used by the runtime: no session-not-found, no degradation.
+            switched = await client.post(
+                "/set_avatar",
+                json={"sessionid": sid, "avatarid": "demo_happy", "immediate": True},
+            )
+            assert switched.status == 200
+            assert (await switched.json())["code"] == 0
+            assert avatar._active_avatar_id == "demo_happy"
+            assert closed == []
+            assert session_manager.get_session(sid) is avatar
+            await ws.close()
+    finally:
+        session_manager.remove_session(sid)
+
+
+async def test_illegal_pcm_frame_is_rejected_without_tearing_down_session(tmp_path: Path):
+    """D2 rework: forged/out-of-sequence frames stay rejected but cannot remove the RTC session."""
+    sid = "sess-d2-illegal"
+    worker_app, avatar, cursors, closed = await _pcm_worker_app(tmp_path, sid)
+    try:
+        async with TestClient(TestServer(worker_app)) as client:
+            ws = await client.ws_connect(f"/api/pcm_stream?sessionid={sid}")
+            assert (await _receive_pcm_event(ws))["type"] == "pcm.ready"
+            await ws.send_json({"type": "pcm.begin", "turn_id": "turn-1", "stream_id": 1})
+            await ws.send_bytes(struct.pack(">I", 0) + b"\x01\x00" * FRAME_SAMPLES)
+            await ws.send_bytes(struct.pack(">I", 5) + b"\x01\x00" * FRAME_SAMPLES)
+
+            rejected = await _receive_pcm_event(ws)
+            assert rejected["type"] == "pcm.rejected"
+            assert not ws.closed
+
+            # Valid frames on the same lease still work after the isolated rejection.
+            await ws.send_bytes(struct.pack(">I", 1) + b"\x01\x00" * FRAME_SAMPLES)
+            await ws.send_json(
+                {"type": "pcm.end", "turn_id": "turn-1", "stream_id": 1, "total_samples": 640}
+            )
+            await asyncio.sleep(0.05)
+            assert len(cursors) == 2
+            for cursor in cursors:
+                avatar._pcm_stream.consume(cursor)
+            events: list[dict] = []
+            for _ in range(8):
+                events.append(await _receive_pcm_event(ws))
+                if any(e["type"] == "pcm.drained" and e["stream_id"] == 1 for e in events):
+                    break
+            assert any(e["type"] == "pcm.drained" and e["stream_id"] == 1 for e in events)
+            assert closed == []
+            assert session_manager.get_session(sid) is avatar
+            await ws.close()
+    finally:
+        session_manager.remove_session(sid)
+
+
+async def test_undrained_final_turn_reports_drained_without_client_cancel(tmp_path: Path):
+    """D2 rework: flushed/unplayed frames cannot leave the runtime blocked until its 15s cancel."""
+    sid = "sess-d2-undrained"
+    worker_app, avatar, _cursors, closed = await _pcm_worker_app(tmp_path, sid)
+    try:
+        async with TestClient(TestServer(worker_app)) as client:
+            ws = await client.ws_connect(f"/api/pcm_stream?sessionid={sid}")
+            assert (await _receive_pcm_event(ws))["type"] == "pcm.ready"
+            await ws.send_json({"type": "pcm.begin", "turn_id": "turn-1", "stream_id": 1})
+            await ws.send_bytes(struct.pack(">I", 0) + b"\x01\x00" * FRAME_SAMPLES)
+            await ws.send_json(
+                {"type": "pcm.end", "turn_id": "turn-1", "stream_id": 1, "total_samples": 320}
+            )
+            started = asyncio.get_running_loop().time()
+            events: list[dict] = []
+            for _ in range(8):
+                events.append(await _receive_pcm_event(ws, timeout=8.0))
+                if any(e["type"] == "pcm.drained" and e["stream_id"] == 1 for e in events):
+                    break
+            assert any(e["type"] == "pcm.drained" and e["stream_id"] == 1 for e in events)
+            assert asyncio.get_running_loop().time() - started < 8.0
+            assert not ws.closed
+            assert closed == []
+            assert session_manager.get_session(sid) is avatar
+            await ws.close()
+    finally:
+        session_manager.remove_session(sid)

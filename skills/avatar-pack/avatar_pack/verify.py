@@ -10,7 +10,6 @@ import numpy as np
 from .errors import InputError
 from .media import (
     concat_copy,
-    count_keyframes,
     keyframe_indices,
     read_frames,
     sha256_file,
@@ -40,6 +39,21 @@ PITCH_LIMIT = 20.0
 ROLL_LIMIT = 35.0
 SSIM_THRESHOLD = 0.993
 MAD_THRESHOLD = 0.45
+
+
+def splice_boundaries_are_keyframes(
+    keyframes: list[int], frames: int, segment_count: int
+) -> bool:
+    """True when every concatenated segment starts on a keyframe.
+
+    ffmpeg versions differ on whether an already-keyframed final source frame is
+    re-marked after `-c copy` concat. The lossless-concat invariant is that each
+    segment boundary is seekable, not a fixed number of keyframes per segment.
+    """
+    if frames <= 0 or segment_count <= 0:
+        return False
+    boundaries = {index * frames for index in range(segment_count)}
+    return boundaries.issubset(set(keyframes))
 
 
 def _find_clip(pack_dir: Path, state: str, prefix: str | None) -> Path:
@@ -242,7 +256,10 @@ def verify_pack(
     try:
         concat_copy(sequence, splice_path)
         splice_info = video_info(splice_path)
-        splice_keyframes = count_keyframes(splice_path)
+        splice_keyframes = keyframe_indices(splice_path)
+        boundary_keyframes_ok = splice_boundaries_are_keyframes(
+            splice_keyframes, frames, len(SPLICE_SEQUENCE)
+        )
         cut_metrics = []
         for i in range(len(sequence) - 1):
             a = read_frames(sequence[i])[-1]
@@ -260,13 +277,14 @@ def verify_pack(
             "path": str(splice_path),
             "frame_count": splice_info.nb_frames,
             "expected_frames": len(SPLICE_SEQUENCE) * frames,
-            "keyframes": splice_keyframes,
+            "keyframes": len(splice_keyframes),
+            "keyframe_indices": splice_keyframes,
+            "boundary_keyframes_ok": boundary_keyframes_ok,
             "cuts": cut_metrics,
             "min_cut_ssim": min(cut_ssims) if cut_ssims else 0.0,
             "max_cut_mad": max((c["cut_mad"] for c in cut_metrics), default=0.0),
             "lossless_concat_ok": (
-                splice_info.nb_frames == len(SPLICE_SEQUENCE) * frames
-                and splice_keyframes == len(SPLICE_SEQUENCE) * 2
+                splice_info.nb_frames == len(SPLICE_SEQUENCE) * frames and boundary_keyframes_ok
             ),
             "cut_gate_ok": (
                 all(c["cut_ssim"] >= SSIM_THRESHOLD for c in cut_metrics)
