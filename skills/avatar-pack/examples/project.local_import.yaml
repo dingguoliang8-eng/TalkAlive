@@ -1,0 +1,21 @@
+schema_version: "1.0"
+character_id: demo
+output_root: ./dist
+frames: 96
+fps: 24
+framing: half_body
+
+provider:
+  kind: local_import
+  # Directory containing either:
+  #   - 8 action clips (`demo_welcome.mp4`, `demo_thinking.mp4`, ... or `welcome.mp4`)
+  #     plus optional `anchor.png` (idle is synthesized locally via synth_idle), OR
+  #   - 9 clips including `demo_idle.mp4` (set use_imported_idle: true if you want to keep it).
+  import_dir: ./input_videos
+  use_imported_idle: false
+
+bake:
+  engine: musetalk
+  worker_root: ../../backends/livetalking
+  python: python3
+  gpu: "0"

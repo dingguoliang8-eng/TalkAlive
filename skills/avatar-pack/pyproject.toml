@@ -1,0 +1,32 @@
+[project]
+name = "talkalive-avatar-pack"
+version = "0.1.0"
+description = "Pluggable 9-state seamless digital human avatar pack builder and QA toolchain for TalkAlive"
+requires-python = ">=3.11"
+license = { text = "Apache-2.0" }
+dependencies = [
+    "click>=8.1",
+    "numpy>=1.26,<2",
+    "opencv-python-headless>=4.9",
+    "pillow>=10.2",
+    "pydantic>=2.6",
+    "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+cv = ["mediapipe>=0.10.14"]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+avatar-pack = "avatar_pack.cli:main"
+
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["avatar_pack*"]
+
+[tool.setuptools.package-data]
+avatar_pack = ["resources/*.json"]

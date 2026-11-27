@@ -1,0 +1,135 @@
+---
+name: avatar-pack
+description: Build, seam-lock, verify, and prepare seamless 9-state digital human video packs for TalkAlive using pluggable VideoGenProvider adapters (default zero-cost local_import or custom HTTP APIs).
+---
+
+# TalkAlive 9-State Seamless Avatar Pack Skill (`avatar-pack`)
+
+`avatar-pack` 将用户自带的本地视频（或任意外部图生视频 API 生成的 9 态素材）标准化为**任意两态硬切零跳变**的 9 态实时数字人底片包，并通过机械编码、SSIM/MAD 锁边、12 段无损直拼与 SHA-256 硬门禁后，导出 25fps / 100 帧 LiveTalking 适配器以供 `musetalk` / `quicktalk` / `wav2lip` 引擎烘焙。
+
+## 一、核心契约与 9 态动作规范
+
+**统一锚点契约**：所有 9 条动作视频的首帧（frame `0`）与末帧（frame `N-1`）都锁死在同一张冻结锚点 `anchors/common_anchor.png`，并强制闭合 GOP 与首尾双 I 帧，确保运行期在 `N-1 → 0` 帧锚点无缝切态。
+
+| 状态 ID | 语义 | 情绪分组 | 关键拍摄/生成约束 |
+| :--- | :--- | :--- | :--- |
+| `idle` | 呼吸待机 | `neutral` | **默认本地确定性合成（`synth_idle`）**，仅胸肩微呼吸，避免 AI 视频点头漂移 |
+| `welcome` | 挥手欢迎 | `welcome` | 人物右手（观众视角左侧）抬手欢迎，不遮嘴/眼，闭唇微笑 |
+| `thinking` | 思考倾听 | `thinking` | 轻微侧头思考手势，手低于下巴，严禁托腮/遮嘴，`\|yaw\| <= 16°` |
+| `explain_base` | 基础讲解 | `explain` | 胸腹前自然开口语手势，作为说话主基态 |
+| `explain_left` | 引导左向 | `explain` | 人物右手（观众视角左侧）引导，切勿镜像 |
+| `explain_right` | 引导右向 | `explain` | 人物左手（观众视角右侧）引导，切勿镜像 |
+| `explain` | 强调讲解 | `explain` | 双手胸前强调重点，幅度自然且全程不挡面部 |
+| `happy` | 开心赞许 | `happy` | 闭唇亲和微笑（**零露齿、零张口**，避免与实时修嘴冲突） |
+| `nod` | 点头认可 | `nod` | 轻柔肯定点头，避免大幅低头遮眼 |
+
+> **清晰度建议（拍摄/生成前必读）**：为避免口型推理阶段大幅上采样导致嘴部发糊，建议采用**胸像或中近景构图**，使 1080×1920 原生画面中**人脸框宽度 ≥ 384 px**（理想 ≥ 512 px），且全片闭唇、无音轨、固定机位。
+
+## 二、质量硬门禁阈值
+
+| 门禁维度 | 24fps 母带 (`qa/qa_report.json`) | 25fps 适配器 (`qa/adapter_report.json`) |
+| :--- | :--- | :--- |
+| 分辨率 / 帧率 / 帧数 | `1080x1920`, `24/1`, `96` 帧 (4.00s) | `1080x1920`, `25/1`, `100` 帧 (4.00s) |
+| 编码规范 | H.264 High, `yuv420p`, `bt709`, `-bf 0`, 无音轨 | H.264, `yuv420p`, `-bf 0`, 无音轨 |
+| 关键帧 | 仅首尾双 I 帧 (`[0, N-1]`) | 仅首尾双 I 帧 (`[0, N-1]`) |
+| 锚点与切点锁边 | `SSIM >= 0.993`, `MAD <= 0.45` | `SSIM >= 0.993`, `MAD <= 0.45` |
+| 12 段无损直拼 | `ffmpeg -c copy` 帧数与关键帧数精确匹配 | `ffmpeg -c copy` 帧数精确匹配 |
+| 口型安全 CV（可选 `[cv]`） | `MAR <= 0.08`（硬上限 `0.12`）、手不遮嘴、`\|yaw\| <= 16°` | 路由覆盖全 9 态且 `worker_model` 与目标引擎一致 |
+| **烘焙硬闸门 (`bake`)** | 强制校验两份报告均为 `PASS` + 引擎路由一致 + **所有母片与 25fps 片段 `sha256` 未篡改**；任一项不满足立即拒绝（退出码 `2`） | 同左 |
+
+## 三、可插拔 `VideoGenProvider` 接口
+
+`avatar_pack` 通过标准 Protocol `VideoGenProvider` 解耦外部素材来源，**不绑定任何私有或付费工具**：
+
+```python
+class VideoGenProvider(Protocol):
+    name: str
+    def generate_image(self, prompt: str, refs: list[Path], out_file: Path, **kwargs) -> dict: ...
+    def generate_video(self, prompt: str, start_img: Path, end_img: Path | None, out_file: Path, **kwargs) -> dict: ...
+    def doctor(self) -> dict: ...
+```
+
+内置两种 Provider：
+1. **`local_import`（默认，零成本本地闭环）**：直接导入用户自带的 9 段本地视频（`demo_<state>.mp4` 或 `<state>.mp4`），或 8 段动作视频 + 1 张锚点图（由本地 `synth_idle` 合成 `idle`）。
+2. **`http_template`（社区扩展模板）**：标准 HTTP JSON 适配器，只需在 YAML 中配置 `endpoint_url`、`api_key_env` 与请求路径，即可对接 Kling / Veo / Wan / Runway 或自建 ComfyUI 网关。
+
+## 四、`local_import` 实操步骤（默认样例前缀 `demo`）
+
+### 1. 安装与环境自检
+
+```bash
+pip install -e ./skills/avatar-pack
+# 如需启用 MediaPipe 人脸/闭唇/遮挡 CV 质检，可额外安装：
+# pip install -e "./skills/avatar-pack[cv]"
+
+avatar-pack doctor
+```
+
+### 2. 准备本地素材与配置
+
+将 8 段动作视频（或 9 段全量视频）放入 `./my_videos/`，按 `demo_<state>.mp4`（或 `<state>.mp4`）命名，复制并编辑 `examples/project.local_import.yaml`：
+
+```yaml
+character_id: demo
+output_root: ./dist
+frames: 96
+fps: 24
+provider:
+  kind: local_import
+  import_dir: ./my_videos
+  # 可选：指定已有锚点图；不填则从 8 段动作首尾帧自动计算中位数公共锚点
+  # anchor_image: ./my_videos/anchor.png
+bake:
+  engine: musetalk
+  worker_root: ./backends/livetalking
+```
+
+### 3. 一键构建、质检与 25fps 适配器验收
+
+```bash
+# （可选）原图预检，核查分辨率与推荐人脸宽度 >= 384px
+avatar-pack precheck ./my_videos/anchor.png --mode photo
+
+# 导入原始视频（build 阶段也会自动补齐 local_import）
+avatar-pack videos --spec ./project.local_import.yaml
+
+# 归一化 -> 冻结 common_anchor.png -> 本地合成呼吸 idle -> 余弦锁边 + 强制 I 帧
+# -> 生成 qa/qa_report.json -> 导出 25fps/100f 适配器 -> 生成 qa/adapter_report.json
+avatar-pack build --spec ./project.local_import.yaml
+
+# 单独复核 25fps 适配器
+avatar-pack verify-adapter --pack-dir ./dist/demo_v1 --avatar-id demo --engine musetalk
+
+# 单态返修（严格复用已冻结的 anchors/common_anchor.png，避免其余 8 态漂移）
+avatar-pack rebuild --spec ./project.local_import.yaml --only-states explain_right
+```
+
+### 4. 引擎烘焙门禁检查与执行
+
+```bash
+# 干跑核验全部硬门禁（qa_report PASS + adapter_report PASS + 引擎路由一致 + 全部文件 sha256）
+avatar-pack bake --pack-dir ./dist/demo_v1 --avatar-id demo --engine musetalk --dry-run
+
+# 若目标为实验性 QuickTalk 引擎（仅限学习/非商用研究，需显式开启）
+avatar-pack export-adapter --pack-dir ./dist/demo_v1 --avatar-id demo --engine quicktalk
+avatar-pack verify-adapter --pack-dir ./dist/demo_v1 --avatar-id demo --engine quicktalk
+ENABLE_QUICKTALK=1 avatar-pack bake --pack-dir ./dist/demo_v1 --avatar-id demo --engine quicktalk --dry-run
+```
+
+## 五、输出目录结构 (`<character_id>_v1/`)
+
+```text
+demo_v1/
+├── manifest.json                         # 权威清单（含各态 sha256 与质检摘要）
+├── anchors/common_anchor.png             # 冻结公共锁边锚点
+├── clips/demo_<state>.mp4                # 9 条 24fps/96f 无缝母带
+├── qa/
+│   ├── qa_report.json                    # 母带编码/锁边/12段直拼质检报告
+│   ├── adapter_report.json               # 25fps/100f 适配器与路由质检报告
+│   ├── splice_verify.mp4                 # 12 段无损直拼验证片
+│   └── seam_contact_sheet.png            # 9 态中帧总览图
+└── adapters/livetalking/
+    ├── clips_25fps/demo_<state>.mp4      # 9 条 25fps/100f 烘焙输入片段
+    ├── avatar_emotions.fragment.json     # TalkAlive 情绪路由片段
+    └── adapter_manifest.json             # 适配器清单与 sha256
+```

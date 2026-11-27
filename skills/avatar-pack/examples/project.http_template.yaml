@@ -1,0 +1,28 @@
+schema_version: "1.0"
+character_id: demo
+source_photo: ./source_portrait.jpg
+output_root: ./dist
+frames: 96
+fps: 24
+framing: half_body
+
+provider:
+  kind: http_template
+  # Point to any I2I / I2V gateway (Kling, Veo, Wan, Runway, self-hosted ComfyUI bridge, etc.)
+  endpoint_url: https://your-video-gateway.example.com
+  api_key_env: AVATAR_PACK_API_KEY
+  image_path: /v1/images/generations
+  video_path: /v1/videos/generations
+  image_model: portrait-i2i-v1
+  video_model: loop-i2v-4s
+  aspect: "9:16"
+  duration: 4
+  timeout_seconds: 300
+  headers: {}
+  extra_payload: {}
+
+bake:
+  engine: musetalk
+  worker_root: ../../backends/livetalking
+  python: python3
+  gpu: "0"

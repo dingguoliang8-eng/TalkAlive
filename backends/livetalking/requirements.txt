@@ -1,0 +1,20 @@
+# Minimal GPU inference dependencies for TalkAlive LiveTalking Worker
+# Install PyTorch (CUDA wheel) matching your driver separately or use the Dockerfile base image.
+aiohttp>=3.10.0
+aiohttp-cors>=0.7.0
+aiortc>=1.9.0
+av>=12.0.0
+numpy>=1.26.0,<2.0
+opencv-python-headless>=4.9.0
+pillow>=10.2.0
+pyyaml>=6.0.1
+python-dotenv>=1.0.1
+scipy>=1.11.0
+librosa>=0.10.1
+soundfile>=0.12.1
+resampy>=0.4.3
+einops>=0.7.0
+diffusers>=0.28.0
+accelerate>=0.30.0
+transformers>=4.44.0
+tqdm>=4.66.0

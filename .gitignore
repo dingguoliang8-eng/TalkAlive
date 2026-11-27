@@ -21,9 +21,11 @@ htmlcov/
 config/talkalive.local.yaml
 
 # Model weights & large binary assets (never commit weights)
-weights/
-models/
-checkpoints/
+/weights/
+/models/
+/checkpoints/
+backends/livetalking/models/
+backends/livetalking/data/avatars/
 *.pth
 *.pt
 *.ckpt

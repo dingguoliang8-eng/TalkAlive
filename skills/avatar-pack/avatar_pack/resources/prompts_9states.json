@@ -1,0 +1,147 @@
+{
+  "schema_version": "1.1",
+  "motion_policy": "lipsync_safe_visibility",
+  "state_order": [
+    "idle",
+    "welcome",
+    "thinking",
+    "explain_base",
+    "explain_left",
+    "explain_right",
+    "explain",
+    "happy",
+    "nod"
+  ],
+  "anchor": {
+    "image_prompt": "Using image-to-image (i2i) with the supplied source photo as the identity reference, create a clean vertical 9:16 (1080x1920) studio portrait anchor facing straight into the camera at eye level. Prefer a half-body or medium close-up framing so native face width is >= 384 px (avoiding upsampling blur during lip-sync). Keep lips gently closed in a calm neutral expression with no teeth and no speaking, hands relaxed away from the face, soft neutral lighting, and a clean static background.",
+    "negative_constraints": [
+      "multiple people, cartoon, CGI, face reshaping, identity drift",
+      "open mouth, parted lips, teeth, talking, tongue",
+      "hand covering mouth, chin, jaw, nose, or eyes",
+      "camera movement, background text, UI overlay"
+    ],
+    "retry_prompts": {
+      "face_too_small": "Move the camera closer (chest/half-body framing) so native face width reaches >= 384 px in 1080x1920 while preserving exact identity and background.",
+      "mouth_open": "Keep the lips gently sealed in one closed neutral line with zero teeth or oral cavity."
+    }
+  },
+  "states": [
+    {
+      "id": "idle",
+      "label": "Breathing Idle",
+      "image_prompt": "Neutral resting anchor pose facing camera, lips gently closed, calm attentive eyes, arms relaxed.",
+      "video_prompt_5seg": {
+        "camera_lock": "Static locked-off 9:16 (1080x1920) camera, 4.00s at 24fps. Zero zoom/pan/tilt.",
+        "identity_environment_lock": "Keep exact identity, outfit, lighting, and static background.",
+        "start_end_loop_constraint": "Start and end on the exact common_anchor frame.",
+        "core_action": "Subtle natural torso breathing only; synthesized locally via synth_idle by default.",
+        "strict_negative_constraints": "No talking, no open mouth, no teeth, no head nod, no hand raise."
+      },
+      "negative_prompt": "talking, open mouth, teeth, head bob, camera motion"
+    },
+    {
+      "id": "welcome",
+      "label": "Warm Welcome Wave",
+      "image_prompt": "Same person and background as anchor. Friendly closed-lip greeting smile; raise the character's right hand (viewer's left) in an open welcoming wave clearly outside the face/mouth area.",
+      "video_prompt_5seg": {
+        "camera_lock": "Static locked-off 9:16 (1080x1920) camera, 4.00s at 24fps.",
+        "identity_environment_lock": "Preserve exact face, hairstyle, outfit, lighting, and static background.",
+        "start_end_loop_constraint": "Start at 0.00s on common_anchor and smoothly return to common_anchor by 3.65s-4.00s.",
+        "core_action": "Raise character's right hand (viewer's left) for a warm open-palm wave, subtle shoulder turn, then relax cleanly back to neutral anchor. Keep lips sealed throughout.",
+        "strict_negative_constraints": "No open mouth, no teeth, no talking, no hand crossing mouth/chin/eyes, no camera movement."
+      },
+      "negative_prompt": "talking, open mouth, teeth, hand covering mouth, mirrored arm, camera motion"
+    },
+    {
+      "id": "thinking",
+      "label": "Attentive Thinking",
+      "image_prompt": "Same person and background as anchor. Gentle attentive head tilt with eyes glancing briefly up-sideways, relaxed thinking gesture at chest height well clear of mouth and chin, lips gently closed.",
+      "video_prompt_5seg": {
+        "camera_lock": "Static locked-off 9:16 (1080x1920) camera, 4.00s at 24fps.",
+        "identity_environment_lock": "Preserve exact face, hairstyle, outfit, lighting, and static background.",
+        "start_end_loop_constraint": "Start and end cleanly on common_anchor.",
+        "core_action": "Slight thoughtful head tilt and chest-level open hand gesture, then settle back to eye-level neutral anchor. Keep lips sealed throughout.",
+        "strict_negative_constraints": "No hand touching chin/mouth/face, no open mouth, no teeth, no heavy profile turn (|yaw| <= 16 deg)."
+      },
+      "negative_prompt": "hand on chin, hand covering mouth, open mouth, teeth, full profile"
+    },
+    {
+      "id": "explain_base",
+      "label": "Steady Base Explain",
+      "image_prompt": "Same person and background as anchor. Calm conversational posture, both hands resting loosely near lower chest/waist in an open presenting gesture, lips gently closed.",
+      "video_prompt_5seg": {
+        "camera_lock": "Static locked-off 9:16 (1080x1920) camera, 4.00s at 24fps.",
+        "identity_environment_lock": "Preserve exact face, hairstyle, outfit, lighting, and static background.",
+        "start_end_loop_constraint": "Start and end cleanly on common_anchor.",
+        "core_action": "Gentle open-palm conversational hand motion at lower chest level with subtle natural posture shift, returning smoothly to neutral anchor. Keep lips sealed.",
+        "strict_negative_constraints": "No talking, no open mouth, no teeth, no hand near face."
+      },
+      "negative_prompt": "talking, open mouth, teeth, hand near face, camera motion"
+    },
+    {
+      "id": "explain_left",
+      "label": "Guide Viewer Left",
+      "image_prompt": "Same person and background as anchor. Open presenting gesture toward viewer's left using the character's right hand (viewer's left side of frame), hand well below chin, lips gently closed.",
+      "video_prompt_5seg": {
+        "camera_lock": "Static locked-off 9:16 (1080x1920) camera, 4.00s at 24fps.",
+        "identity_environment_lock": "Preserve exact face, hairstyle, outfit, lighting, and static background.",
+        "start_end_loop_constraint": "Start and end cleanly on common_anchor.",
+        "core_action": "Extend character's right hand toward viewer's left in an open guiding gesture with slight gaze glance, then smoothly return to neutral anchor. Lips remain sealed.",
+        "strict_negative_constraints": "Do not mirror (must be viewer's left); no open mouth, no teeth, no hand crossing mouth/eyes, |yaw| <= 16 deg."
+      },
+      "negative_prompt": "mirrored direction, open mouth, teeth, hand covering mouth, camera motion"
+    },
+    {
+      "id": "explain_right",
+      "label": "Guide Viewer Right",
+      "image_prompt": "Same person and background as anchor. Open presenting gesture toward viewer's right using the character's left hand (viewer's right side of frame), hand well below chin, lips gently closed.",
+      "video_prompt_5seg": {
+        "camera_lock": "Static locked-off 9:16 (1080x1920) camera, 4.00s at 24fps.",
+        "identity_environment_lock": "Preserve exact face, hairstyle, outfit, lighting, and static background.",
+        "start_end_loop_constraint": "Start and end cleanly on common_anchor.",
+        "core_action": "Extend character's left hand toward viewer's right in an open guiding gesture with slight gaze glance, then smoothly return to neutral anchor. Lips remain sealed.",
+        "strict_negative_constraints": "Do not mirror (must be viewer's right); no open mouth, no teeth, no hand crossing mouth/eyes, |yaw| <= 16 deg."
+      },
+      "negative_prompt": "mirrored direction, open mouth, teeth, hand covering mouth, camera motion"
+    },
+    {
+      "id": "explain",
+      "label": "Emphatic Explain",
+      "image_prompt": "Same person and background as anchor. Expressive two-hand open presenting gesture at chest height emphasizing a key point, bright attentive eyes, lips gently closed.",
+      "video_prompt_5seg": {
+        "camera_lock": "Static locked-off 9:16 (1080x1920) camera, 4.00s at 24fps.",
+        "identity_environment_lock": "Preserve exact face, hairstyle, outfit, lighting, and static background.",
+        "start_end_loop_constraint": "Start and end cleanly on common_anchor.",
+        "core_action": "Clear two-hand open presenting gesture emphasizing a point at chest level, then smoothly return to neutral anchor. Keep lips sealed throughout.",
+        "strict_negative_constraints": "No talking, no open mouth, no teeth, hands clear of mouth/chin/eyes."
+      },
+      "negative_prompt": "talking, open mouth, teeth, hand covering mouth, camera motion"
+    },
+    {
+      "id": "happy",
+      "label": "Warm Closed-Lip Smile",
+      "image_prompt": "Same person and background as anchor. Warm joyful closed-lip smile with bright eyes and uplifted posture, optional subtle open-chest hand lift, zero teeth visible.",
+      "video_prompt_5seg": {
+        "camera_lock": "Static locked-off 9:16 (1080x1920) camera, 4.00s at 24fps.",
+        "identity_environment_lock": "Preserve exact face, hairstyle, outfit, lighting, and static background.",
+        "start_end_loop_constraint": "Start and end cleanly on common_anchor.",
+        "core_action": "Warm cheerful closed-lip smile with slight celebratory shoulder lift, smoothly returning to calm neutral anchor. Lips stay closed with zero teeth.",
+        "strict_negative_constraints": "No open mouth, no teeth, no laughing open jaw, no hand covering face."
+      },
+      "negative_prompt": "toothy smile, open mouth, laughing jaw, talking, camera motion"
+    },
+    {
+      "id": "nod",
+      "label": "Affirmative Nod",
+      "image_prompt": "Same person and background as anchor. Gentle affirmative head nod with friendly closed-lip expression, arms relaxed.",
+      "video_prompt_5seg": {
+        "camera_lock": "Static locked-off 9:16 (1080x1920) camera, 4.00s at 24fps.",
+        "identity_environment_lock": "Preserve exact face, hairstyle, outfit, lighting, and static background.",
+        "start_end_loop_constraint": "Start and end cleanly on common_anchor.",
+        "core_action": "Two gentle affirmative head nods with calm supportive expression, returning cleanly to neutral eye-level anchor. Keep lips sealed.",
+        "strict_negative_constraints": "No open mouth, no teeth, no heavy head drop hiding eyes, no camera movement."
+      },
+      "negative_prompt": "open mouth, teeth, talking, extreme head drop, camera motion"
+    }
+  ]
+}

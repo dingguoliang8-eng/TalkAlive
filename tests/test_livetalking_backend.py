@@ -1,0 +1,377 @@
+"""Tests for backends/livetalking (4 patches, compliance gates, and runtime contract alignment)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import struct
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import aiohttp
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
+import httpx
+import numpy as np
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+BACKEND_ROOT = REPO_ROOT / "backends" / "livetalking"
+if str(BACKEND_ROOT) not in sys.path:
+    sys.path.insert(0, str(BACKEND_ROOT))
+
+import app as lt_app  # noqa: E402
+from avatars.base_avatar import BaseAvatar  # noqa: E402
+from server.pcm_stream import (  # noqa: E402
+    FRAME_SAMPLES,
+    PCM_VERSION,
+    WINDOW_SAMPLES,
+    PcmStream,
+    supports_pcm,
+)
+from server.routes import setup_routes  # noqa: E402
+from server.session_manager import session_manager  # noqa: E402
+
+from runtime.contracts import AudioChunk, PCMFormat  # noqa: E402
+from runtime.providers.lipsync.livetalking import (  # noqa: E402
+    LiveTalkingLipSyncProvider,
+    pack_pcm_v1_frame,
+)
+
+
+def _make_avatar_dir(root: Path, name: str, kind: str) -> Path:
+    folder = root / name
+    (folder / "full_imgs").mkdir(parents=True, exist_ok=True)
+    if kind == "quicktalk":
+        (folder / "quicktalk_bundle.pt").write_bytes(b"stub")
+    elif kind == "musetalk":
+        (folder / "coords.pkl").write_bytes(b"stub")
+        (folder / "latents.pt").write_bytes(b"stub")
+        (folder / "mask_coords.pkl").write_bytes(b"stub")
+        (folder / "mask").mkdir(exist_ok=True)
+    elif kind == "wav2lip":
+        (folder / "coords.pkl").write_bytes(b"stub")
+        (folder / "face_imgs").mkdir(exist_ok=True)
+    return folder
+
+
+def test_detect_avatar_model_and_quicktalk_gate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    _make_avatar_dir(tmp_path, "demo_qt", "quicktalk")
+    _make_avatar_dir(tmp_path, "demo_mt", "musetalk")
+    _make_avatar_dir(tmp_path, "demo_w2l", "wav2lip")
+    _make_avatar_dir(tmp_path, "demo_broken", "broken")
+
+    assert lt_app.detect_avatar_model("demo_qt", avatar_root=tmp_path) == "quicktalk"
+    assert lt_app.detect_avatar_model("demo_mt", avatar_root=tmp_path) == "musetalk"
+    assert lt_app.detect_avatar_model("demo_w2l", avatar_root=tmp_path) == "wav2lip"
+
+    with pytest.raises(ValueError, match="Unsupported or incomplete avatar"):
+        lt_app.detect_avatar_model("demo_broken", avatar_root=tmp_path)
+
+    with pytest.raises(ValueError, match="Invalid avatar ID"):
+        lt_app.detect_avatar_model("../escape", avatar_root=tmp_path)
+
+    # QuickTalk MUST be disabled by default and emit non-commercial/research notice
+    monkeypatch.delenv("ENABLE_QUICKTALK", raising=False)
+    monkeypatch.setenv("ENABLE_MUSETALK", "1")
+    assert lt_app.is_quicktalk_enabled() is False
+    assert "quicktalk" not in lt_app.enabled_dual_models()
+
+    with pytest.raises(ValueError, match="ENABLE_QUICKTALK=1"):
+        lt_app.resolve_startup_models("quicktalk", "demo_qt", avatar_root=tmp_path)
+
+    with pytest.raises(ValueError, match="non-commercial"):
+        lt_app.resolve_startup_models("musetalk", "demo_qt", avatar_root=tmp_path)
+
+    # Explicit opt-in enables QuickTalk
+    monkeypatch.setenv("ENABLE_QUICKTALK", "1")
+    assert lt_app.is_quicktalk_enabled() is True
+    models, default_model = lt_app.resolve_startup_models("quicktalk", "demo_qt", avatar_root=tmp_path)
+    assert "quicktalk" in models
+    assert default_model == "quicktalk"
+
+
+def test_musetalk_no_syncnet_and_apache_headers():
+    import ast
+
+    # Ensure zero SyncNet files or code imports/symbols remain in backends/livetalking
+    syncnet_files = [p for p in BACKEND_ROOT.rglob("*syncnet*")]
+    assert syncnet_files == []
+
+    for py_file in BACKEND_ROOT.rglob("*.py"):
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    assert "syncnet" not in alias.name.lower(), f"SyncNet import in {py_file}"
+                    assert "training_utils" not in alias.name.lower(), f"training_utils import in {py_file}"
+            elif isinstance(node, ast.ImportFrom):
+                mod = (node.module or "").lower()
+                assert "syncnet" not in mod, f"SyncNet import in {py_file}"
+                assert "training_utils" not in mod, f"training_utils import in {py_file}"
+                for alias in node.names:
+                    assert "syncnet" not in alias.name.lower(), f"SyncNet symbol in {py_file}"
+            elif isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                assert "syncnet" not in node.name.lower(), f"SyncNet def in {py_file}"
+
+    # Verify Apache-2.0 header retained on key derived files
+    for rel in (
+        "app.py",
+        "avatars/base_avatar.py",
+        "avatars/musetalk_avatar.py",
+        "avatars/wav2lip_avatar.py",
+        "server/routes.py",
+        "server/rtc_manager.py",
+        "server/webrtc.py",
+    ):
+        content = (BACKEND_ROOT / rel).read_text(encoding="utf-8")
+        assert "LiveTalking@lipku" in content
+        assert "Apache License, Version 2.0" in content
+
+
+def test_frame_anchor_avatar_transition_state_machine():
+    opt = SimpleNamespace(
+        fps=25,
+        sessionid="test-sess",
+        avatar_id="demo_idle",
+        batch_size=4,
+        transport="none",
+        customopt=[],
+    )
+    avatar = BaseAvatar(opt)
+    bundles = {
+        f"demo_{s}": ([np.zeros((16, 16, 3), dtype=np.uint8)] * 10,)
+        for s in ("idle", "thinking", "welcome", "happy")
+    }
+    avatar.configure_multi_avatar("demo_idle", bundles["demo_idle"], loader=lambda aid: bundles[aid])
+    switched_events: list[tuple[str, bool]] = []
+    avatar.on_avatar_switched = lambda aid, imm: switched_events.append((aid, imm))
+
+    # 1. idle -> welcome switches immediately to frame 0
+    active = avatar.set_active_avatar("demo_welcome", immediate=False)
+    assert active == "demo_welcome"
+    assert avatar._active_avatar_id == "demo_welcome"
+    assert avatar._reset_index_pending is True
+    idx, _bundle = avatar._avatar_batch_start(7)
+    assert idx == 0
+    assert switched_events[-1] == ("demo_welcome", True)
+
+    # 2. welcome (active speech) -> happy (non-immediate) waits for N-1 anchor
+    target = avatar.set_active_avatar("demo_happy", immediate=False)
+    assert target == "demo_happy"
+    assert avatar._active_avatar_id == "demo_welcome"  # Not switched yet!
+    assert avatar._pending_avatar_target == "demo_happy"
+    assert avatar._reset_index_pending is False
+
+    # Commit at N-1 anchor switches atomically
+    committed = avatar._commit_pending_avatar_locked()
+    assert committed == "demo_happy"
+    assert avatar._active_avatar_id == "demo_happy"
+    assert avatar._pending_avatar_target is None
+
+    # 3. happy -> idle with immediate=True switches immediately (barge-in path)
+    avatar.set_active_avatar("demo_idle", immediate=True)
+    assert avatar._active_avatar_id == "demo_idle"
+    assert avatar._reset_index_pending is True
+    idx2, _ = avatar._avatar_batch_start(5)
+    assert idx2 == 0
+
+    # 4. resting pose (demo_thinking) -> demo_welcome switches immediately to frame 0
+    avatar.set_active_avatar("demo_thinking", immediate=True)
+    avatar._avatar_batch_start(0)
+    avatar.set_active_avatar("demo_welcome", immediate=False)
+    assert avatar._active_avatar_id == "demo_welcome"
+    assert avatar._reset_index_pending is True
+
+
+def test_pcm_v1_stream_protocol_and_backpressure(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("PCM_ALLOWED_MODELS", raising=False)
+    monkeypatch.delenv("PCM_ALLOWED_AVATAR_PREFIXES", raising=False)
+    assert supports_pcm(1, "demo_idle", "musetalk") is True
+    assert supports_pcm(1, "demo_idle", "quicktalk") is True
+    assert supports_pcm(1, "demo_idle", "wav2lip") is True
+    assert supports_pcm(2, "demo_idle", "musetalk") is False
+    assert supports_pcm(1, "bad/id", "musetalk") is False
+
+    monkeypatch.setenv("PCM_ALLOWED_MODELS", "musetalk")
+    assert supports_pcm(1, "demo_idle", "musetalk") is True
+    assert supports_pcm(1, "demo_idle", "wav2lip") is False
+    monkeypatch.delenv("PCM_ALLOWED_MODELS", raising=False)
+
+    pushed: list[tuple[np.ndarray, dict]] = []
+    flushed = []
+
+    class DummyAvatar:
+        def put_audio_frame(self, samples, datainfo):
+            pushed.append((samples, datainfo))
+
+        def flush_talk(self):
+            flushed.append(True)
+
+    stream = PcmStream(DummyAvatar())
+    stream.control(json.dumps({"type": "pcm.begin", "turn_id": "t1", "stream_id": 1}))
+
+    # Fill exact 32,000-sample backpressure window (100 * 320 samples)
+    frame_bytes = b"\x01\x00" * FRAME_SAMPLES
+    max_frames = WINDOW_SAMPLES // FRAME_SAMPLES
+    for seq in range(max_frames):
+        stream.frame(struct.pack(">I", seq) + frame_bytes)
+    assert len(pushed) == max_frames
+
+    # Next frame exceeds 32,000-sample window and MUST be rejected
+    with pytest.raises(ValueError, match="playback window"):
+        stream.frame(struct.pack(">I", max_frames) + frame_bytes)
+
+    # Consume frame 0 to free 320 samples; now frame 100 succeeds
+    stream.consume(pushed[0][1]["pcm_cursor"])
+    stream.frame(struct.pack(">I", max_frames) + frame_bytes)
+    assert len(pushed) == max_frames + 1
+
+    # Out-of-sequence frame rejected
+    with pytest.raises(ValueError, match="out of sequence"):
+        stream.frame(struct.pack(">I", max_frames + 5) + frame_bytes)
+
+    # End with wrong total_samples rejected
+    with pytest.raises(ValueError, match="invalid PCM end"):
+        stream.control(
+            json.dumps({"type": "pcm.end", "turn_id": "t1", "stream_id": 1, "total_samples": 123})
+        )
+
+    # Cancel flushes avatar and clears active turn
+    stream.control(json.dumps({"type": "pcm.cancel", "turn_id": "t1", "stream_id": 1}))
+    assert len(flushed) == 1
+    assert stream.active is None
+
+
+async def test_runtime_livetalking_client_contract_matches_worker_server(tmp_path: Path):
+    """End-to-end contract test: runtime LiveTalkingSession <-> real aiohttp worker routes + PcmStream."""
+    _make_avatar_dir(tmp_path, "demo_idle", "musetalk")
+    _make_avatar_dir(tmp_path, "demo_happy", "musetalk")
+
+    opt = SimpleNamespace(
+        fps=25,
+        sessionid="sess-contract-1",
+        avatar_id="demo_idle",
+        model="musetalk",
+        batch_size=4,
+        transport="none",
+        customopt=[],
+    )
+    avatar = BaseAvatar(opt)
+    bundles = {
+        "demo_idle": ([np.zeros((16, 16, 3), dtype=np.uint8)] * 10,),
+        "demo_happy": ([np.zeros((16, 16, 3), dtype=np.uint8)] * 10,),
+    }
+    avatar.configure_multi_avatar("demo_idle", bundles["demo_idle"], loader=lambda aid: bundles[aid])
+    avatar._pcm_stream_allowed = True
+
+    pushed_frames: list[tuple[np.ndarray, dict]] = []
+    avatar.put_audio_frame = lambda samples, info=None: pushed_frames.append((samples, info or {}))
+
+    closed_ids: list[str] = []
+
+    class FakeRTCManager:
+        async def close_session(self, sid: str) -> bool:
+            closed_ids.append(sid)
+            session_manager.remove_session(sid)
+            return True
+
+    session_manager.add_session("sess-contract-1", avatar)
+    worker_app = web.Application()
+    worker_app["opt"] = opt
+    worker_app["rtc_manager"] = FakeRTCManager()
+    worker_app["avatar_root"] = tmp_path
+    worker_app["detect_avatar_model"] = lambda aid: lt_app.detect_avatar_model(aid, avatar_root=tmp_path)
+    setup_routes(worker_app)
+
+    async def fake_offer(request):
+        body = await request.json()
+        assert body["type"] == "offer"
+        assert body["avatar"] == "demo_idle"
+        assert body["pcm_stream_version"] == PCM_VERSION
+        return web.json_response(
+            {
+                "code": 0,
+                "sdp": "v=0-answer",
+                "type": "answer",
+                "sessionid": "sess-contract-1",
+                "model": "musetalk",
+                "avatar_id": "demo_idle",
+                "pcm_stream_version": PCM_VERSION,
+            }
+        )
+
+    worker_app.router.add_post("/offer", fake_offer)
+
+    try:
+        async with TestClient(TestServer(worker_app)) as client:
+            base_url = str(client.make_url("")).rstrip("/")
+
+            # Check /health and /api/avatars
+            health_resp = await client.get("/health")
+            assert health_resp.status == 200
+            assert (await health_resp.json())["code"] == 0
+
+            avatars_resp = await client.get("/api/avatars")
+            avatars_json = await avatars_resp.json()
+            assert avatars_json["code"] == 0
+            avatar_ids = [item["avatar_id"] for item in avatars_json["data"]["avatars"]]
+            assert avatar_ids == ["demo_happy", "demo_idle"]
+
+            # Drive runtime LiveTalkingLipSyncProvider directly against live aiohttp worker!
+            provider = LiveTalkingLipSyncProvider(base_url=base_url, backend="musetalk-1.5")
+            session = await provider.open_session(
+                "demo_idle",
+                pcm_v1=True,
+                offer_sdp="v=0-offer",
+                avatar_ids=["demo_idle", "demo_happy"],
+                worker_model="musetalk",
+            )
+            assert session.pcm_version == 1
+            assert session.worker_session_id == "sess-contract-1"
+
+            # Real /set_avatar with immediate=True
+            await session.set_avatar("demo_happy", immediate=True, seq=1)
+            assert avatar._active_avatar_id == "demo_happy"
+
+            # Real /api/pcm_stream WebSocket push -> PcmStream validates pcm.begin, >I seq=0..1, pcm.end
+            pcm_2frames = b"\x10\x00" * (FRAME_SAMPLES * 2)
+            await session.push_pcm(
+                AudioChunk(data=pcm_2frames, format=PCMFormat(), seq=0, final=True),
+                turn_id="turn_contract_1",
+            )
+            await asyncio.sleep(0.05)
+            assert len(pushed_frames) == 2
+            assert pushed_frames[0][1]["pcm_cursor"] == (1, 0, 320)
+            assert pushed_frames[1][1]["pcm_cursor"] == (1, 1, 640)
+
+            # Simulate outgoing WebRTC track consuming turn 1 -> triggers pcm.progress + pcm.drained
+            avatar._pcm_stream.consume(pushed_frames[0][1]["pcm_cursor"])
+            avatar._pcm_stream.consume(pushed_frames[1][1]["pcm_cursor"])
+            ws_events = []
+            for _ in range(3):
+                raw_ev = await asyncio.wait_for(session._pcm_ws.recv(), timeout=1.0)
+                ws_events.append(json.loads(raw_ev))
+            assert [e["type"] for e in ws_events] == ["pcm.ready", "pcm.progress", "pcm.drained"]
+            assert ws_events[-1]["consumed_samples"] == 640
+            assert avatar._pcm_stream.active is None
+
+            # Start a second turn and verify cancel() sends valid pcm.cancel + /interrupt_talk
+            await session.push_pcm(
+                AudioChunk(data=b"\x05\x00" * FRAME_SAMPLES, format=PCMFormat(), seq=0, final=False),
+                turn_id="turn_contract_2",
+            )
+            await asyncio.sleep(0.05)
+            assert len(pushed_frames) == 3
+            assert pushed_frames[2][1]["pcm_cursor"] == (2, 0, 320)
+            await session.cancel()
+            await asyncio.sleep(0.05)
+            assert avatar._active_avatar_id == "demo_idle"
+            assert avatar._pcm_stream.active is None
+
+            # Close session hits /api/close_session
+            await session.close()
+            assert "sess-contract-1" in closed_ids
+    finally:
+        session_manager.remove_session("sess-contract-1")

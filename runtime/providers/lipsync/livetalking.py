@@ -1,7 +1,7 @@
 """Unified LiveTalking GPU Worker client adapter (WebRTC /offer + PCM v1 WS + /set_avatar).
 
-Connects TalkAlive's runtime to `backends/livetalking/` (integrated in Stage 2)
-covering `musetalk-1.5`, `quicktalk`, `wav2lip-256`, and `wav2lip-384`.
+Connects TalkAlive's runtime to `backends/livetalking/` covering
+`musetalk-1.5`, `quicktalk`, `wav2lip-256`, and `wav2lip-384`.
 """
 
 from __future__ import annotations
@@ -64,7 +64,11 @@ class LiveTalkingSession:
         self._client = client
         self._connect_pcm = connect_pcm
         self._pcm_ws: ClientConnection | None = None
-        self._pcm_seq: int = 0
+        self._stream_id_counter: int = 0
+        self._active_turn_id: str | None = None
+        self._active_stream_id: int | None = None
+        self._turn_seq: int = 0
+        self._turn_submitted_samples: int = 0
         self._avatar_seq: int = 0
         self._lock = asyncio.Lock()
         self.closed = False
@@ -77,7 +81,7 @@ class LiveTalkingSession:
                 scheme,
                 parsed.netloc,
                 parsed.path.rstrip("/") + "/api/pcm_stream",
-                urlencode({"sessionid": self.worker_session_id}),
+                urlencode({"sessionid": str(self.worker_session_id)}),
                 "",
             )
         )
@@ -93,19 +97,54 @@ class LiveTalkingSession:
                 max_size=2048,
                 compression=None,
             )
-            await self._pcm_ws.send(json.dumps({"type": "pcm.begin", "sample_rate": 16000}))
         return self._pcm_ws
 
-    async def push_pcm(self, frame: AudioChunk) -> None:
-        if self.closed or not frame.data:
+    async def _ensure_turn_started(self, ws: ClientConnection, turn_id: str | None = None) -> None:
+        if self._active_stream_id is not None:
+            return
+        self._stream_id_counter += 1
+        self._active_stream_id = self._stream_id_counter
+        self._active_turn_id = turn_id or f"turn_{self._active_stream_id}"
+        self._turn_seq = 0
+        self._turn_submitted_samples = 0
+        await ws.send(
+            json.dumps(
+                {
+                    "type": "pcm.begin",
+                    "turn_id": self._active_turn_id,
+                    "stream_id": self._active_stream_id,
+                }
+            )
+        )
+
+    async def push_pcm(self, frame: AudioChunk, *, turn_id: str | None = None) -> None:
+        if self.closed:
+            return
+        if not frame.data and not frame.final:
             return
         ws = await self.ensure_pcm_ws()
-        for offset in range(0, len(frame.data), PCM_V1_FRAME_BYTES):
-            slice_bytes = frame.data[offset : offset + PCM_V1_FRAME_BYTES]
-            self._pcm_seq += 1
-            await ws.send(pack_pcm_v1_frame(self._pcm_seq, slice_bytes))
-        if frame.final:
-            await ws.send(json.dumps({"type": "pcm.end"}))
+        if frame.data:
+            await self._ensure_turn_started(ws, turn_id=turn_id)
+            for offset in range(0, len(frame.data), PCM_V1_FRAME_BYTES):
+                slice_bytes = frame.data[offset : offset + PCM_V1_FRAME_BYTES]
+                await ws.send(pack_pcm_v1_frame(self._turn_seq, slice_bytes))
+                self._turn_seq += 1
+                self._turn_submitted_samples += len(slice_bytes) // 2
+        if frame.final and self._active_stream_id is not None and self._turn_submitted_samples > 0:
+            await ws.send(
+                json.dumps(
+                    {
+                        "type": "pcm.end",
+                        "turn_id": self._active_turn_id,
+                        "stream_id": self._active_stream_id,
+                        "total_samples": self._turn_submitted_samples,
+                    }
+                )
+            )
+            self._active_turn_id = None
+            self._active_stream_id = None
+            self._turn_seq = 0
+            self._turn_submitted_samples = 0
 
     async def set_avatar(
         self,
@@ -124,7 +163,7 @@ class LiveTalkingSession:
             resp = await self._client.post(
                 f"{self.base_url}/set_avatar",
                 json={
-                    "sessionid": self.worker_session_id,
+                    "sessionid": str(self.worker_session_id),
                     "avatarid": avatar_id,
                     "immediate": immediate,
                 },
@@ -137,11 +176,23 @@ class LiveTalkingSession:
     async def cancel(self) -> None:
         if self.closed:
             return
-        if self._pcm_ws is not None:
+        if self._pcm_ws is not None and self._active_stream_id is not None:
             try:
-                await self._pcm_ws.send(json.dumps({"type": "pcm.cancel"}))
+                await self._pcm_ws.send(
+                    json.dumps(
+                        {
+                            "type": "pcm.cancel",
+                            "turn_id": self._active_turn_id,
+                            "stream_id": self._active_stream_id,
+                        }
+                    )
+                )
             except Exception:
                 pass
+            self._active_turn_id = None
+            self._active_stream_id = None
+            self._turn_seq = 0
+            self._turn_submitted_samples = 0
         async with self._lock:
             resp = await self._client.post(
                 f"{self.base_url}/interrupt_talk",
@@ -165,7 +216,7 @@ class LiveTalkingSession:
             try:
                 resp = await self._client.post(
                     f"{self.base_url}/api/close_session",
-                    json={"sessionid": self.worker_session_id},
+                    json={"sessionid": str(self.worker_session_id)},
                     timeout=5.0,
                 )
                 resp.raise_for_status()
@@ -229,7 +280,11 @@ class LiveTalkingLipSyncProvider:
                 raise RuntimeError("LiveTalking /offer response missing sessionid or answer sdp")
             negotiated_pcm = (
                 PCM_V1_VERSION
-                if (pcm_v1 and self.pcm_v1_enabled and result.get("pcm_stream_version") == PCM_V1_VERSION)
+                if (
+                    pcm_v1
+                    and self.pcm_v1_enabled
+                    and result.get("pcm_stream_version") == PCM_V1_VERSION
+                )
                 else 0
             )
             return LiveTalkingSession(
