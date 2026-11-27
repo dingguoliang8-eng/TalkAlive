@@ -62,6 +62,7 @@ class SessionRecord:
     lipsync: LipSyncSession
     history: list[dict[str, str]] = field(default_factory=list)
     active_task: asyncio.Task[None] | None = None
+    active_turn_id: str | None = None
 
 
 class RuntimeState:
@@ -125,7 +126,7 @@ async def _run_local_rehearsal(
     profile = state.profile
     steps: list[tuple[str, str, str]] = [
         ("welcome", "你好！欢迎来到 TalkAlive 开源实时数字人引擎。", "llm"),
-        ("explain_base", "当前运行在零显卡 Mock 模式，六个核心模块全部支持按需热插拔。", "llm"),
+        ("explain", "当前运行在零显卡 Mock 模式，六个核心模块全部支持按需热插拔。", "llm"),
     ]
     seq = 0
     for emo, text, source in steps:
@@ -175,8 +176,8 @@ async def _run_local_rehearsal(
     )
 
     followups = [
-        ("explain_left", "左侧画布实时同步九态动作与 N-1 帧锚点防抖状态机；"),
-        ("explain_right", "右侧实时呈现净化后的口语字幕与工具调用过程。"),
+        ("explain", "左侧画布实时同步 5 核心情绪与 9 态变体轮换、N-1 帧锚点防抖状态机；"),
+        ("nod", "右侧实时呈现净化后的口语字幕与工具调用过程。"),
         ("happy", "演练完成！你也可以随时点击下方打断按钮，测试秒级回到呼吸待机态。"),
     ]
     full_parts = [s[1] for s in steps]
@@ -353,10 +354,11 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
     @app.post("/api/v1/session/{session_id}/interrupt")
     async def interrupt_session(session_id: str) -> dict[str, Any]:
         rec = _get_session(session_id)
+        target_turn = rec.active_turn_id
+        pipeline = state.build_pipeline()
+        await pipeline.barge_in(session_id, turn_id=target_turn, lipsync_session=rec.lipsync)
         if rec.active_task is not None and not rec.active_task.done():
             rec.active_task.cancel()
-        pipeline = state.build_pipeline()
-        await pipeline.barge_in(session_id, lipsync_session=rec.lipsync)
         return {
             "ok": True,
             "session_id": session_id,
@@ -427,6 +429,7 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
                 await websocket.send_json(payload)
 
         async def _run_turn_stream(turn_id: str, text: str) -> None:
+            rec.active_turn_id = turn_id
             req = AgentRequest(
                 session_id=session_id,
                 turn_id=turn_id,
@@ -448,13 +451,20 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
                 return
             except Exception as exc:
                 await _send({"kind": "error", "text": str(exc), "metadata": {"turn_id": turn_id}})
+            finally:
+                if rec.active_turn_id == turn_id:
+                    rec.active_turn_id = None
 
         async def _run_rehearsal_stream(turn_id: str, thinking_delay_ms: int) -> None:
+            rec.active_turn_id = turn_id
             try:
                 async for ev in _run_local_rehearsal(state, rec, turn_id, thinking_delay_ms=thinking_delay_ms):
                     await _send(_serialize_event(ev))
             except asyncio.CancelledError:
                 return
+            finally:
+                if rec.active_turn_id == turn_id:
+                    rec.active_turn_id = None
 
         try:
             while True:
@@ -462,16 +472,17 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
                 msg_type = msg.get("type")
 
                 if msg_type == "interrupt":
+                    target_turn = msg.get("turn_id") or rec.active_turn_id
+                    await pipeline.barge_in(session_id, turn_id=target_turn, lipsync_session=rec.lipsync)
                     if rec.active_task is not None and not rec.active_task.done():
                         rec.active_task.cancel()
                         await asyncio.gather(rec.active_task, return_exceptions=True)
-                    await pipeline.barge_in(session_id, lipsync_session=rec.lipsync)
                     await _send(
                         {
                             "kind": "interrupted",
                             "text": "",
                             "metadata": {
-                                "turn_id": msg.get("turn_id"),
+                                "turn_id": target_turn,
                                 "avatar_id": rec.lipsync.current_avatar_id,
                             },
                         }
@@ -507,6 +518,7 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
                     )
                 elif msg_type == "rehearsal":
                     if rec.active_task is not None and not rec.active_task.done():
+                        await pipeline.barge_in(session_id, turn_id=rec.active_turn_id)
                         rec.active_task.cancel()
                     turn_id = str(msg.get("turn_id") or f"rehearsal-{secrets.token_hex(4)}")
                     delay_ms = int(msg.get("thinking_delay_ms", 550))
@@ -516,6 +528,7 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
                     if not text:
                         continue
                     if rec.active_task is not None and not rec.active_task.done():
+                        await pipeline.barge_in(session_id, turn_id=rec.active_turn_id)
                         rec.active_task.cancel()
                     turn_id = str(msg.get("turn_id") or f"turn-{secrets.token_hex(4)}")
                     if not state.llm.is_configured:
@@ -529,6 +542,8 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
                         continue
                     rec.active_task = asyncio.create_task(_run_turn_stream(turn_id, text))
         except WebSocketDisconnect:
+            if rec.active_turn_id:
+                await state.llm.interrupt(rec.active_turn_id)
             if rec.active_task is not None and not rec.active_task.done():
                 rec.active_task.cancel()
 

@@ -13,6 +13,7 @@ from runtime.emotions import load_emotion_profile
 from runtime.pipeline import TurnPipeline
 from runtime.providers.knowledge.local_docs import LocalDocsKnowledge
 from runtime.providers.lipsync.mock import MockLipSyncProvider
+from runtime.providers.llm.base import LLMInterrupted
 from runtime.providers.tools.base import ToolRegistry
 from runtime.providers.tts.off import OffTTSProvider
 
@@ -23,14 +24,23 @@ class ScriptedLLM:
     def __init__(self, rounds: list[list[LLMEvent]]) -> None:
         self._rounds = list(rounds)
         self.received_messages: list[list[dict[str, Any]]] = []
+        self.received_request_ids: list[str | None] = []
+        self.interrupted_ids: list[str | None] = []
+
+    async def interrupt(self, request_id: str | None = None) -> int:
+        self.interrupted_ids.append(request_id)
+        return 1
 
     async def stream(
         self,
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]] | None = None,
         deadline: float | None = None,
+        *,
+        request_id: str | None = None,
     ) -> AsyncIterator[LLMEvent]:
         self.received_messages.append(messages)
+        self.received_request_ids.append(request_id)
         events = self._rounds.pop(0)
         for ev in events:
             await asyncio.sleep(0)
@@ -206,3 +216,94 @@ async def test_pipeline_gracefully_degrades_to_subtitles_when_tts_fails(caplog: 
     assert events[-1].kind == "completed"
     assert events[-1].text == "你好！即使离线也能继续文字对话。"
     assert "TTS synthesis failed" in caplog.text
+
+
+async def test_pipeline_barge_in_calls_llm_interrupt_by_turn_id():
+    profile = load_emotion_profile()
+    started = asyncio.Event()
+    interrupted = asyncio.Event()
+
+    class BlockingLLM:
+        def __init__(self) -> None:
+            self.interrupted_ids: list[str | None] = []
+
+        async def interrupt(self, request_id: str | None = None) -> int:
+            self.interrupted_ids.append(request_id)
+            interrupted.set()
+            return 1
+
+        async def stream(
+            self,
+            messages: list[dict[str, Any]],
+            tools: list[dict[str, Any]] | None = None,
+            deadline: float | None = None,
+            *,
+            request_id: str | None = None,
+        ) -> AsyncIterator[LLMEvent]:
+            yield LLMEvent(kind="delta", text="[emo:explain] 正在长篇讲解，")
+            started.set()
+            await interrupted.wait()
+            raise LLMInterrupted(f"interrupted {request_id}")
+
+    llm = BlockingLLM()
+    lipsync = await MockLipSyncProvider().open_session(profile.idle_avatar_id)
+    pipeline = TurnPipeline(
+        llm=llm,
+        tts_factory=lambda: OffTTSProvider(),
+        knowledge=None,
+        tools=ToolRegistry(enabled=False),
+        emotion_profile=profile,
+    )
+
+    collected = []
+
+    async def run():
+        req = AgentRequest(session_id="s-barge", turn_id="turn-42", text="讲详细点")
+        async for ev in pipeline.run_turn(req, lipsync_session=lipsync):
+            collected.append(ev)
+
+    task = asyncio.create_task(run())
+    await asyncio.wait_for(started.wait(), timeout=2.0)
+
+    await pipeline.barge_in("s-barge", lipsync_session=lipsync)
+    await asyncio.wait_for(task, timeout=2.0)
+
+    assert "turn-42" in llm.interrupted_ids
+    assert all(ev.kind != "error" for ev in collected)
+    assert all(ev.kind != "completed" for ev in collected)
+    assert lipsync.current_avatar_id == profile.idle_avatar_id
+    assert lipsync.last_immediate is True
+
+
+async def test_pipeline_default_thinking_trigger_zero_does_not_auto_interrupt_slow_tool():
+    profile = load_emotion_profile()
+    assert profile.policy.thinking_trigger_ms == 0
+    tools = ToolRegistry(enabled=True)
+
+    async def slow_lookup(args: dict[str, Any]) -> str:
+        await asyncio.sleep(0.06)
+        return "ok"
+
+    tools.register(ToolSchema(name="slow_lookup", description="Slow lookup"), slow_lookup)
+    llm = ScriptedLLM(
+        [
+            [
+                LLMEvent(kind="tool_call", tool_call=ToolCall(id="tc1", name="slow_lookup", arguments={})),
+                LLMEvent(kind="completed"),
+            ],
+            [
+                LLMEvent(kind="delta", text="[emo:nod] 查好了。"),
+                LLMEvent(kind="completed"),
+            ],
+        ]
+    )
+    pipeline = TurnPipeline(
+        llm=llm,
+        tts_factory=lambda: OffTTSProvider(),
+        knowledge=None,
+        tools=tools,
+        emotion_profile=profile,
+    )
+    events = [ev async for ev in pipeline.run_turn(AgentRequest(session_id="s-z", turn_id="tz", text="查一下"))]
+    assert not any(e.kind == "avatar.emotion" and e.metadata.get("source") == "tool" for e in events)
+    assert any(e.kind == "tool.end" and e.metadata["thinking_triggered"] is False for e in events)

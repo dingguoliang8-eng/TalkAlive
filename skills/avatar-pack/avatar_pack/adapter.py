@@ -20,14 +20,82 @@ from .seamlock import cosine_weights
 from .spec import SPLICE_SEQUENCE, STATE_ORDER, SUPPORTED_ENGINES
 from .vision import mad_rgb, ssim_rgb
 
+DEFAULT_ENDPOINT_BLEND = 6
+
 EMOTION_MAP = {
     "neutral": ["idle"],
     "welcome": ["welcome"],
-    "thinking": ["thinking"],
-    "happy": ["happy"],
-    "nod": ["nod"],
     "explain": ["explain_base", "explain_left", "explain_right", "explain"],
+    "nod": ["nod"],
+    "happy": ["happy"],
+    "thinking": ["thinking"],
 }
+
+_EMOTION_META: dict[str, dict[str, Any]] = {
+    "neutral": {
+        "description": "自然呼吸待机或平稳回应",
+        "repeat_mode": "loop_idle",
+        "aliases": ["idle", "calm"],
+    },
+    "welcome": {
+        "description": "热情欢迎、开场问候或道别",
+        "repeat_mode": "once_then_explain",
+        "aliases": ["greet", "greeting", "farewell"],
+        "short_text_fallback": "welcome",
+    },
+    "explain": {
+        "description": "日常讲解、介绍、引导与重点强调（自动轮换多变体）",
+        "repeat_mode": "alternate_variants",
+        "aliases": ["explain_base", "explain_left", "explain_right", "present", "guide", "serious"],
+        "short_text_fallback": "nod",
+        "rotation_emotions": ["nod"],
+    },
+    "nod": {
+        "description": "点头认可、简短确认或专注倾听",
+        "repeat_mode": "once_then_explain",
+        "aliases": ["agree", "ack", "listening"],
+    },
+    "happy": {
+        "description": "开心微笑、感谢、鼓励或分享好消息",
+        "repeat_mode": "once_then_explain",
+        "aliases": ["smile", "thanks", "encourage", "surprised"],
+        "short_text_fallback": "happy",
+    },
+    "thinking": {
+        "description": "思考分析、工具查询或致歉共情（可选扩展槽，默认仅显式语义或工具查询触发）",
+        "repeat_mode": "once_then_explain",
+        "aliases": ["ponder", "wait", "apologetic"],
+        "short_text_fallback": "thinking",
+    },
+}
+
+_VARIANT_TUNING: dict[str, dict[str, Any]] = {
+    "idle": {"weight": 1, "min_text_chars": 0, "cooldown_ms": 0, "is_heavy": False},
+    "welcome": {"weight": 1, "min_text_chars": 0, "cooldown_ms": 0, "is_heavy": True},
+    "explain_base": {"weight": 6, "min_text_chars": 0, "cooldown_ms": 0, "is_heavy": False},
+    "explain_left": {"weight": 3, "min_text_chars": 18, "cooldown_ms": 6000, "is_heavy": False},
+    "explain_right": {"weight": 3, "min_text_chars": 18, "cooldown_ms": 6000, "is_heavy": False},
+    "explain": {"weight": 1, "min_text_chars": 28, "cooldown_ms": 12000, "is_heavy": True},
+    "nod": {"weight": 2, "min_text_chars": 0, "cooldown_ms": 0, "is_heavy": False},
+    "happy": {"weight": 1, "min_text_chars": 0, "cooldown_ms": 0, "is_heavy": True},
+    "thinking": {"weight": 1, "min_text_chars": 0, "cooldown_ms": 0, "is_heavy": False},
+}
+
+_DEFAULT_POLICY: dict[str, Any] = {
+    "tail_lead_ms": 600,
+    "tail_return_delay_ms": 350,
+    "watchdog_buffer_ms": 300,
+    "idle_retry_ms": [150, 300],
+    "min_hold_ms": 1000,
+    "min_switch_interval_ms": 1000,
+    "same_emo_cooldown_ms": 8000,
+    "thinking_trigger_ms": 0,
+    "long_speech_beat_ms": 1400,
+    "short_text_max_chars": 12,
+    "short_text_emo": "nod",
+    "forbid_consecutive_heavy": True,
+}
+
 SSIM_THRESHOLD = 0.993
 MAD_THRESHOLD = 0.45
 
@@ -47,19 +115,24 @@ def _resample(frames: list[np.ndarray], count: int) -> list[np.ndarray]:
     return [frames[i] for i in indices]
 
 
-def _anchor_endpoints(frames: list[np.ndarray], anchor: np.ndarray, blend: int = 4) -> list[np.ndarray]:
+def _anchor_endpoints(
+    frames: list[np.ndarray],
+    anchor: np.ndarray,
+    blend: int = DEFAULT_ENDPOINT_BLEND,
+) -> list[np.ndarray]:
     frames = [f.copy() for f in frames]
     k = min(blend, len(frames) // 2)
     weights = cosine_weights(k)
+    anchor_f = anchor.astype(np.float32)
     for i, alpha in enumerate(weights):
         frames[i] = (
-            (alpha * anchor.astype(np.float32) + (1.0 - alpha) * frames[i].astype(np.float32))
+            (alpha * anchor_f + (1.0 - alpha) * frames[i].astype(np.float32))
             .clip(0, 255)
             .astype(np.uint8)
         )
         j = len(frames) - 1 - i
         frames[j] = (
-            (alpha * anchor.astype(np.float32) + (1.0 - alpha) * frames[j].astype(np.float32))
+            (alpha * anchor_f + (1.0 - alpha) * frames[j].astype(np.float32))
             .clip(0, 255)
             .astype(np.uint8)
         )
@@ -77,6 +150,7 @@ def export_adapter(
     anchor_path: str | Path | None = None,
     prefix: str | None = None,
     frames_count: int = 100,
+    endpoint_blend: int = DEFAULT_ENDPOINT_BLEND,
     preset: str = "medium",
 ) -> dict[str, Any]:
     if worker_model not in SUPPORTED_ENGINES:
@@ -94,7 +168,7 @@ def export_adapter(
         src = _find_clip(pack_dir, state, prefix)
         frames = read_frames(src)
         resampled = _resample(frames, frames_count)
-        locked = _anchor_endpoints(resampled, anchor, blend=4)
+        locked = _anchor_endpoints(resampled, anchor, blend=endpoint_blend)
         out = clips_dir / f"{avatar_id}_{state}.mp4"
         write_frames(locked, out, fps=25, preset=preset)
         info = video_info(out)
@@ -111,28 +185,34 @@ def export_adapter(
     emotions = {}
     duration_ms = frames_count * 1000 // 25
     for emotion, member_states in EMOTION_MAP.items():
-        variants = [
-            {
-                "avatar_id": f"{avatar_id}_{state}",
-                "state": state,
-                "duration_ms": duration_ms,
-                "frame_count": frames_count,
-                "weight": 1,
-            }
-            for state in member_states
-        ]
-        repeat_mode = (
-            "loop_idle"
-            if emotion == "neutral"
-            else ("alternate_variants" if len(variants) > 1 else "once_then_explain")
-        )
-        emotions[emotion] = {
-            "description": emotion,
-            "repeat_mode": repeat_mode,
-            "aliases": member_states,
-            "emojis": [],
+        meta = _EMOTION_META[emotion]
+        variants = []
+        for state in member_states:
+            tuning = _VARIANT_TUNING[state]
+            variants.append(
+                {
+                    "avatar_id": f"{avatar_id}_{state}",
+                    "state": state,
+                    "duration_ms": duration_ms,
+                    "frame_count": frames_count,
+                    "weight": tuning["weight"],
+                    "loop_mode": "forward",
+                    "min_text_chars": tuning["min_text_chars"],
+                    "cooldown_ms": tuning["cooldown_ms"],
+                    "is_heavy": tuning["is_heavy"],
+                }
+            )
+        entry: dict[str, Any] = {
+            "description": meta["description"],
+            "repeat_mode": meta["repeat_mode"],
+            "aliases": list(meta["aliases"]),
             "variants": variants,
         }
+        if "short_text_fallback" in meta:
+            entry["short_text_fallback"] = meta["short_text_fallback"]
+        if "rotation_emotions" in meta:
+            entry["rotation_emotions"] = list(meta["rotation_emotions"])
+        emotions[emotion] = entry
 
     fragment = {
         "schema_version": "1.0",
@@ -145,7 +225,36 @@ def export_adapter(
                 "idle_avatar_id": f"{avatar_id}_idle",
                 "fps": 25,
                 "auto_choreography": False,
-                "trigger_mode": "turn_first",
+                "trigger_mode": "speech_segment",
+                "resting_poses": ["neutral", "nod", "thinking"],
+                "policy": dict(_DEFAULT_POLICY),
+                "fallback": {
+                    "default_speaking_emo": "explain",
+                    "default_idle_emo": "neutral",
+                    "tool_only_emo": "thinking",
+                    "keyword_rules": [
+                        {
+                            "pattern": "(你好|您好|欢迎|初次见面|再见|拜拜|hello|hi|welcome|bye)",
+                            "emo": "welcome",
+                        },
+                        {
+                            "pattern": "(开心|高兴|太好了|恭喜|谢谢|真棒|厉害|happy|thanks|great)",
+                            "emo": "happy",
+                        },
+                        {
+                            "pattern": "(想想|思考|查询|查一下|稍等|计算|抱歉|对不起|不确定|let me check|thinking|sorry)",
+                            "emo": "thinking",
+                        },
+                        {
+                            "pattern": "(好的|明白|收到|没错|对的|点头|ok|got it|sure)",
+                            "emo": "nod",
+                        },
+                        {
+                            "pattern": "(重点|核心|关键|介绍|讲解|说明|强调|important|key point|explain)",
+                            "emo": "explain",
+                        },
+                    ],
+                },
                 "emotions": emotions,
             }
         },

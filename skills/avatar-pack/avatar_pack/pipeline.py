@@ -16,7 +16,7 @@ from .media import normalize_video
 from .precheck import precheck_photo
 from .prompts import anchor_prompt, load_prompts, state_image_prompt, state_video_prompt
 from .providers import LocalImportProvider, create_provider
-from .seamlock import seamlock_clip
+from .seamlock import DEFAULT_BLEND_FRAMES, seamlock_clip
 from .spec import ACTION_STATES, ProjectSpec, STATE_ORDER
 from .verify import verify_pack
 from .vision import is_mediapipe_available
@@ -172,12 +172,20 @@ class Pipeline:
         self._save_state("videos_report", report)
         return report
 
+    def _find_raw_clip(self, state: str) -> Path | None:
+        char_id = self.spec.character_id
+        for name in (f"{char_id}_{state}.mp4", f"{state}.mp4"):
+            candidate = self.raw_dir / name
+            if candidate.is_file():
+                return candidate
+        return None
+
     def _stage_raw_inputs_if_local(self) -> None:
         if not isinstance(self.provider, LocalImportProvider):
             return
         for state in STATE_ORDER:
-            raw_path = self.raw_dir / f"{state}.mp4"
-            if not raw_path.is_file() and self.provider.find_local_video(state) is not None:
+            if self._find_raw_clip(state) is None and self.provider.find_local_video(state) is not None:
+                raw_path = self.raw_dir / f"{state}.mp4"
                 self.provider.generate_video("", Path(), None, raw_path, state=state)
 
     def stage_build(
@@ -190,6 +198,7 @@ class Pipeline:
         width: int = 1080,
         height: int = 1920,
         adapter_frames: int = 100,
+        blend_frames: int = DEFAULT_BLEND_FRAMES,
         preset: str = "medium",
     ) -> dict[str, Any]:
         self.ensure_dirs()
@@ -199,11 +208,11 @@ class Pipeline:
         master_frames = self.spec.frames
         target_engine = engine or self.spec.bake.engine
 
-        # 1. Normalize 8 action clips (plus optional imported idle)
+        # 1. Normalize 8 action clips (plus real dynamic idle when raw/*_idle.mp4 or raw/idle.mp4 exists)
         for state in ACTION_STATES:
-            raw_clip = self.raw_dir / f"{state}.mp4"
-            if not raw_clip.is_file():
-                raise InputError(f"missing raw action video for state={state}: {raw_clip}")
+            raw_clip = self._find_raw_clip(state)
+            if raw_clip is None:
+                raise InputError(f"missing raw action video for state={state}: {self.raw_dir / f'{state}.mp4'}")
             normalize_video(
                 raw_clip,
                 self.normalized_dir / f"{state}.mp4",
@@ -214,11 +223,11 @@ class Pipeline:
                 preset=preset,
             )
 
-        imported_idle = self.raw_dir / "idle.mp4"
-        use_imported_idle = bool(self.spec.provider.use_imported_idle and imported_idle.is_file())
-        if use_imported_idle:
+        raw_idle = self._find_raw_clip("idle")
+        use_dynamic_idle = raw_idle is not None
+        if use_dynamic_idle and raw_idle is not None:
             normalize_video(
-                imported_idle,
+                raw_idle,
                 self.normalized_dir / "idle.mp4",
                 frames=master_frames,
                 fps=24,
@@ -246,14 +255,14 @@ class Pipeline:
                 skip_face_check=skip_lipsync_cv,
             )
 
-        # 3. Synthesize or seamlock idle
+        # 3. Prefer real dynamic idle video; fall back to synth_idle only when no raw idle exists
         idle_out = self.clips_dir / f"{char_id}_idle.mp4"
-        if use_imported_idle:
+        if use_dynamic_idle:
             seamlock_clip(
                 self.normalized_dir / "idle.mp4",
                 common_anchor,
                 idle_out,
-                blend_frames=6,
+                blend_frames=blend_frames,
                 preset=preset,
                 fps=24,
             )
@@ -273,7 +282,7 @@ class Pipeline:
                 self.normalized_dir / f"{state}.mp4",
                 common_anchor,
                 self.clips_dir / f"{char_id}_{state}.mp4",
-                blend_frames=6,
+                blend_frames=blend_frames,
                 preset=preset,
                 fps=24,
             )
@@ -328,6 +337,7 @@ class Pipeline:
             if qa_report.get("status") == "PASS" and adapter_verify.get("status") == "PASS"
             else "FAIL",
             "pack_dir": str(self.pack_dir),
+            "idle_source": "raw_dynamic" if use_dynamic_idle else "synth_idle",
             "anchor": anchor_report,
             "qa": str(self.qa_dir / "qa_report.json"),
             "qa_status": qa_report.get("status"),
@@ -355,6 +365,7 @@ class Pipeline:
         width: int = 1080,
         height: int = 1920,
         adapter_frames: int = 100,
+        blend_frames: int = DEFAULT_BLEND_FRAMES,
         preset: str = "medium",
     ) -> dict[str, Any]:
         """Rebuild specific state clips while strictly reusing frozen common_anchor.png."""
@@ -366,8 +377,10 @@ class Pipeline:
             raise InputError(f"unknown states: {unknown}")
 
         char_id = self.spec.character_id
+        self._stage_raw_inputs_if_local()
         for state in only_states:
-            if state == "idle" and not self.spec.provider.use_imported_idle:
+            raw_clip = self._find_raw_clip(state)
+            if state == "idle" and raw_clip is None:
                 synth_idle(
                     common_anchor,
                     self.clips_dir / f"{char_id}_idle.mp4",
@@ -377,10 +390,10 @@ class Pipeline:
                     skip_face_check=skip_lipsync_cv,
                 )
             else:
-                self._stage_raw_inputs_if_local()
-                raw_clip = self.raw_dir / f"{state}.mp4"
-                if not raw_clip.is_file():
-                    raise InputError(f"missing raw video for rebuild state={state}: {raw_clip}")
+                if raw_clip is None:
+                    raise InputError(
+                        f"missing raw video for rebuild state={state}: {self.raw_dir / f'{state}.mp4'}"
+                    )
                 norm = self.normalized_dir / f"{state}.mp4"
                 normalize_video(
                     raw_clip,
@@ -395,7 +408,7 @@ class Pipeline:
                     norm,
                     common_anchor,
                     self.clips_dir / f"{char_id}_{state}.mp4",
-                    blend_frames=6,
+                    blend_frames=blend_frames,
                     preset=preset,
                     fps=24,
                 )

@@ -14,11 +14,11 @@ import numpy as np
 import pytest
 import yaml
 
-from avatar_pack.adapter import export_adapter, verify_adapter
+from avatar_pack.adapter import DEFAULT_ENDPOINT_BLEND, export_adapter, verify_adapter
 from avatar_pack.bake import bake_pack, verify_baked_avatar
 from avatar_pack.cli import main as cli_main
 from avatar_pack.errors import InputError, RuntimeFailure
-from avatar_pack.media import DEFAULT_CRF, encoding_args, write_frames
+from avatar_pack.media import DEFAULT_CRF, encoding_args, read_frames, write_frames
 from avatar_pack.pipeline import Pipeline
 from avatar_pack.providers import (
     HttpTemplateProvider,
@@ -26,7 +26,9 @@ from avatar_pack.providers import (
     VideoGenProvider,
     create_provider,
 )
+from avatar_pack.seamlock import DEFAULT_BLEND_FRAMES, seamlock_frames
 from avatar_pack.spec import ACTION_STATES, ProjectSpec, STATE_ORDER, load_spec
+from runtime.emotions import load_emotion_profile
 
 
 def _synthesize_test_clip(
@@ -363,3 +365,139 @@ def test_media_default_crf_is_8_and_configurable():
 
     custom_args = encoding_args(96, crf=12)
     assert custom_args[custom_args.index("-crf") + 1] == "12"
+
+
+def test_write_read_3gen_bt709_color_drift_under_threshold(tmp_path: Path):
+    """Regression test: 3 generations of write_frames -> read_frames must stay <0.8 vs orig and <0.5 gen2->gen3."""
+    h, w = 640, 360
+    yy, xx = np.mgrid[0:h, 0:w]
+    orig = np.stack(
+        [
+            np.clip(120 + (xx * 90) // w, 0, 255),
+            np.clip(110 + (yy * 90) // h, 0, 255),
+            np.clip(180 - ((xx + yy) * 70) // (w + h), 0, 255),
+        ],
+        axis=-1,
+    ).astype(np.uint8)
+    cv2.circle(orig, (180, 220), 90, (142, 165, 205), -1)
+    cv2.rectangle(orig, (60, 360), (300, 580), (175, 130, 95), -1)
+
+    orig_mean = orig.mean(axis=(0, 1))
+    cur = orig.copy()
+    gen_means: list[np.ndarray] = []
+
+    for gen in range(1, 4):
+        clip = tmp_path / f"gen_{gen}.mp4"
+        write_frames([cur, cur, cur], clip, fps=24, preset="veryfast", crf=DEFAULT_CRF)
+        decoded = read_frames(clip)
+        assert len(decoded) == 3
+        cur = decoded[0]
+        m = cur.mean(axis=(0, 1))
+        gen_means.append(m)
+        max_drift = float(np.max(np.abs(m - orig_mean)))
+        assert max_drift < 0.8, f"gen {gen} mean BGR drift {max_drift:.4f} >= 0.8 (delta={m - orig_mean})"
+
+    gen23_drift = float(np.max(np.abs(gen_means[2] - gen_means[1])))
+    assert gen23_drift < 0.5, f"gen 2->3 mean BGR drift {gen23_drift:.4f} >= 0.5"
+
+
+def test_seamlock_defaults_blend_10_color_alignment_and_strict_anchor_lock():
+    assert DEFAULT_BLEND_FRAMES == 10
+    assert DEFAULT_ENDPOINT_BLEND == 6
+
+    anchor = np.full((240, 160, 3), (150, 145, 140), dtype=np.uint8)
+    # Source frames have a uniform +8 green, -5 blue cast relative to anchor
+    tinted = np.full((240, 160, 3), (145, 153, 140), dtype=np.uint8)
+    frames = [tinted.copy() for _ in range(48)]
+
+    locked = seamlock_frames(frames, anchor)
+    assert np.array_equal(locked[0], anchor)
+    assert np.array_equal(locked[-1], anchor)
+
+    # Color alignment smooths the blend boundary vs unaligned blending (<= 1 LSB/frame on flat tint)
+    means = [f.mean(axis=(0, 1)) for f in locked[:16]]
+    max_step = max(float(np.max(np.abs(means[i + 1] - means[i]))) for i in range(len(means) - 1))
+    unaligned = seamlock_frames(frames, anchor, max_color_shift=0.0)
+    unaligned_means = [f.mean(axis=(0, 1)) for f in unaligned[:16]]
+    unaligned_step = max(
+        float(np.max(np.abs(unaligned_means[i + 1] - unaligned_means[i])))
+        for i in range(len(unaligned_means) - 1)
+    )
+    assert max_step <= 1.0, f"endpoint color step too steep: {max_step:.4f}"
+    assert max_step < unaligned_step, f"expected aligned step {max_step:.4f} < unaligned {unaligned_step:.4f}"
+
+
+def test_stage_build_prefers_real_dynamic_idle_and_exports_scheme_a_fragment(tmp_path: Path):
+    """When raw/{char}_idle.mp4 exists, stage_build uses it; only falls back to synth_idle when missing."""
+    base = _make_base_canvas(270, 480)
+    # Build 8 action clips in a shared input folder
+    inputs = tmp_path / "inputs"
+    inputs.mkdir()
+    anchor_src = inputs / "anchor.png"
+    cv2.imwrite(str(anchor_src), base)
+
+    for idx, state in enumerate(ACTION_STATES, start=1):
+        _synthesize_test_clip(inputs / f"demo_{state}.mp4", base, idx, frames=24, fps=24)
+
+    # Case A: Provide a real dynamic raw/demo_idle.mp4 with visible breathing motion marker in middle frames
+    out_dyn = tmp_path / "dist_dyn"
+    spec_dyn = ProjectSpec(
+        character_id="demo",
+        output_root=out_dyn,
+        frames=24,
+        fps=24,
+        provider={"kind": "local_import", "import_dir": inputs, "anchor_image": anchor_src},
+        bake={"engine": "musetalk"},
+    )
+    pipe_dyn = Pipeline(spec_dyn)
+    pipe_dyn.ensure_dirs()
+    _synthesize_test_clip(pipe_dyn.raw_dir / "demo_idle.mp4", base, 9, frames=24, fps=24)
+
+    res_dyn = pipe_dyn.stage_build(
+        skip_lipsync_cv=True,
+        make_demo=False,
+        width=270,
+        height=480,
+        adapter_frames=25,
+        preset="veryfast",
+    )
+    assert res_dyn["status"] == "PASS"
+    assert res_dyn["idle_source"] == "raw_dynamic"
+
+    # Verify middle frame of built idle preserves real dynamic motion (differs clearly from static anchor)
+    built_idle_frames = read_frames(pipe_dyn.clips_dir / "demo_idle.mp4")
+    mid_mad = float(np.mean(np.abs(built_idle_frames[12].astype(np.float32) - base.astype(np.float32))))
+    assert mid_mad > 0.5, f"expected dynamic idle motion in middle frame, got MAD={mid_mad:.4f}"
+
+    # Verify exported adapter fragment aligns with Scheme A and loads cleanly via load_emotion_profile
+    frag_path = pipe_dyn.adapter_dir / "avatar_emotions.fragment.json"
+    frag_profile = load_emotion_profile(frag_path)
+    assert set(frag_profile.emotions.keys()) == {"neutral", "welcome", "explain", "nod", "happy", "thinking"}
+    assert frag_profile.policy.thinking_trigger_ms == 0
+    assert frag_profile.policy.tail_lead_ms == 600
+    assert frag_profile.policy.tail_return_delay_ms == 350
+    assert frag_profile.policy.long_speech_beat_ms == 1400
+    assert frag_profile.emotions["explain"].rotation_emotions == ["nod"]
+    assert [v.weight for v in frag_profile.emotions["explain"].variants] == [6, 3, 3, 1]
+
+    # Case B: No raw idle file -> falls back to synth_idle cleanly
+    out_fb = tmp_path / "dist_fb"
+    spec_fb = ProjectSpec(
+        character_id="demo",
+        output_root=out_fb,
+        frames=24,
+        fps=24,
+        provider={"kind": "local_import", "import_dir": inputs, "anchor_image": anchor_src},
+        bake={"engine": "musetalk"},
+    )
+    pipe_fb = Pipeline(spec_fb)
+    res_fb = pipe_fb.stage_build(
+        skip_lipsync_cv=True,
+        make_demo=False,
+        width=270,
+        height=480,
+        adapter_frames=25,
+        preset="veryfast",
+    )
+    assert res_fb["status"] == "PASS"
+    assert res_fb["idle_source"] == "synth_idle"

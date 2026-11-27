@@ -1,4 +1,4 @@
-"""Versioned 9-state EmotionProfile schema and streaming [emo:*] tag parser/filter."""
+"""Versioned EmotionProfile schema (5 core emotions + multi-variant rotation + optional thinking) and streaming [emo:*] parser."""
 
 from __future__ import annotations
 
@@ -39,15 +39,14 @@ _CONTROLS_RE = re.compile(
 _KEYCAP_TAIL_RE = re.compile(r"[0-9#*]️?\Z")
 
 _BUILTIN_EXAMPLES: dict[str, list[tuple[str, str]]] = {
-    "idle": [("保持平静待机。", "好的，我现在保持自然平静。")],
+    "neutral": [("保持平静待机。", "好的，我现在保持自然平静。")],
     "welcome": [("你好，打个招呼吧。", "你好！欢迎体验 TalkAlive。")],
-    "thinking": [("帮我仔细想想这个问题。", "好的，让我想一想。")],
-    "explain_base": [("简单介绍一下架构。", "这套架构把六个核心模块做成了可插拔插槽。")],
-    "explain_left": [("左边这部分有什么用？", "左侧展示的是实时数字人渲染和情绪状态。")],
-    "explain_right": [("右边又包含哪些内容？", "右侧提供实时字幕、工具调用记录和对话交互。")],
-    "explain": [("核心亮点是什么？", "最核心的亮点是流式情绪编排与帧锚点无缝切态。")],
-    "happy": [("做个开心的表情！", "好呀，很高兴见到你！")],
+    "explain": [
+        ("简单介绍一下架构。", "这套架构把六个核心模块做成了可插拔插槽，并支持帧锚点无缝切态。"),
+    ],
     "nod": [("明白了吗？", "明白了，我这就照办。")],
+    "happy": [("做个开心的表情！", "好呀，很高兴见到你！")],
+    "thinking": [("帮我仔细想想这个问题。", "好的，让我仔细想一想。")],
 }
 
 
@@ -57,6 +56,7 @@ class _StrictModel(BaseModel):
 
 class Variant(_StrictModel):
     avatar_id: AvatarId
+    state: EmotionId | None = None
     duration_ms: Annotated[int, Field(gt=0, le=120000)]
     frame_count: Annotated[int, Field(gt=0)]
     weight: Annotated[int, Field(gt=0, le=100)] = 1
@@ -70,6 +70,7 @@ class Action(_StrictModel):
     description: str
     repeat_mode: Literal["loop_idle", "once_then_explain", "alternate_variants"]
     aliases: list[EmotionId] = Field(default_factory=list)
+    emojis: list[str] = Field(default_factory=list)
     variants: Annotated[list[Variant], Field(min_length=1)]
     min_text_chars: MinTextChars = 0
     short_text_fallback: EmotionId | None = None
@@ -85,7 +86,7 @@ class MotionPolicy(_StrictModel):
     min_hold_ms: Millis
     min_switch_interval_ms: Millis
     same_emo_cooldown_ms: Millis
-    thinking_trigger_ms: Millis = 450
+    thinking_trigger_ms: Millis = 0
     long_speech_beat_ms: Annotated[int, Field(gt=0, le=120000)]
     short_text_max_chars: Annotated[int, Field(ge=0, le=500)] = 12
     short_text_emo: EmotionId | None = None
@@ -112,7 +113,7 @@ class EmotionProfile(_StrictModel):
     fps: Annotated[int, Field(gt=0, le=120)]
     auto_choreography: Literal[False]
     trigger_mode: Literal["turn_first", "speech_segment"]
-    resting_poses: list[EmotionId] = Field(default_factory=lambda: ["idle", "nod", "thinking", "explain_base"])
+    resting_poses: list[EmotionId] = Field(default_factory=lambda: ["neutral", "nod", "thinking"])
     policy: MotionPolicy
     fallback: Fallback
     emotions: dict[EmotionId, Action]

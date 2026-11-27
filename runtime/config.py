@@ -138,7 +138,7 @@ class BuiltinToolsConfig(BaseModel):
 
 class ToolsConfig(BaseModel):
     enabled: bool = True
-    thinking_trigger_ms: int = 450
+    thinking_trigger_ms: int = 0
     builtins: BuiltinToolsConfig = Field(default_factory=BuiltinToolsConfig)
 
 

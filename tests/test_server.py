@@ -37,7 +37,10 @@ def test_health_status_emotions_and_static_index():
 
         em = client.get("/api/v1/emotions")
         assert em.status_code == 200
-        assert len(em.json()["emotions"]) == 9
+        emotions_payload = em.json()["emotions"]
+        assert set(emotions_payload.keys()) == {"neutral", "welcome", "explain", "nod", "happy", "thinking"}
+        total_variants = sum(len(v["variants"]) for v in emotions_payload.values())
+        assert total_variants == 9
 
         idx = client.get("/")
         assert idx.status_code == 200

@@ -150,17 +150,83 @@ def keyframe_indices(path: str | Path) -> list[int]:
     return [i for i, flag in enumerate(_keyframe_flags(path)) if flag]
 
 
+_SWSCALE_ACCURATE_FLAGS = "accurate_rnd+full_chroma_int+full_chroma_inp"
+_WRITE_BT709_VF = (
+    f"scale=in_range=pc:out_color_matrix=bt709:out_range=tv:flags={_SWSCALE_ACCURATE_FLAGS},"
+    "format=yuv420p"
+)
+_READ_BGR24_VF = f"scale=flags={_SWSCALE_ACCURATE_FLAGS},format=bgr24"
+
+
+def _display_dimensions(video_stream: dict) -> tuple[int, int]:
+    width = int(video_stream.get("width") or 0)
+    height = int(video_stream.get("height") or 0)
+    rotation = 0
+    tags = video_stream.get("tags") or {}
+    if "rotate" in tags:
+        try:
+            rotation = int(tags["rotate"])
+        except (TypeError, ValueError):
+            rotation = 0
+    for sd in video_stream.get("side_data_list") or []:
+        if "rotation" in sd:
+            try:
+                rotation = int(sd["rotation"])
+                break
+            except (TypeError, ValueError):
+                pass
+    if abs(rotation) % 180 == 90:
+        return height, width
+    return width, height
+
+
 def read_frames(path: str | Path) -> list[np.ndarray]:
-    cap = cv2.VideoCapture(str(path))
-    if not cap.isOpened():
+    """Decode all video frames to uint8 BGR using FFmpeg with accurate color matrix conversion."""
+    path = Path(path)
+    if not path.is_file():
         raise RuntimeFailure(f"cannot open video: {path}")
+    data = ffprobe_json(path)
+    streams = data.get("streams") or []
+    video = next((s for s in streams if s.get("codec_type") == "video"), None)
+    if not video:
+        raise RuntimeFailure(f"no video stream: {path}")
+    width, height = _display_dimensions(video)
+    if width <= 0 or height <= 0:
+        raise RuntimeFailure(f"invalid video dimensions ({width}x{height}): {path}")
+
+    ffmpeg = _require("ffmpeg")
+    cmd = [
+        ffmpeg,
+        "-v",
+        "error",
+        "-i",
+        str(path),
+        "-vf",
+        _READ_BGR24_VF,
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "bgr24",
+        "-",
+    ]
+    frame_bytes = width * height * 3
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert proc.stdout is not None
     frames: list[np.ndarray] = []
-    while True:
-        ok, frame = cap.read()
-        if not ok:
-            break
-        frames.append(frame)
-    cap.release()
+    try:
+        while True:
+            buf = proc.stdout.read(frame_bytes)
+            if not buf or len(buf) < frame_bytes:
+                break
+            frames.append(np.frombuffer(buf, dtype=np.uint8).reshape(height, width, 3).copy())
+    finally:
+        proc.stdout.close()
+    stderr = proc.stderr.read().decode("utf-8", "replace") if proc.stderr else ""
+    code = proc.wait()
+    if code != 0:
+        raise RuntimeFailure(f"ffmpeg decode failed for {path}: {stderr.strip()[:800]}")
+    if not frames:
+        raise RuntimeFailure(f"no frames decoded: {path}")
     return frames
 
 
@@ -249,6 +315,8 @@ def write_frames(
         str(fps),
         "-i",
         "-",
+        "-vf",
+        _WRITE_BT709_VF,
         *encoding_args(len(frames), fps=fps, preset=preset, crf=crf),
         "-frames:v",
         str(len(frames)),
@@ -292,7 +360,8 @@ def normalize_video(
     filters.append("tpad=stop_mode=clone:stop_duration=1.0")
     filters.append(f"fps={fps}")
     filters.append(
-        f"scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos,"
+        f"scale={width}:{height}:force_original_aspect_ratio=decrease:"
+        f"flags=lanczos+{_SWSCALE_ACCURATE_FLAGS}:out_color_matrix=bt709:out_range=tv,"
         f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,format=yuv420p"
     )
     cmd = [

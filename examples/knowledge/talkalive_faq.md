@@ -17,12 +17,12 @@ Run `./scripts/quickstart.sh` on macOS or Linux and open `http://localhost:8000`
 6. **Tools** (`get_current_time`, `http_webhook`, or `off`)
 
 ## How does `[emo:*]` emotion choreography avoid jump cuts?
-The LLM emits inline control tags such as `[emo:welcome]`, `[emo:explain_left]`, or `[emo:happy]` at the start of clauses.
+The LLM emits inline control tags from 5 core emotions (`neutral`, `welcome`, `explain`, `nod`, `happy`) plus the optional `thinking` slot at the start of clauses.
 `EmotionTextFilter` strips all control tags and Unicode emojis before text reaches TTS or subtitles.
-On the browser side, `EmotionController` enforces hold intervals, per-emotion cooldowns, consecutive heavy-action prevention, tail-time protection, and N-1 frame-anchor transitions so clips seamlessly bridge to frame 0 of the next state.
+On the browser side, `EmotionController` automatically rotates multi-variant speaking motions (`demo_explain_base`, `demo_explain_left`, `demo_explain_right`, `demo_explain`, and `nod`) while enforcing hold intervals, per-emotion cooldowns, consecutive heavy-action prevention, tail-time protection, and N-1 frame-anchor transitions so clips seamlessly bridge to frame 0 of the next state.
 
-## What happens when a tool call takes longer than 450ms?
-When the pipeline executes any tool call whose latency exceeds `thinking_trigger_ms` (default 450ms), TalkAlive automatically emits `avatar.emotion(emo="thinking", source="tool")` so the digital human smoothly transitions into a natural thinking pose while waiting.
+## How is the optional `thinking` slot triggered?
+By default `thinking_trigger_ms` is `0` so automatic timeouts never interrupt normal replies. `thinking` is triggered explicitly via `[emo:thinking]`, keyword fallback, or when `thinking_trigger_ms > 0` is configured for long-running tool calls.
 
 ## What happens on user barge-in (interrupt)?
-Clicking interrupt sends a cancel signal immediately, stops active audio generation/playback, and issues `set_avatar(idle, immediate=true)` so the digital human returns to breathing idle without lag.
+Clicking interrupt sends a cancel signal immediately, closes the active upstream LLM SSE stream (`llm.interrupt(turn_id)`), stops active audio generation/playback, and issues `set_avatar(idle, immediate=true)` so the digital human returns to breathing idle without lag.

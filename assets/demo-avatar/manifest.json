@@ -1,10 +1,18 @@
 {
   "schema_version": "1.0",
   "avatar_pack": "demo_9state",
-  "description": "Royalty-free 9-state demo avatar index for TalkAlive Mock mode (placeholder index; populate with baked 9-state clips as needed).",
+  "description": "Royalty-free 9-state demo avatar slot index for TalkAlive (5 core emotions + optional thinking slot mapping 9 baked video states).",
   "fps": 25,
   "frame_count": 100,
   "duration_ms": 4000,
+  "emotion_slots": {
+    "neutral": ["idle"],
+    "welcome": ["welcome"],
+    "explain": ["explain_base", "explain_left", "explain_right", "explain"],
+    "nod": ["nod"],
+    "happy": ["happy"],
+    "thinking": ["thinking"]
+  },
   "states": {
     "idle": { "avatar_id": "demo_idle", "video": null, "label": "呼吸待机" },
     "welcome": { "avatar_id": "demo_welcome", "video": null, "label": "欢迎开场" },

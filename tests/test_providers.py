@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import struct
 from pathlib import Path
@@ -19,6 +20,7 @@ from runtime.providers.knowledge.local_docs import LocalDocsKnowledge
 from runtime.providers.knowledge.off import OffKnowledgeProvider
 from runtime.providers.lipsync.livetalking import LiveTalkingLipSyncProvider, pack_pcm_v1_frame
 from runtime.providers.lipsync.mock import MockLipSyncProvider
+from runtime.providers.llm.base import LLMInterrupted
 from runtime.providers.llm.openai_compat import OpenAICompatLLM
 from runtime.providers.tools.base import ToolRegistry
 from runtime.providers.tools.builtins import register_builtin_tools
@@ -125,6 +127,82 @@ async def test_llm_openai_compat_streams_text_and_tool_calls():
     assert tool_calls[0].name == "get_current_time"
     assert tool_calls[0].arguments == {"tz": "UTC"}
     assert events[-1].kind == "completed"
+
+
+async def test_llm_openai_compat_interrupt_closes_target_sse_without_affecting_other_turns():
+    class ControllableSSEStream(httpx.AsyncByteStream):
+        def __init__(self, first_text: str, gate: asyncio.Event, closed: asyncio.Event) -> None:
+            self.first_text = first_text
+            self.gate = gate
+            self.closed = closed
+
+        async def __aiter__(self):
+            chunk1 = f'data: {{"choices":[{{"delta":{{"content":"{self.first_text}"}}}}]}}\n\n'
+            yield chunk1.encode("utf-8")
+            await self.gate.wait()
+            if self.closed.is_set():
+                raise httpx.StreamClosed()
+            yield b'data: {"choices":[{"delta":{"content":"-tail"}}]}\n\ndata: [DONE]\n\n'
+
+        async def aclose(self) -> None:
+            self.closed.set()
+            self.gate.set()
+
+    gate_a, closed_a = asyncio.Event(), asyncio.Event()
+    gate_b, closed_b = asyncio.Event(), asyncio.Event()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        prompt = payload["messages"][-1]["content"]
+        if prompt == "turn-a":
+            stream = ControllableSSEStream("A", gate_a, closed_a)
+        else:
+            stream = ControllableSSEStream("B", gate_b, closed_b)
+        return httpx.Response(200, stream=stream, headers={"content-type": "text/event-stream"})
+
+    llm = OpenAICompatLLM(
+        base_url="http://localhost:11434/v1",
+        api_key="",
+        model="qwen2.5:7b",
+        transport=httpx.MockTransport(handler),
+    )
+
+    got_a = asyncio.Event()
+    got_b = asyncio.Event()
+    deltas_a: list[str] = []
+    deltas_b: list[str] = []
+
+    async def consume_a():
+        async for ev in llm.stream([{"role": "user", "content": "turn-a"}], request_id="turn-a"):
+            if ev.kind == "delta":
+                deltas_a.append(ev.text)
+                got_a.set()
+
+    async def consume_b():
+        async for ev in llm.stream([{"role": "user", "content": "turn-b"}], request_id="turn-b"):
+            if ev.kind == "delta":
+                deltas_b.append(ev.text)
+                got_b.set()
+
+    task_a = asyncio.create_task(consume_a())
+    task_b = asyncio.create_task(consume_b())
+    await asyncio.wait_for(asyncio.gather(got_a.wait(), got_b.wait()), timeout=2.0)
+
+    # Interrupt only turn-a: must close upstream stream A and raise LLMInterrupted, leaving turn-b intact
+    interrupted_count = await llm.interrupt("turn-a")
+    assert interrupted_count == 1
+    assert closed_a.is_set()
+    assert not closed_b.is_set()
+
+    with pytest.raises(LLMInterrupted):
+        await asyncio.wait_for(task_a, timeout=2.0)
+    assert deltas_a == ["A"]
+
+    # Release turn-b: must complete cleanly
+    gate_b.set()
+    await asyncio.wait_for(task_b, timeout=2.0)
+    assert "".join(deltas_b) == "B-tail"
+    await llm.aclose()
 
 
 async def test_tts_off_and_openai_tts_pcm():

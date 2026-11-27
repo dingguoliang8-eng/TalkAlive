@@ -2,14 +2,30 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
 
 from runtime.contracts import LLMEvent, ToolCall
+from runtime.providers.llm.base import LLMInterrupted
+
+
+@dataclass(eq=False)
+class _ActiveGeneration:
+    """Tracks an in-flight upstream SSE response owned by this client.
+
+    ``response`` stays ``None`` while awaiting upstream headers so an interrupt
+    issued before headers arrive is remembered and applied as soon as the stream opens.
+    """
+
+    request_id: str
+    response: httpx.Response | None = None
+    interrupted: bool = False
 
 
 class OpenAICompatLLM:
@@ -31,8 +47,11 @@ class OpenAICompatLLM:
         self.temperature = temperature
         self.timeout_s = timeout_s
         self._client = httpx.AsyncClient(timeout=timeout_s, transport=transport)
+        self._active: set[_ActiveGeneration] = set()
+        self._anonymous_seq = 0
 
     async def aclose(self) -> None:
+        await self.interrupt(None)
         await self._client.aclose()
 
     def configure(
@@ -57,11 +76,46 @@ class OpenAICompatLLM:
         lower = self.base_url.lower()
         return "localhost" in lower or "127.0.0.1" in lower
 
+    def _begin_generation(self, request_id: str | None) -> _ActiveGeneration:
+        if not request_id:
+            self._anonymous_seq += 1
+            request_id = f"anonymous-{self._anonymous_seq}"
+        gen = _ActiveGeneration(request_id=request_id)
+        self._active.add(gen)
+        return gen
+
+    @staticmethod
+    def _raise_if_interrupted(gen: _ActiveGeneration) -> None:
+        if gen.interrupted:
+            raise LLMInterrupted(f"LLM generation {gen.request_id!r} was interrupted")
+
+    async def interrupt(self, request_id: str | None = None) -> int:
+        """Close matching upstream SSE response(s) so active stream() raises LLMInterrupted."""
+        targets = [
+            gen
+            for gen in tuple(self._active)
+            if not gen.interrupted and (request_id is None or gen.request_id == request_id)
+        ]
+        if not targets:
+            return 0
+        for gen in targets:
+            gen.interrupted = True
+        close_coros = [
+            gen.response.aclose()
+            for gen in targets
+            if gen.response is not None and not gen.response.is_closed
+        ]
+        if close_coros:
+            await asyncio.gather(*close_coros, return_exceptions=True)
+        return len(targets)
+
     async def stream(
         self,
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]] | None = None,
         deadline: float | None = None,
+        *,
+        request_id: str | None = None,
     ) -> AsyncIterator[LLMEvent]:
         timeout = self.timeout_s
         if deadline is not None:
@@ -71,7 +125,7 @@ class OpenAICompatLLM:
                 return
             timeout = min(timeout, remaining)
 
-        headers = {"Content-Type": "application/json"}
+        headers = {"Content-Type": "application/json", "Accept": "text/event-stream"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
 
@@ -85,6 +139,7 @@ class OpenAICompatLLM:
             payload["tools"] = tools
 
         pending_tool_calls: dict[int, dict[str, str]] = {}
+        gen = self._begin_generation(request_id)
 
         try:
             async with self._client.stream(
@@ -94,8 +149,12 @@ class OpenAICompatLLM:
                 json=payload,
                 timeout=timeout,
             ) as response:
+                gen.response = response
+                self._raise_if_interrupted(gen)
+
                 if response.status_code >= 400:
                     body = (await response.aread()).decode("utf-8", errors="replace")[:300]
+                    self._raise_if_interrupted(gen)
                     yield LLMEvent(
                         kind="error",
                         error=f"LLM HTTP {response.status_code}: {body}",
@@ -103,6 +162,7 @@ class OpenAICompatLLM:
                     return
 
                 async for raw_line in response.aiter_lines():
+                    self._raise_if_interrupted(gen)
                     line = raw_line.strip()
                     if not line or not line.startswith("data:"):
                         continue
@@ -121,6 +181,7 @@ class OpenAICompatLLM:
 
                     content = delta.get("content")
                     if isinstance(content, str) and content:
+                        self._raise_if_interrupted(gen)
                         yield LLMEvent(kind="delta", text=content)
 
                     for tc_delta in delta.get("tool_calls") or []:
@@ -137,9 +198,19 @@ class OpenAICompatLLM:
                         if fn.get("arguments"):
                             entry["arguments"] += str(fn["arguments"])
 
-        except (httpx.HTTPError, TimeoutError) as exc:
-            yield LLMEvent(kind="error", error=f"LLM request failed: {exc}")
-            return
+                self._raise_if_interrupted(gen)
+
+        except LLMInterrupted:
+            raise
+        except (httpx.HTTPError, TimeoutError, RuntimeError) as exc:
+            if gen.interrupted:
+                raise LLMInterrupted(f"LLM generation {gen.request_id!r} was interrupted") from exc
+            if isinstance(exc, (httpx.HTTPError, TimeoutError)):
+                yield LLMEvent(kind="error", error=f"LLM request failed: {exc}")
+                return
+            raise
+        finally:
+            self._active.discard(gen)
 
         for idx in sorted(pending_tool_calls):
             entry = pending_tool_calls[idx]

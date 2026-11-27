@@ -51,7 +51,7 @@ class ProviderConfig(BaseModel):
     anchor_image: Path | None = None
     video_map: dict[str, Path] = Field(default_factory=dict)
     image_map: dict[str, Path] = Field(default_factory=dict)
-    use_imported_idle: bool = False
+    use_imported_idle: bool = True
     # http_template options (community adapters for Kling / Veo / Wan / Runway / etc.)
     endpoint_url: str = ""
     api_key_env: str = "AVATAR_PACK_API_KEY"

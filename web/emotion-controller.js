@@ -1,13 +1,15 @@
 /**
- * TalkAlive browser-side [emo:*] sanitizer and 9-state motion state machine.
+ * TalkAlive browser-side [emo:*] sanitizer and 5-core-emotion + multi-variant rotation state machine.
  *
  * Enforces:
  * - Streaming tag & Unicode Emoji stripping (128-char malformed-tag buffer cap)
- * - Immediate frame-0 start from resting poses (idle / nod / thinking / explain_base)
+ * - Immediate frame-0 start from resting poses (neutral / nod / thinking)
+ * - Multi-variant weighted rotation for explain (explain_base / explain_left / explain_right / explain + nod)
  * - N-1 frame-anchor transition scheduling with hold & cooldown guards
  * - Consecutive heavy-action prevention (forbid_consecutive_heavy)
- * - Remaining speech tail-window guard (fallback to idle if clip exceeds remaining speech)
- * - Instant barge-in return to idle (immediate: true)
+ * - Remaining speech tail-window guard (fallback to neutral/idle if clip exceeds remaining speech)
+ * - Optional thinking timeout guard (default thinking_trigger_ms=0 disables auto-timeout)
+ * - Instant barge-in return to neutral/idle (immediate: true)
  */
 
 const EMOTION_TAG_RE = /[\[(]emo:[^\[()\]\r\n]*(?:[\])]|(?=[\[(\r\n]))/gi;
@@ -105,7 +107,7 @@ export class EmotionController {
     this.policy = profile.policy;
     this.idle = profile.fallback.default_idle_emo;
     this.speaking = profile.fallback.default_speaking_emo;
-    this.restingPoses = new Set(profile.resting_poses ?? ['idle', 'nod', 'thinking', 'explain_base']);
+    this.restingPoses = new Set(profile.resting_poses ?? ['neutral', 'nod', 'thinking']);
 
     this.current = profile.emotions[this.idle].variants[0];
     this.currentEmo = this.idle;
@@ -193,7 +195,7 @@ export class EmotionController {
     ) {
       return;
     }
-    const delay = this.policy.thinking_trigger_ms ?? 450;
+    const delay = this.policy.thinking_trigger_ms ?? 0;
     if (!(delay > 0)) return;
     turn.thinkingArmed = true;
     this.later('thinking', delay, () => this.target('thinking'));
@@ -353,6 +355,7 @@ export class EmotionController {
 
     const textChars = this.turn?.segmentChars ?? this.turn?.textChars ?? null;
     const short = reply && this.shortText(textChars);
+    const explanation = emo === this.speaking || emo === 'explain';
     const chars = textChars ?? 0;
     const blockHeavy =
       short || (reply && this.policy.forbid_consecutive_heavy !== false && isHeavyVariant(this.previousReply));
@@ -375,6 +378,7 @@ export class EmotionController {
           const minChars = variant.min_text_chars ?? 0;
           return (
             chars >= minChars &&
+            (!short || !explanation || minChars === 0) &&
             (!(blockHeavy || isFallback) || !isHeavyVariant(variant)) &&
             (variant === this.current ||
               now - (this.lastVariantStart.get(variant.avatar_id) ?? -Infinity) >= (variant.cooldown_ms ?? 0))
@@ -385,7 +389,7 @@ export class EmotionController {
 
     const rotation = reply && !short && action.repeat_mode === 'alternate_variants' ? emo : null;
     const shortFallback = action.short_text_fallback ?? this.policy.short_text_emo;
-    const preferFallback = short && Boolean(action.short_text_fallback || emo === this.speaking || emo === 'explain');
+    const preferFallback = short && Boolean(action.short_text_fallback || explanation);
 
     if (preferFallback && shortFallback === this.idle) return idleEntry;
     let pool = preferFallback && shortFallback && shortFallback !== emo ? eligible(shortFallback) : [];

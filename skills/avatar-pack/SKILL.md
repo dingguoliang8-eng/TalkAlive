@@ -13,7 +13,7 @@ description: Build, seam-lock, verify, and prepare seamless 9-state digital huma
 
 | 状态 ID | 语义 | 情绪分组 | 关键拍摄/生成约束 |
 | :--- | :--- | :--- | :--- |
-| `idle` | 呼吸待机 | `neutral` | **默认本地确定性合成（`synth_idle`）**，仅胸肩微呼吸，避免 AI 视频点头漂移 |
+| `idle` | 呼吸待机 | `neutral` | **优先使用真实动态待机片**（`raw/<character_id>_idle.mp4` 或 `raw/idle.mp4`），获得自然眨眼与微呼吸活人质感；仅未提供原始待机片时才退回本地确定性 `synth_idle` 零成本兜底 |
 | `welcome` | 挥手欢迎 | `welcome` | 人物右手（观众视角左侧）抬手欢迎，不遮嘴/眼，闭唇微笑 |
 | `thinking` | 思考倾听 | `thinking` | 轻微侧头思考手势，手低于下巴，严禁托腮/遮嘴，`\|yaw\| <= 16°` |
 | `explain_base` | 基础讲解 | `explain` | 胸腹前自然开口语手势，作为说话主基态 |
@@ -50,8 +50,10 @@ class VideoGenProvider(Protocol):
 ```
 
 内置两种 Provider：
-1. **`local_import`（默认，零成本本地闭环）**：直接导入用户自带的 9 段本地视频（`demo_<state>.mp4` 或 `<state>.mp4`），或 8 段动作视频 + 1 张锚点图（由本地 `synth_idle` 合成 `idle`）。
+1. **`local_import`（默认，零成本本地闭环）**：直接导入用户自带的 9 段本地视频（`demo_<state>.mp4` 或 `<state>.mp4`，**推荐提供真实动态待机片 `demo_idle.mp4` / `idle.mp4` 获得活人质感**），也可只提供 8 段动作视频 + 1 张锚点图（无原始待机片时由本地 `synth_idle` 零成本兜底）。
 2. **`http_template`（社区扩展模板）**：标准 HTTP JSON 适配器，只需在 YAML 中配置 `endpoint_url`、`api_key_env` 与请求路径，即可对接 Kling / Veo / Wan / Runway 或自建 ComfyUI 网关。
+
+> **色域与锁边说明**：编码与归一化链路统一强制执行准确的 BT.709（`tv` range）色彩矩阵转换与精确舍入（`CRF=8`），消除多代重编导致的色偏/闪亮；`seamlock` 在首尾融合前对源片做温和的色彩/亮度对齐，默认 `blend_frames=10`（25fps 适配器端点过渡默认 `endpoint_blend=6`，均支持参数配置），同时严格锁死首尾帧与 `common_anchor.png` 通过 QA 门禁。
 
 ## 四、`local_import` 实操步骤（默认样例前缀 `demo`）
 
