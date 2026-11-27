@@ -1,7 +1,7 @@
 ###############################################################################
 #  Copyright (C) 2024 LiveTalking@lipku (https://github.com/lipku/LiveTalking)
 #  Modified by TalkAlive Contributors (2026):
-#    - Applied MuseTalk 1.5 G05 patch:
+#    - Applied MuseTalk 1.5 inference refinement:
 #      * PIL RGB avatar/mask loader (_read_avatar_images)
 #      * map_location=device on latents.pt loading
 #      * len(audiofeat_batch) + _loop_index for partial-batch frame-anchor splits
@@ -108,7 +108,7 @@ def apply_musetalk_paste_refinement(
     sigma: float = MT_PASTE_USM_SIGMA,
     amount: float = MT_PASTE_USM_AMOUNT,
 ) -> np.ndarray:
-    """Resize with LANCZOS4 and apply mild USM sharpening (G05 default: sigma=0.8, amount=0.15)."""
+    """Resize with LANCZOS4 and apply mild USM sharpening (default: sigma=0.8, amount=0.15)."""
     res_frame = cv2.resize(
         pred_frame.astype(np.uint8),
         target_wh,

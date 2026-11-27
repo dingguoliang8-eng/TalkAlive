@@ -1,11 +1,11 @@
 ###############################################################################
 #  Copyright (C) 2024 LiveTalking@lipku (https://github.com/lipku/LiveTalking)
 #  Modified by TalkAlive Contributors (2026):
-#    - Removed Flask, control-plane, admin UI, and business-specific hooks
+#    - Removed Flask, admin UI, and business-specific hooks
 #    - Merged all 4 TalkAlive GPU worker patches:
 #      1. PCM v1 WebSocket ingest (/api/pcm_stream)
 #      2. Frame-anchor seamless /set_avatar transition (immediate flag)
-#      3. MuseTalk 1.5 G05 (PIL RGB, LANCZOS4 + USM, SyncNet removed)
+#      3. MuseTalk 1.5 inference refinement (PIL RGB, LANCZOS4 + USM, SyncNet removed)
 #      4. QuickTalk experimental backend (disabled by default; ENABLE_QUICKTALK=1)
 #    - Added research/non-commercial compliance notices on engine enable/reject
 #

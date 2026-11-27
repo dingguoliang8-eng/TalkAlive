@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 
 from .errors import InputError
-from .media import read_frames, write_frames
+from .media import DEFAULT_CRF, read_frames, write_frames
 
 
 def cosine_weights(blend_frames: int) -> np.ndarray:
@@ -59,11 +59,12 @@ def seamlock_clip(
     blend_frames: int = 6,
     preset: str = "medium",
     fps: int = 24,
+    crf: int = DEFAULT_CRF,
 ) -> dict:
     anchor = cv2.imread(str(anchor_path), cv2.IMREAD_COLOR)
     if anchor is None:
         raise InputError(f"cannot read anchor: {anchor_path}")
     frames = read_frames(src)
     locked = seamlock_frames(frames, anchor, blend_frames=blend_frames)
-    path = write_frames(locked, out, fps=fps, preset=preset)
-    return {"path": str(path), "frames": len(locked), "blend_frames": blend_frames}
+    path = write_frames(locked, out, fps=fps, preset=preset, crf=crf)
+    return {"path": str(path), "frames": len(locked), "blend_frames": blend_frames, "crf": crf}

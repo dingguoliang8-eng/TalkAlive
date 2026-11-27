@@ -25,10 +25,11 @@ Derived and modified upstream files under `backends/livetalking/`:
   - `avatars/musetalk_avatar.py`
   - `avatars/wav2lip_avatar.py`
   - `avatars/audio_features/{base_asr.py,mel.py,whisper.py}`
-  - `avatars/musetalk/{myutil.py,models/unet.py,models/vae.py,utils/utils.py,whisper/audio2feature.py}`
-  - `avatars/wav2lip/{audio.py,hparams.py,models/conv.py,models/conv_384.py,models/wav2lip.py,models/wav2lip_v2.py}`
+  - `avatars/musetalk/{genavatar.py,myutil.py,models/unet.py,models/vae.py,utils/blending.py,utils/preprocessing.py,utils/utils.py,utils/face_parsing/__init__.py,utils/face_parsing/model.py,utils/face_parsing/resnet.py,whisper/audio2feature.py}`
+  - `avatars/wav2lip/{audio.py,genavatar.py,hparams.py,face_detection/__init__.py,face_detection/api.py,face_detection/detection/__init__.py,face_detection/detection/core.py,face_detection/detection/sfd/__init__.py,face_detection/detection/sfd/bbox.py,face_detection/detection/sfd/detect.py,face_detection/detection/sfd/net_s3fd.py,face_detection/detection/sfd/sfd_detector.py,models/conv.py,models/conv_384.py,models/wav2lip.py,models/wav2lip_v2.py}`
   - `server/{routes.py,rtc_manager.py,session_manager.py,webrtc.py}`
   - `streamout/{base_output.py,webrtc.py}`
+  - `tools/bake_avatar.py`
   - `utils/{device.py,image.py,logger.py}`
 
 Files added by TalkAlive under `backends/livetalking/`:
@@ -36,7 +37,9 @@ Files added by TalkAlive under `backends/livetalking/`:
   - `avatars/auto_choreography.py`
   - `avatars/quicktalk_avatar.py`
   - `avatars/quicktalk/engine.py`
+  - `avatars/quicktalk/warp.py`
   - `avatars/audio_features/quicktalk_hubert.py`
+  - `tools/__init__.py`
   - `Dockerfile`, `requirements.txt`
 
 Summary of incremental modifications relative to upstream `c726943`:
@@ -48,7 +51,7 @@ Summary of incremental modifications relative to upstream `c726943`:
   2. Frame-anchor seamless avatar switching (`/set_avatar` with `immediate`
      boolean support: immediate frame-0 start from resting poses, atomic
      N-1 -> 0 transition between active speaking poses).
-  3. MuseTalk 1.5 G05 inference updates (PIL RGB frame/mask loading,
+  3. MuseTalk 1.5 inference refinement (PIL RGB frame/mask loading,
      `map_location=device`, `INTER_LANCZOS4` + USM `sigma=0.8, amount=0.15`
      paste-back refinement, PCM v1 support, and complete removal of
      inference-unused SyncNet and training code/dependencies).
@@ -57,9 +60,13 @@ Summary of incremental modifications relative to upstream `c726943`:
      disabled by default and gated behind explicit `ENABLE_QUICKTALK=1`
      opt-in with research/non-commercial compliance notices, `quicktalk_bundle.pt`
      auto-detection, and pure PyTorch GPU affine warp + ROI blending.
-  5. WebRTC session lifecycle hardening (unconnected 20 s session reaper,
+  5. Unified parameterized offline avatar baking CLI (`tools/bake_avatar.py`,
+     plus `avatars/musetalk/genavatar.py` and `avatars/wav2lip/genavatar.py`)
+     supporting MuseTalk 1.5 (VAE + FaceParsing only), Wav2Lip-256/384, and
+     gated QuickTalk (`ENABLE_QUICKTALK=1`) with CPU preflight and post-bake QC.
+  6. WebRTC session lifecycle hardening (unconnected 20 s session reaper,
      75 s offer preparation timeout, clean `/api/close_session` teardown,
-     and removal of unrelated control-plane/admin UI and business assets).
+     and removal of unrelated admin UI and business assets).
 
 All retained upstream source files keep their original Apache-2.0 copyright
 headers and carry prominent modification notices per Apache-2.0 Section 4(b).

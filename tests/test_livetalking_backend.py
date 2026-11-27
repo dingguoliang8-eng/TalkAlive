@@ -121,6 +121,9 @@ def test_musetalk_no_syncnet_and_apache_headers():
         "avatars/base_avatar.py",
         "avatars/musetalk_avatar.py",
         "avatars/wav2lip_avatar.py",
+        "avatars/musetalk/genavatar.py",
+        "avatars/wav2lip/genavatar.py",
+        "tools/bake_avatar.py",
         "server/routes.py",
         "server/rtc_manager.py",
         "server/webrtc.py",
@@ -375,3 +378,252 @@ async def test_runtime_livetalking_client_contract_matches_worker_server(tmp_pat
             assert "sess-contract-1" in closed_ids
     finally:
         session_manager.remove_session("sess-contract-1")
+
+
+def test_offline_baker_cli_preflight_and_quicktalk_gate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    import subprocess
+    from tools import bake_avatar
+
+    dummy_video = tmp_path / "demo_idle.mp4"
+    dummy_video.write_bytes(b"stub-video")
+    models_dir = tmp_path / "models"
+    models_dir.mkdir()
+
+    # 1. QuickTalk offline baker MUST refuse without ENABLE_QUICKTALK=1 and emit compliance notice
+    env_off = {k: v for k, v in __import__("os").environ.items() if k != "ENABLE_QUICKTALK"}
+    res_qt_denied = subprocess.run(
+        [
+            sys.executable,
+            str(BACKEND_ROOT / "tools" / "bake_avatar.py"),
+            "--engine",
+            "quicktalk",
+            "--video",
+            str(dummy_video),
+            "--avatar-id",
+            "demo_idle",
+            "--models-dir",
+            str(models_dir),
+            "--check-only",
+        ],
+        capture_output=True,
+        text=True,
+        env=env_off,
+        check=False,
+    )
+    assert res_qt_denied.returncode == 2
+    assert "ENABLE_QUICKTALK=1" in res_qt_denied.stderr
+    assert "non-commercial" in res_qt_denied.stderr.lower()
+
+    # 2. QuickTalk --check-only with ENABLE_QUICKTALK=1 passes once checkpoints exist
+    qt_ckpt = models_dir / "quicktalk" / "checkpoints"
+    (qt_ckpt / "chinese-hubert-large").mkdir(parents=True)
+    (qt_ckpt / "quicktalk.pth").write_bytes(b"stub")
+    (qt_ckpt / "repair.npy").write_bytes(b"stub")
+    env_on = {**env_off, "ENABLE_QUICKTALK": "1"}
+    res_qt_ok = subprocess.run(
+        [
+            sys.executable,
+            str(BACKEND_ROOT / "tools" / "bake_avatar.py"),
+            "--engine",
+            "quicktalk",
+            "--video",
+            str(dummy_video),
+            "--avatar-id",
+            "demo_idle",
+            "--models-dir",
+            str(models_dir),
+            "--check-only",
+        ],
+        capture_output=True,
+        text=True,
+        env=env_on,
+        check=False,
+    )
+    assert res_qt_ok.returncode == 0, res_qt_ok.stderr
+    qt_payload = json.loads(res_qt_ok.stdout)
+    assert qt_payload["ok"] is True
+
+    # 3. MuseTalk --check-only detects missing weights then passes when populated
+    res_mt_miss = subprocess.run(
+        [
+            sys.executable,
+            str(BACKEND_ROOT / "tools" / "bake_avatar.py"),
+            "--engine",
+            "musetalk",
+            "--video",
+            str(dummy_video),
+            "--avatar-id",
+            "demo_idle",
+            "--models-dir",
+            str(models_dir),
+            "--check-only",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_mt_miss.returncode == 1
+    assert len(json.loads(res_mt_miss.stdout)["missing_weights"]) == 4
+
+    (models_dir / "sd-vae").mkdir(parents=True)
+    (models_dir / "sd-vae" / "config.json").write_text("{}", encoding="utf-8")
+    (models_dir / "face-parse-bisent").mkdir(parents=True)
+    (models_dir / "face-parse-bisent" / "79999_iter.pth").write_bytes(b"stub")
+    (models_dir / "face-parse-bisent" / "resnet18-5c106cde.pth").write_bytes(b"stub")
+    (models_dir / "s3fd").mkdir(parents=True)
+    (models_dir / "s3fd" / "s3fd.pth").write_bytes(b"stub")
+
+    res_mt_ok = subprocess.run(
+        [
+            sys.executable,
+            str(BACKEND_ROOT / "tools" / "bake_avatar.py"),
+            "--engine",
+            "musetalk",
+            "--video",
+            str(dummy_video),
+            "--avatar-id",
+            "demo_idle",
+            "--models-dir",
+            str(models_dir),
+            "--check-only",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_mt_ok.returncode == 0, res_mt_ok.stderr
+    assert json.loads(res_mt_ok.stdout)["ok"] is True
+
+    # 4. Wav2Lip-384 --check-only passes with s3fd weight present
+    res_w2l_ok = subprocess.run(
+        [
+            sys.executable,
+            str(BACKEND_ROOT / "tools" / "bake_avatar.py"),
+            "--engine",
+            "wav2lip-384",
+            "--video",
+            str(dummy_video),
+            "--avatar-id",
+            "demo_idle",
+            "--models-dir",
+            str(models_dir),
+            "--check-only",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_w2l_ok.returncode == 0, res_w2l_ok.stderr
+
+    # 5. Pure-math helpers & Wav2Lip offline baker roundtrip work cleanly on CPU without torch
+    affine = np.array([[1.5, 0.0, 12.0], [0.0, 1.5, -8.0]], dtype=np.float32)
+    inv = bake_avatar._invert_affine_2x3(affine)
+    m33 = np.vstack([affine, [0.0, 0.0, 1.0]])
+    i33 = np.vstack([inv, [0.0, 0.0, 1.0]])
+    assert np.allclose(m33 @ i33, np.eye(3), atol=1e-5)
+
+    import cv2
+
+    frames_dir = tmp_path / "src_frames_cpu"
+    frames_dir.mkdir()
+    for i in range(4):
+        img = np.full((320, 240, 3), 80 + i * 10, dtype=np.uint8)
+        cv2.circle(img, (120, 140), 50, (180, 160, 150), -1)
+        cv2.imwrite(str(frames_dir / f"{i:08d}.png"), img)
+
+    class StubS3FD:
+        def get_detections_for_batch(self, batch):
+            return [(60, 80, 180, 200) for _ in range(len(batch))]
+
+    out_cpu = tmp_path / "baked_cpu"
+    qc_w2l = bake_avatar.bake_wav2lip(
+        frames_dir,
+        "demo_w2l_cpu",
+        out_cpu,
+        models_dir,
+        img_size=384,
+        device="cpu",
+        expected_frames=4,
+        detector=StubS3FD(),
+    )
+    assert qc_w2l["status"] == "PASS"
+    assert qc_w2l["face_shape"] == [384, 384, 3]
+    assert lt_app.detect_avatar_model("demo_w2l_cpu", avatar_root=out_cpu) == "wav2lip"
+
+
+def test_offline_baker_three_engines_roundtrip_with_torch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """End-to-end CPU roundtrip for musetalk, wav2lip-384, and quicktalk offline bakers when torch is present."""
+    torch = pytest.importorskip("torch")
+    import cv2
+    from PIL import Image
+    from tools import bake_avatar
+
+    models_dir = tmp_path / "models"
+    models_dir.mkdir()
+    frames_dir = tmp_path / "src_frames"
+    frames_dir.mkdir()
+    for i in range(4):
+        img = np.full((320, 240, 3), 80 + i * 10, dtype=np.uint8)
+        cv2.circle(img, (120, 140), 50, (180, 160, 150), -1)
+        cv2.imwrite(str(frames_dir / f"{i:08d}.png"), img)
+
+    out_root = tmp_path / "baked"
+
+    # 1. Wav2Lip-384 roundtrip
+    class StubS3FD:
+        def get_detections_for_batch(self, batch):
+            return [(60, 80, 180, 200) for _ in range(len(batch))]
+
+    qc_w2l = bake_avatar.bake_wav2lip(
+        frames_dir,
+        "demo_w2l",
+        out_root,
+        models_dir,
+        img_size=384,
+        device="cpu",
+        expected_frames=4,
+        detector=StubS3FD(),
+    )
+    assert qc_w2l["status"] == "PASS"
+    assert lt_app.detect_avatar_model("demo_w2l", avatar_root=out_root) == "wav2lip"
+
+    # 2. MuseTalk roundtrip
+    class StubVAE:
+        def get_latents_for_unet(self, _img):
+            return torch.zeros((1, 8, 32, 32), dtype=torch.float32)
+
+    def stub_fp(pil_img, mode="jaw"):
+        return Image.new("L", pil_img.size, 255)
+
+    qc_mt = bake_avatar.bake_musetalk(
+        frames_dir,
+        "demo_mt",
+        out_root,
+        models_dir,
+        device="cpu",
+        expected_frames=4,
+        vae_model=StubVAE(),
+        face_parser=stub_fp,
+        landmark_fn=lambda paths, _shift: ([(60, 80, 180, 200)] * len(paths), [cv2.imread(p) for p in paths]),
+    )
+    assert qc_mt["status"] == "PASS"
+    assert lt_app.detect_avatar_model("demo_mt", avatar_root=out_root) == "musetalk"
+
+    # 3. QuickTalk roundtrip (gated by ENABLE_QUICKTALK=1)
+    monkeypatch.setenv("ENABLE_QUICKTALK", "1")
+    qc_qt = bake_avatar.bake_quicktalk(
+        frames_dir,
+        "demo_qt",
+        out_root,
+        models_dir,
+        device="cpu",
+        expected_frames=4,
+        landmark3_fn=lambda _rgb: np.array([[95.0, 125.0], [145.0, 125.0], [120.0, 155.0]], dtype=np.float32),
+    )
+    assert qc_qt["status"] == "PASS"
+    assert lt_app.detect_avatar_model("demo_qt", avatar_root=out_root) == "quicktalk"
+    loaded_bundle = torch.load(out_root / "demo_qt" / "quicktalk_bundle.pt", map_location="cpu", weights_only=True)
+    assert tuple(loaded_bundle["faces_rgb"].shape) == (4, 256, 256, 3)
+    assert tuple(loaded_bundle["inv_affine_rois"].shape) == (4, 2, 3)
+    assert len(loaded_bundle["hard_masks_roi"]) == 4
+    assert len(loaded_bundle["soft_masks_roi"]) == 4

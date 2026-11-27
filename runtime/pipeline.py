@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 from collections.abc import AsyncIterator, Callable
 from typing import Any
@@ -16,6 +17,7 @@ from runtime.providers.llm.base import LLMProvider
 from runtime.providers.tools.base import ToolRegistry
 from runtime.providers.tts.base import TTSProvider
 
+logger = logging.getLogger(__name__)
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[。！？.!?\n])")
 
 
@@ -93,11 +95,20 @@ class TurnPipeline:
     ) -> None:
         if lipsync_session is None or not text.strip() or cancel_ev.is_set():
             return
-        tts = self.tts_factory()
-        async for chunk in tts.synthesize(text, self.tts_voice):
-            if cancel_ev.is_set():
-                return
-            await lipsync_session.push_pcm(chunk)
+        try:
+            tts = self.tts_factory()
+            async for chunk in tts.synthesize(text, self.tts_voice):
+                if cancel_ev.is_set():
+                    return
+                await lipsync_session.push_pcm(chunk)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning(
+                "TTS synthesis failed; continuing turn with text-only subtitles (%d chars): %s",
+                len(text),
+                exc,
+            )
 
     async def barge_in(
         self,

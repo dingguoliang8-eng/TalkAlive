@@ -104,17 +104,32 @@ avatar-pack verify-adapter --pack-dir ./dist/demo_v1 --avatar-id demo --engine m
 avatar-pack rebuild --spec ./project.local_import.yaml --only-states explain_right
 ```
 
-### 4. 引擎烘焙门禁检查与执行
+### 4. 引擎烘焙门禁检查与 GPU 离线烘焙执行
 
 ```bash
-# 干跑核验全部硬门禁（qa_report PASS + adapter_report PASS + 引擎路由一致 + 全部文件 sha256）
+# 1) CPU 友好干跑：核验全部硬门禁（qa_report PASS + adapter_report PASS + 引擎路由一致 + 全部文件 sha256）
 avatar-pack bake --pack-dir ./dist/demo_v1 --avatar-id demo --engine musetalk --dry-run
 
-# 若目标为实验性 QuickTalk 引擎（仅限学习/非商用研究，需显式开启）
+# 2) 在具备 CUDA GPU 与权重的机器上执行真实逐态烘焙（调用 backends/livetalking/tools/bake_avatar.py）
+#    自动生成 data/avatars/demo_<state>/ 并完成产物存在性/帧数核验后落盘 qa/bake_report.json
+avatar-pack bake --pack-dir ./dist/demo_v1 --avatar-id demo --engine musetalk \
+  --worker-root ./backends/livetalking --models-dir ./weights --output-dir ./data/avatars
+
+# 3) Wav2Lip-256 / Wav2Lip-384 烘焙（仅限非商用研究，LRS2 限制）
+avatar-pack export-adapter --pack-dir ./dist/demo_v1 --avatar-id demo --engine wav2lip
+avatar-pack verify-adapter --pack-dir ./dist/demo_v1 --avatar-id demo --engine wav2lip
+avatar-pack bake --pack-dir ./dist/demo_v1 --avatar-id demo --engine wav2lip --wav2lip-size 384 \
+  --worker-root ./backends/livetalking --models-dir ./weights --output-dir ./data/avatars
+
+# 4) 实验性 QuickTalk 引擎（仅限学习/非商用研究，必须显式开启 ENABLE_QUICKTALK=1）
 avatar-pack export-adapter --pack-dir ./dist/demo_v1 --avatar-id demo --engine quicktalk
 avatar-pack verify-adapter --pack-dir ./dist/demo_v1 --avatar-id demo --engine quicktalk
-ENABLE_QUICKTALK=1 avatar-pack bake --pack-dir ./dist/demo_v1 --avatar-id demo --engine quicktalk --dry-run
+ENABLE_QUICKTALK=1 avatar-pack bake --pack-dir ./dist/demo_v1 --avatar-id demo --engine quicktalk \
+  --worker-root ./backends/livetalking --models-dir ./weights --output-dir ./data/avatars
 ```
+
+> 也可直接单独调用底层烘焙入口执行单态预检或烘焙：
+> `python backends/livetalking/tools/bake_avatar.py --engine musetalk --video <clip.mp4> --avatar-id demo_idle --models-dir ./weights --output-dir ./data/avatars [--check-only]`
 
 ## 五、输出目录结构 (`<character_id>_v1/`)
 

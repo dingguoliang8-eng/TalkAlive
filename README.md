@@ -76,8 +76,26 @@ See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) and [NOTICE](NOTICE) for 
 ```bash
 uv venv --python 3.12 .venv
 source .venv/bin/activate
-uv pip install -e ".[dev]"
+uv pip install -e ".[dev]" -e "./skills/avatar-pack"
 pytest -v
+node --test tests/test_emotion_controller.mjs
+```
+
+### Offline GPU Avatar Baking & Weight Verification
+
+Weights downloaded into `./weights` align 1:1 with Docker's `/app/models` mount:
+
+```bash
+# 1. Download MuseTalk 1.5 weights (unet, sd-vae, whisper, face-parse-bisent, s3fd)
+python scripts/download_weights.py --engine musetalk-1.5 --target-dir ./weights
+
+# 2. Verify local weight completeness (also supports quicktalk manual-acquisition check)
+python scripts/download_weights.py --engine musetalk-1.5 --target-dir ./weights --check
+
+# 3. Bake 9-state avatar pack via avatar-pack (CPU --dry-run or CUDA GPU)
+avatar-pack bake --pack-dir ./dist/demo_v1 --avatar-id demo --engine musetalk --dry-run
+avatar-pack bake --pack-dir ./dist/demo_v1 --avatar-id demo --engine musetalk \
+  --worker-root ./backends/livetalking --models-dir ./weights --output-dir ./data/avatars
 ```
 
 ---

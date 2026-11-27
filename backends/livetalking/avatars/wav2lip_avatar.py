@@ -132,11 +132,19 @@ def _load_384_model(path: str):
 
 
 def load_model(path: str):
-    models = {"256": _load_256_model(path), "384": None}
+    models = {"256": None, "384": None}
+    if os.path.isfile(path):
+        models["256"] = _load_256_model(path)
+    else:
+        logger.warning("[W2L256] checkpoint not found at %s; 256 avatars unavailable", path)
     if os.path.isfile(W2L384_MODEL_PATH):
         models["384"] = _load_384_model(W2L384_MODEL_PATH)
     else:
         logger.warning("[W2L384] checkpoint not found at %s; 384 avatars unavailable", W2L384_MODEL_PATH)
+    if models["256"] is None and models["384"] is None:
+        raise FileNotFoundError(
+            f"No Wav2Lip checkpoint found at {path} or {W2L384_MODEL_PATH}"
+        )
     return models
 
 

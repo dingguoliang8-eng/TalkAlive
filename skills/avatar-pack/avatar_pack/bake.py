@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import pickle
 import shlex
 import subprocess
 from datetime import datetime, timezone
@@ -128,14 +129,126 @@ def validate_bake_gates(
         clips_25fps[state] = clip_25
         clip_hashes[state] = actual_adapter_sha
 
+    expected_frames = int((adapter.get("media_spec") or {}).get("frame_count") or 100)
     return {
         "qa_report": str(qa_path),
         "adapter_report": str(adapter_path),
         "selected_states": selected,
+        "expected_frames": expected_frames,
         "clips_25fps": {k: str(v) for k, v in clips_25fps.items()},
         "clip_hashes": clip_hashes,
         "fragment_sha256": actual_frag_sha,
     }
+
+
+def verify_baked_avatar(
+    avatar_dir: Path,
+    *,
+    engine: str,
+    expected_frames: int,
+) -> dict[str, Any]:
+    """Verify baked engine artifacts exist and match the expected frame count."""
+    if not avatar_dir.is_dir():
+        raise RuntimeFailure(f"Baked avatar directory missing: {avatar_dir}")
+
+    full_imgs = sorted((avatar_dir / "full_imgs").glob("*.png"))
+    if len(full_imgs) != expected_frames:
+        raise RuntimeFailure(
+            f"{avatar_dir.name}: full_imgs count={len(full_imgs)} != expected {expected_frames}"
+        )
+
+    info_path = avatar_dir / "avator_info.json"
+    if not info_path.is_file():
+        raise RuntimeFailure(f"{avatar_dir.name}: missing avator_info.json")
+
+    checks: dict[str, Any] = {
+        "full_imgs": len(full_imgs),
+        "avator_info": True,
+    }
+
+    if engine == "musetalk":
+        masks = sorted((avatar_dir / "mask").glob("*.png"))
+        coords_path = avatar_dir / "coords.pkl"
+        mask_coords_path = avatar_dir / "mask_coords.pkl"
+        latents_path = avatar_dir / "latents.pt"
+        for req in (coords_path, mask_coords_path, latents_path):
+            if not req.is_file() or req.stat().st_size == 0:
+                raise RuntimeFailure(f"{avatar_dir.name}: missing or empty MuseTalk artifact {req.name}")
+        with open(coords_path, "rb") as fh:
+            coords = pickle.load(fh)
+        with open(mask_coords_path, "rb") as fh:
+            mask_coords = pickle.load(fh)
+        if len(masks) != expected_frames or len(coords) != expected_frames or len(mask_coords) != expected_frames:
+            raise RuntimeFailure(
+                f"{avatar_dir.name}: MuseTalk count mismatch masks={len(masks)} "
+                f"coords={len(coords)} mask_coords={len(mask_coords)} expected={expected_frames}"
+            )
+        checks.update(
+            {
+                "mask": len(masks),
+                "coords": len(coords),
+                "mask_coords": len(mask_coords),
+                "latents_bytes": latents_path.stat().st_size,
+            }
+        )
+    elif engine == "wav2lip":
+        face_imgs = sorted((avatar_dir / "face_imgs").glob("*.png"))
+        coords_path = avatar_dir / "coords.pkl"
+        if not coords_path.is_file() or coords_path.stat().st_size == 0:
+            raise RuntimeFailure(f"{avatar_dir.name}: missing or empty coords.pkl")
+        with open(coords_path, "rb") as fh:
+            coords = pickle.load(fh)
+        if len(face_imgs) != expected_frames or len(coords) != expected_frames:
+            raise RuntimeFailure(
+                f"{avatar_dir.name}: Wav2Lip count mismatch face_imgs={len(face_imgs)} "
+                f"coords={len(coords)} expected={expected_frames}"
+            )
+        checks.update({"face_imgs": len(face_imgs), "coords": len(coords)})
+    elif engine == "quicktalk":
+        bundle_path = avatar_dir / "quicktalk_bundle.pt"
+        if not bundle_path.is_file() or bundle_path.stat().st_size == 0:
+            raise RuntimeFailure(f"{avatar_dir.name}: missing or empty quicktalk_bundle.pt")
+        checks.update({"quicktalk_bundle_bytes": bundle_path.stat().st_size})
+
+    checks["status"] = "PASS"
+    return checks
+
+
+def _build_baker_command(
+    *,
+    python: str,
+    baker_script: Path,
+    engine: str,
+    clip_path: str,
+    target_id: str,
+    output_dir: Path,
+    models_dir: Path,
+    gpu: str,
+    expected_frames: int,
+    wav2lip_size: int | None = None,
+) -> list[str]:
+    baker_engine = engine
+    if engine == "wav2lip" and wav2lip_size in (256, 384):
+        baker_engine = f"wav2lip-{wav2lip_size}"
+    cmd = [
+        python,
+        str(baker_script),
+        "--engine",
+        baker_engine,
+        "--video",
+        clip_path,
+        "--avatar-id",
+        target_id,
+        "--output-dir",
+        str(output_dir),
+        "--models-dir",
+        str(models_dir),
+        "--gpu",
+        str(gpu),
+        "--expected-frames",
+        str(expected_frames),
+    ]
+    return cmd
 
 
 def bake_pack(
@@ -145,18 +258,29 @@ def bake_pack(
     engine: str = "musetalk",
     states: list[str] | None = None,
     worker_root: str | Path = "backends/livetalking",
+    models_dir: str | Path | None = None,
+    output_dir: str | Path | None = None,
+    wav2lip_size: int | None = None,
     python: str = "python3",
     host: str | None = None,
     gpu: str = "0",
     dry_run: bool = False,
 ) -> dict[str, Any]:
-    """Validate all QA/adapter/SHA-256 gates and prepare or execute engine baking."""
+    """Validate all QA/adapter/SHA-256 gates and plan or execute real GPU engine baking."""
     pack_dir = Path(pack_dir).expanduser().resolve()
     worker_root_path = Path(worker_root).expanduser()
+    resolved_models_dir = (
+        Path(models_dir).expanduser() if models_dir is not None else worker_root_path / "models"
+    )
+    resolved_output_dir = (
+        Path(output_dir).expanduser() if output_dir is not None else worker_root_path / "data" / "avatars"
+    )
+    baker_script = worker_root_path / "tools" / "bake_avatar.py"
 
     # Hard gate ALWAYS runs first — including in --dry-run!
     gate = validate_bake_gates(pack_dir, avatar_id=avatar_id, engine=engine, states=states)
     selected = gate["selected_states"]
+    expected_frames = gate["expected_frames"]
 
     if engine == "quicktalk":
         qt_enabled = os.environ.get("ENABLE_QUICKTALK", "0").strip().lower() in (
@@ -171,28 +295,44 @@ def bake_pack(
                 "Set ENABLE_QUICKTALK=1 to explicitly opt in."
             )
 
-    out_avatars_dir = worker_root_path / "data" / "avatars"
     commands: list[dict[str, Any]] = []
     for state in selected:
         clip_path = gate["clips_25fps"][state]
         target_id = f"{avatar_id}_{state}"
+        cmd = _build_baker_command(
+            python=python,
+            baker_script=baker_script,
+            engine=engine,
+            clip_path=clip_path,
+            target_id=target_id,
+            output_dir=resolved_output_dir,
+            models_dir=resolved_models_dir,
+            gpu=gpu,
+            expected_frames=expected_frames,
+            wav2lip_size=wav2lip_size,
+        )
         commands.append(
             {
                 "state": state,
                 "avatar_id": target_id,
                 "input_clip": clip_path,
                 "source_sha256": gate["clip_hashes"][state],
-                "output_dir": str(out_avatars_dir / target_id),
+                "output_dir": str(resolved_output_dir / target_id),
+                "command": cmd,
             }
         )
 
     plan: dict[str, Any] = {
         "schema_version": "1.0",
-        "status": "DRY_RUN" if dry_run else "READY",
+        "status": "DRY_RUN" if dry_run else "RUNNING",
         "engine": engine,
         "avatar_id": avatar_id,
         "pack_dir": str(pack_dir),
         "worker_root": str(worker_root_path),
+        "models_dir": str(resolved_models_dir),
+        "output_dir": str(resolved_output_dir),
+        "baker_script": str(baker_script),
+        "expected_frames": expected_frames,
         "host": host,
         "gpu": gpu,
         "compliance_notice": ENGINE_COMPLIANCE_NOTICES[engine],
@@ -205,7 +345,6 @@ def bake_pack(
         return plan
 
     if host:
-        # Optional remote SSH preflight only when user explicitly supplies --host
         proc = subprocess.run(
             ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", host, "echo ok"],
             stdout=subprocess.PIPE,
@@ -218,13 +357,16 @@ def bake_pack(
                 f"SSH preflight to {shlex.quote(host)} failed: {proc.stderr.strip()[:400]}"
             )
         raise RuntimeFailure(
-            "Remote GPU bake requires running the target engine baker script on the GPU host "
-            "after copying adapters/livetalking/clips_25fps/ (see skills/avatar-pack/SKILL.md)."
+            "Remote GPU bake requires copying adapters/livetalking/clips_25fps/ to the GPU host "
+            "and running backends/livetalking/tools/bake_avatar.py (see skills/avatar-pack/SKILL.md)."
         )
 
     # Local GPU worker preflight
     if not worker_root_path.is_dir():
         raise InputError(f"worker_root directory not found: {worker_root_path}")
+    if not baker_script.is_file():
+        raise InputError(f"GPU baker script not found: {baker_script}")
+
     probe = subprocess.run(
         [python, "-c", "import torch; print(torch.cuda.is_available())"],
         stdout=subprocess.PIPE,
@@ -238,8 +380,46 @@ def bake_pack(
             "or execute on a CUDA GPU machine with weights downloaded via scripts/download_weights.py."
         )
 
+    resolved_output_dir.mkdir(parents=True, exist_ok=True)
+    run_env = os.environ.copy()
+    run_env["CUDA_VISIBLE_DEVICES"] = str(gpu)
+
+    qc_summary: dict[str, Any] = {}
+    for entry in commands:
+        state = entry["state"]
+        target_id = entry["avatar_id"]
+        proc = subprocess.run(
+            entry["command"],
+            cwd=str(worker_root_path),
+            env=run_env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            plan["status"] = "FAIL"
+            plan["failed_state"] = state
+            plan["error"] = (
+                f"bake_avatar.py failed for {target_id} (exit {proc.returncode}): "
+                f"{(proc.stderr or proc.stdout).strip()[-800:]}"
+            )
+            raise RuntimeFailure(plan["error"], details=plan)
+
+        checks = verify_baked_avatar(
+            resolved_output_dir / target_id,
+            engine=engine,
+            expected_frames=expected_frames,
+        )
+        entry["qc"] = checks
+        qc_summary[target_id] = checks
+
+    plan["status"] = "PASS"
+    plan["baked_at"] = datetime.now(timezone.utc).isoformat()
+    plan["bake_qc"] = qc_summary
+
     report_path = pack_dir / "qa" / "bake_report.json"
-    plan["status"] = "READY_FOR_GPU_BAKER"
-    report_path.write_text(json.dumps(plan, indent=2, ensure_ascii=False), encoding="utf-8")
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(json.dumps(plan, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     plan["bake_report"] = str(report_path)
     return plan

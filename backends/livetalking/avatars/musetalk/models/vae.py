@@ -25,7 +25,7 @@ import torchvision.transforms as transforms
 class VAE:
     """Variational Autoencoder wrapper for MuseTalk 1.5 inference."""
 
-    def __init__(self, model_path="./models/sd-vae-ft-mse/", resized_img=256, use_float16=False):
+    def __init__(self, model_path="./models/sd-vae", resized_img=256, use_float16=False):
         self.model_path = model_path
         self.vae = AutoencoderKL.from_pretrained(self.model_path)
         self.device = torch.device(

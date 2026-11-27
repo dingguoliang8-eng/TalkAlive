@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""On-demand GPU weight downloader with mandatory upstream license disclosures.
+"""On-demand GPU weight downloader & completeness checker with mandatory license disclosures.
 
 Zero model weights are bundled in the TalkAlive repository. This script displays
-the exact upstream license and non-commercial restrictions for each GPU engine
-and requires explicit user acceptance before downloading anything.
+the exact upstream license and non-commercial restrictions for each GPU engine,
+requires explicit user acceptance before downloading or verifying weights, and
+aligns every output path 1:1 with backends/livetalking and docker-compose.yml
+(./weights -> /app/models).
 """
 
 from __future__ import annotations
@@ -23,6 +25,8 @@ class EngineSpec:
     warning_level: str  # INFO | RED_WARNING
     compliance_notice: str
     files: tuple[tuple[str, str], ...]  # (relative_target_path, upstream_url)
+    required_paths: tuple[tuple[str, str], ...] = ()  # (relative_target_path, "file" | "dir")
+    manual_instructions: str = ""
 
 
 ENGINES: dict[str, EngineSpec] = {
@@ -38,13 +42,57 @@ ENGINES: dict[str, EngineSpec] = {
         ),
         files=(
             (
-                "musetalk/musetalkV15/unet.pth",
+                "musetalkV15/unet.pth",
                 "https://huggingface.co/TMElyralab/MuseTalk/resolve/main/musetalkV15/unet.pth",
             ),
             (
-                "musetalk/musetalkV15/musetalk.json",
+                "musetalkV15/musetalk.json",
                 "https://huggingface.co/TMElyralab/MuseTalk/resolve/main/musetalkV15/musetalk.json",
             ),
+            (
+                "sd-vae/config.json",
+                "https://huggingface.co/stabilityai/sd-vae-ft-mse/resolve/main/config.json",
+            ),
+            (
+                "sd-vae/diffusion_pytorch_model.safetensors",
+                "https://huggingface.co/stabilityai/sd-vae-ft-mse/resolve/main/diffusion_pytorch_model.safetensors",
+            ),
+            (
+                "whisper/config.json",
+                "https://huggingface.co/openai/whisper-tiny/resolve/main/config.json",
+            ),
+            (
+                "whisper/preprocessor_config.json",
+                "https://huggingface.co/openai/whisper-tiny/resolve/main/preprocessor_config.json",
+            ),
+            (
+                "whisper/model.safetensors",
+                "https://huggingface.co/openai/whisper-tiny/resolve/main/model.safetensors",
+            ),
+            (
+                "face-parse-bisent/79999_iter.pth",
+                "https://huggingface.co/ManyOtherFunctions/face-parse-bisent/resolve/main/79999_iter.pth",
+            ),
+            (
+                "face-parse-bisent/resnet18-5c106cde.pth",
+                "https://download.pytorch.org/models/resnet18-5c106cde.pth",
+            ),
+            (
+                "s3fd/s3fd.pth",
+                "https://www.adrianbulat.com/downloads/python-fan/s3fd-619a316812.pth",
+            ),
+        ),
+        required_paths=(
+            ("musetalkV15/unet.pth", "file"),
+            ("musetalkV15/musetalk.json", "file"),
+            ("sd-vae/config.json", "file"),
+            ("sd-vae/diffusion_pytorch_model.safetensors", "file"),
+            ("whisper/config.json", "file"),
+            ("whisper/preprocessor_config.json", "file"),
+            ("whisper/model.safetensors", "file"),
+            ("face-parse-bisent/79999_iter.pth", "file"),
+            ("face-parse-bisent/resnet18-5c106cde.pth", "file"),
+            ("s3fd/s3fd.pth", "file"),
         ),
     ),
     "quicktalk": EngineSpec(
@@ -57,11 +105,26 @@ ENGINES: dict[str, EngineSpec] = {
             "license grant and rely on non-commercial InsightFace preprocessing. "
             "FOR LEARNING AND RESEARCH EVALUATION ONLY. Disabled by default (set ENABLE_QUICKTALK=1)."
         ),
-        files=(
-            (
-                "quicktalk/README_PLACEHOLDER.txt",
-                "https://github.com/lipku/LiveTalking/blob/main/README.md",
-            ),
+        files=(),
+        required_paths=(
+            ("quicktalk/checkpoints/quicktalk.pth", "file"),
+            ("quicktalk/checkpoints/repair.npy", "file"),
+            ("quicktalk/checkpoints/chinese-hubert-large", "dir"),
+        ),
+        manual_instructions=(
+            "QuickTalk weights are NOT auto-downloaded because upstream compiled checkpoints carry\n"
+            "no explicit commercial redistribution license. For non-commercial research evaluation:\n"
+            "  1. Obtain the QuickTalk TorchScript checkpoint (`quicktalk.pth`) and fixed face mask\n"
+            "     (`repair.npy`) directly from the upstream QuickTalk research release.\n"
+            "  2. Download `TencentGameMate/chinese-hubert-large` from HuggingFace into:\n"
+            "       <target_dir>/quicktalk/checkpoints/chinese-hubert-large/\n"
+            "  3. Place the files under your weights directory (mounted to /app/models in Docker):\n"
+            "       <target_dir>/quicktalk/checkpoints/quicktalk.pth\n"
+            "       <target_dir>/quicktalk/checkpoints/repair.npy\n"
+            "       <target_dir>/quicktalk/checkpoints/chinese-hubert-large/\n"
+            "  4. Verify local completeness with:\n"
+            "       python scripts/download_weights.py --engine quicktalk --target-dir <target_dir> --check\n"
+            "  5. Opt in explicitly at runtime and baking with ENABLE_QUICKTALK=1."
         ),
     ),
     "wav2lip-256": EngineSpec(
@@ -75,9 +138,17 @@ ENGINES: dict[str, EngineSpec] = {
         ),
         files=(
             (
-                "wav2lip/wav2lip256.pth",
+                "wav2lip.pth",
                 "https://huggingface.co/spaces/lipku/LiveTalking/resolve/main/models/wav2lip.pth",
             ),
+            (
+                "s3fd/s3fd.pth",
+                "https://www.adrianbulat.com/downloads/python-fan/s3fd-619a316812.pth",
+            ),
+        ),
+        required_paths=(
+            ("wav2lip.pth", "file"),
+            ("s3fd/s3fd.pth", "file"),
         ),
     ),
     "wav2lip-384": EngineSpec(
@@ -91,9 +162,17 @@ ENGINES: dict[str, EngineSpec] = {
         ),
         files=(
             (
-                "wav2lip/wav2lip384.pth",
+                "wav2lip384.pth",
                 "https://huggingface.co/spaces/lipku/LiveTalking/resolve/main/models/wav2lip384.pth",
             ),
+            (
+                "s3fd/s3fd.pth",
+                "https://www.adrianbulat.com/downloads/python-fan/s3fd-619a316812.pth",
+            ),
+        ),
+        required_paths=(
+            ("wav2lip384.pth", "file"),
+            ("s3fd/s3fd.pth", "file"),
         ),
     ),
 }
@@ -124,7 +203,41 @@ def confirm_license(spec: EngineSpec, accept_flag: bool) -> bool:
     return answer == "YES"
 
 
+def check_engine_weights(spec: EngineSpec, target_dir: Path) -> tuple[bool, list[Path], list[Path]]:
+    """Inspect local target_dir for all required weight files/directories."""
+    checks = spec.required_paths or tuple((rel, "file") for rel, _ in spec.files)
+    present: list[Path] = []
+    missing: list[Path] = []
+    for rel_path, kind in checks:
+        dest = target_dir / rel_path
+        exists = dest.is_dir() if kind == "dir" else (dest.is_file() and dest.stat().st_size > 0)
+        if exists:
+            present.append(dest)
+        else:
+            missing.append(dest)
+    return len(missing) == 0, present, missing
+
+
 def download_engine(spec: EngineSpec, target_dir: Path, dry_run: bool) -> int:
+    if not spec.files:
+        print(spec.manual_instructions)
+        ok, present, missing = check_engine_weights(spec, target_dir)
+        for p in present:
+            print(f"[present] {p}")
+        for m in missing:
+            print(f"[missing] {m}")
+        if dry_run:
+            print(f"[dry-run] Manual acquisition required for {spec.name} (target: {target_dir}).")
+            return 0
+        if ok:
+            print(f"[ok] All required local weights for {spec.name} are present under {target_dir}.")
+            return 0
+        print(
+            f"[incomplete] Missing {len(missing)} required weight path(s) for {spec.name}.",
+            file=sys.stderr,
+        )
+        return 1
+
     for rel_path, url in spec.files:
         dest = target_dir / rel_path
         if dry_run:
@@ -137,12 +250,23 @@ def download_engine(spec: EngineSpec, target_dir: Path, dry_run: bool) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Download optional GPU weights for TalkAlive with license checks.")
+    parser = argparse.ArgumentParser(
+        description="Download or verify optional GPU weights for TalkAlive with license checks."
+    )
     parser.add_argument("--list", action="store_true", help="List supported GPU engines and license summaries.")
-    parser.add_argument("--engine", choices=sorted(ENGINES.keys()), help="Target GPU engine to download.")
-    parser.add_argument("--target-dir", default="weights", help="Destination directory (gitignored, default: weights).")
+    parser.add_argument("--engine", choices=sorted(ENGINES.keys()), help="Target GPU engine.")
+    parser.add_argument(
+        "--target-dir",
+        default="weights",
+        help="Destination directory (gitignored; mounted to /app/models in Docker, default: weights).",
+    )
     parser.add_argument("--accept-license", action="store_true", help="Non-interactive acceptance of upstream terms.")
-    parser.add_argument("--dry-run", action="store_true", help="Print planned downloads without fetching network files.")
+    parser.add_argument("--dry-run", action="store_true", help="Print planned downloads/paths without fetching files.")
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Verify local weight completeness under --target-dir without downloading.",
+    )
     args = parser.parse_args(argv)
 
     if args.list:
@@ -157,7 +281,26 @@ def main(argv: list[str] | None = None) -> int:
         print("Aborted: upstream license terms were not accepted.", file=sys.stderr)
         return 1
 
-    return download_engine(spec, Path(args.target_dir), dry_run=args.dry_run)
+    target_dir = Path(args.target_dir)
+    if args.check:
+        ok, present, missing = check_engine_weights(spec, target_dir)
+        for p in present:
+            print(f"[present] {p}")
+        for m in missing:
+            print(f"[missing] {m}")
+        if not ok and spec.manual_instructions:
+            print("-" * 72)
+            print(spec.manual_instructions)
+        if ok:
+            print(f"[ok] All required weights for {spec.name} verified under {target_dir}.")
+            return 0
+        print(
+            f"[fail] Missing {len(missing)} required weight path(s) for {spec.name} under {target_dir}.",
+            file=sys.stderr,
+        )
+        return 1
+
+    return download_engine(spec, target_dir, dry_run=args.dry_run)
 
 
 if __name__ == "__main__":

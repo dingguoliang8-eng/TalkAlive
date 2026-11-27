@@ -167,3 +167,42 @@ async def test_pipeline_barge_in_cancels_and_returns_to_idle_immediately():
     assert lipsync.cancelled_count == 1
     assert lipsync.current_avatar_id == profile.idle_avatar_id
     assert lipsync.last_immediate is True
+
+
+async def test_pipeline_gracefully_degrades_to_subtitles_when_tts_fails(caplog: pytest.LogCaptureFixture):
+    class FailingTTSProvider:
+        name = "failing_tts"
+
+        async def synthesize(self, text: str, voice: str = ""):
+            raise ConnectionError(f"TTS network unreachable for: {text}")
+            yield  # pragma: no cover
+
+    profile = load_emotion_profile()
+    llm = ScriptedLLM(
+        [
+            [
+                LLMEvent(kind="delta", text="[emo:welcome] 你好！"),
+                LLMEvent(kind="delta", text="即使离线也能继续文字对话。"),
+                LLMEvent(kind="completed"),
+            ]
+        ]
+    )
+    lipsync = await MockLipSyncProvider().open_session(profile.idle_avatar_id)
+    pipeline = TurnPipeline(
+        llm=llm,
+        tts_factory=lambda: FailingTTSProvider(),
+        knowledge=None,
+        tools=ToolRegistry(enabled=False),
+        emotion_profile=profile,
+    )
+
+    req = AgentRequest(session_id="s-offline", turn_id="t-offline", text="离线测试")
+    with caplog.at_level("WARNING", logger="runtime.pipeline"):
+        events = [ev async for ev in pipeline.run_turn(req, lipsync_session=lipsync)]
+
+    text = "".join(e.text for e in events if e.kind == "delta")
+    assert text == "你好！即使离线也能继续文字对话。"
+    assert any(e.kind == "avatar.emotion" and e.metadata["emo"] == "welcome" for e in events)
+    assert events[-1].kind == "completed"
+    assert events[-1].text == "你好！即使离线也能继续文字对话。"
+    assert "TTS synthesis failed" in caplog.text

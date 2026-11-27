@@ -15,10 +15,10 @@ import pytest
 import yaml
 
 from avatar_pack.adapter import export_adapter, verify_adapter
-from avatar_pack.bake import bake_pack
+from avatar_pack.bake import bake_pack, verify_baked_avatar
 from avatar_pack.cli import main as cli_main
-from avatar_pack.errors import InputError
-from avatar_pack.media import write_frames
+from avatar_pack.errors import InputError, RuntimeFailure
+from avatar_pack.media import DEFAULT_CRF, encoding_args, write_frames
 from avatar_pack.pipeline import Pipeline
 from avatar_pack.providers import (
     HttpTemplateProvider,
@@ -296,8 +296,70 @@ def test_local_import_build_verify_adapter_rebuild_and_bake_gates(monkeypatch: p
 
         # 10. HARD GATE: missing adapter_report.json MUST be rejected
         adapter_path = pack_dir / "qa" / "adapter_report.json"
+        adapter_backup = adapter_path.read_text(encoding="utf-8")
         adapter_path.unlink()
         with pytest.raises(InputError, match="adapter report missing"):
             bake_pack(pack_dir, avatar_id="demo", engine="musetalk", dry_run=True)
+        adapter_path.write_text(adapter_backup, encoding="utf-8")
+
+        # 11. Local GPU bake path invokes tools/bake_avatar.py, runs artifact QC, writes qa/bake_report.json
+        import pickle
+        import subprocess
+        from avatar_pack import bake as bake_mod
+
+        fake_worker = tmp_root / "worker"
+        (fake_worker / "tools").mkdir(parents=True)
+        (fake_worker / "tools" / "bake_avatar.py").write_text("# stub\n", encoding="utf-8")
+        out_avatars = fake_worker / "data" / "avatars"
+
+        def fake_subprocess_run(cmd, **kwargs):
+            if len(cmd) >= 3 and cmd[1] == "-c" and "torch.cuda.is_available" in cmd[2]:
+                return subprocess.CompletedProcess(cmd, 0, stdout="True\n", stderr="")
+            # Materialize expected MuseTalk baked avatar artifacts for the requested state
+            aid = cmd[cmd.index("--avatar-id") + 1]
+            out_dir = Path(cmd[cmd.index("--output-dir") + 1]) / aid
+            exp_frames = int(cmd[cmd.index("--expected-frames") + 1])
+            (out_dir / "full_imgs").mkdir(parents=True, exist_ok=True)
+            (out_dir / "mask").mkdir(parents=True, exist_ok=True)
+            for idx in range(exp_frames):
+                (out_dir / "full_imgs" / f"{idx:08d}.png").write_bytes(b"png")
+                (out_dir / "mask" / f"{idx:08d}.png").write_bytes(b"png")
+            with open(out_dir / "coords.pkl", "wb") as fh:
+                pickle.dump([[0, 0, 10, 10]] * exp_frames, fh)
+            with open(out_dir / "mask_coords.pkl", "wb") as fh:
+                pickle.dump([[0, 0, 10, 10]] * exp_frames, fh)
+            (out_dir / "latents.pt").write_bytes(b"stub-latents")
+            (out_dir / "avator_info.json").write_text(json.dumps({"avatar_id": aid}), encoding="utf-8")
+            return subprocess.CompletedProcess(cmd, 0, stdout='{"status":"PASS"}\n', stderr="")
+
+        monkeypatch.setattr(bake_mod.subprocess, "run", fake_subprocess_run)
+        baked = bake_pack(
+            pack_dir,
+            avatar_id="demo",
+            engine="musetalk",
+            states=["idle", "happy"],
+            worker_root=fake_worker,
+            output_dir=out_avatars,
+            dry_run=False,
+        )
+        assert baked["status"] == "PASS"
+        assert (pack_dir / "qa" / "bake_report.json").is_file()
+        assert baked["bake_qc"]["demo_idle"]["full_imgs"] == 100
+        assert baked["bake_qc"]["demo_happy"]["mask"] == 100
+
+        # Post-bake QC rejects missing frame
+        (out_avatars / "demo_idle" / "mask" / "00000099.png").unlink()
+        with pytest.raises(RuntimeFailure, match="MuseTalk count mismatch"):
+            verify_baked_avatar(out_avatars / "demo_idle", engine="musetalk", expected_frames=100)
     finally:
         shutil.rmtree(tmp_root, ignore_errors=True)
+
+
+def test_media_default_crf_is_8_and_configurable():
+    assert DEFAULT_CRF == 8
+    default_args = encoding_args(96)
+    crf_idx = default_args.index("-crf")
+    assert default_args[crf_idx + 1] == "8"
+
+    custom_args = encoding_args(96, crf=12)
+    assert custom_args[custom_args.index("-crf") + 1] == "12"

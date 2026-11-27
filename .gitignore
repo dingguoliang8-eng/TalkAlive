@@ -47,3 +47,6 @@ Thumbs.db
 *.tmp
 .vscode/
 .idea/
+
+# Internal progress notes (not distributed in public repo)
+PROGRESS.md

@@ -1,5 +1,5 @@
-# Minimal GPU inference dependencies for TalkAlive LiveTalking Worker
-# Install PyTorch (CUDA wheel) matching your driver separately or use the Dockerfile base image.
+# Minimal GPU inference & offline baking dependencies for TalkAlive LiveTalking Worker
+# Install PyTorch + torchvision (CUDA wheel) matching your driver separately or use the Dockerfile base image.
 aiohttp>=3.10.0
 aiohttp-cors>=0.7.0
 aiortc>=1.9.0
@@ -17,4 +17,12 @@ einops>=0.7.0
 diffusers>=0.28.0
 accelerate>=0.30.0
 transformers>=4.44.0
+safetensors>=0.4.3
 tqdm>=4.66.0
+
+# Optional offline avatar-baking extras (install only if needed):
+#   MuseTalk 68-pt dlib landmarks (optional; falls back to S3FD bbox automatically):
+#     face-recognition>=1.3.0
+#   QuickTalk experimental offline baking (NON-COMMERCIAL / RESEARCH ONLY; ENABLE_QUICKTALK=1):
+#     insightface>=0.7.3
+#     onnxruntime-gpu>=1.18.0

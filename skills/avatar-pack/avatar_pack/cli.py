@@ -274,6 +274,9 @@ def verify_adapter_cmd(
 @click.option("--engine", type=click.Choice(SUPPORTED_ENGINES), default="musetalk")
 @click.option("--only-states", default=None, help="comma-separated subset of states")
 @click.option("--worker-root", default="backends/livetalking", type=click.Path(file_okay=False))
+@click.option("--models-dir", default=None, type=click.Path(file_okay=False), help="weights directory (default: <worker-root>/models)")
+@click.option("--output-dir", default=None, type=click.Path(file_okay=False), help="baked avatar root (default: <worker-root>/data/avatars)")
+@click.option("--wav2lip-size", type=click.Choice(["256", "384"]), default=None, help="Wav2Lip face crop size")
 @click.option("--python", "python_path", default="python3")
 @click.option("--host", default=None, help="optional SSH host for remote GPU baking")
 @click.option("--gpu", default="0")
@@ -284,6 +287,9 @@ def bake(
     engine: str,
     only_states: str | None,
     worker_root: str,
+    models_dir: str | None,
+    output_dir: str | None,
+    wav2lip_size: str | None,
     python_path: str,
     host: str | None,
     gpu: str,
@@ -299,12 +305,15 @@ def bake(
             engine=engine,
             states=_states(only_states),
             worker_root=worker_root,
+            models_dir=models_dir,
+            output_dir=output_dir,
+            wav2lip_size=int(wav2lip_size) if wav2lip_size else None,
             python=python_path,
             host=host,
             gpu=gpu,
             dry_run=dry_run,
         )
-        _emit(report, 0 if report.get("status") in {"PASS", "DRY_RUN", "READY_FOR_GPU_BAKER"} else 3)
+        _emit(report, 0 if report.get("status") in {"PASS", "DRY_RUN"} else 3)
 
     _run()
 

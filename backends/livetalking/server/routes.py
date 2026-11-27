@@ -1,7 +1,7 @@
 ###############################################################################
 #  Copyright (C) 2024 LiveTalking@lipku (https://github.com/lipku/LiveTalking)
 #  Modified by TalkAlive Contributors (2026):
-#    - Removed control-plane/admin UI and business-specific avatar groups
+#    - Removed admin UI and business-specific avatar groups
 #    - Added /api/pcm_stream WebSocket route (PCM v1)
 #    - Added immediate boolean support on /set_avatar for frame-anchor switching
 #    - Added QuickTalk engine label on /api/avatars and /health probe
