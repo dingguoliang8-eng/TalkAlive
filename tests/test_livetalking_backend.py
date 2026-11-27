@@ -32,10 +32,16 @@ from server.pcm_stream import (  # noqa: E402
 )
 from server.routes import setup_routes  # noqa: E402
 from server.session_manager import session_manager  # noqa: E402
+from server.rtc_manager import (  # noqa: E402
+    OFFER_CLIENT_TIMEOUT_SECONDS as WORKER_OFFER_CLIENT_TIMEOUT_SECONDS,
+    OFFER_PREP_TIMEOUT_SECONDS,
+)
 
 from runtime.contracts import AudioChunk, PCMFormat  # noqa: E402
 from runtime.providers.lipsync.livetalking import (  # noqa: E402
+    OFFER_CLIENT_TIMEOUT_SECONDS as RUNTIME_OFFER_CLIENT_TIMEOUT_SECONDS,
     LiveTalkingLipSyncProvider,
+    LiveTalkingOfferTimeout,
     pack_pcm_v1_frame,
 )
 
@@ -352,10 +358,18 @@ async def test_runtime_livetalking_client_contract_matches_worker_server(tmp_pat
             # Simulate outgoing WebRTC track consuming turn 1 -> triggers pcm.progress + pcm.drained
             avatar._pcm_stream.consume(pushed_frames[0][1]["pcm_cursor"])
             avatar._pcm_stream.consume(pushed_frames[1][1]["pcm_cursor"])
-            ws_events = []
-            for _ in range(3):
-                raw_ev = await asyncio.wait_for(session._pcm_ws.recv(), timeout=1.0)
-                ws_events.append(json.loads(raw_ev))
+            # The runtime client now owns PCM feedback: consume ready/progress/drained
+            # through its drain wait instead of racing the client for WS messages.
+            ws_events: list[dict] = []
+            original_recv = session._pcm_ws.recv
+
+            async def recording_recv():
+                raw = await original_recv()
+                ws_events.append(json.loads(raw))
+                return raw
+
+            session._pcm_ws.recv = recording_recv
+            await asyncio.wait_for(session._wait_for_pcm_drain(session._pcm_ws), timeout=2.0)
             assert [e["type"] for e in ws_events] == ["pcm.ready", "pcm.progress", "pcm.drained"]
             assert ws_events[-1]["consumed_samples"] == 640
             assert avatar._pcm_stream.active is None
@@ -627,3 +641,46 @@ def test_offline_baker_three_engines_roundtrip_with_torch(tmp_path: Path, monkey
     assert tuple(loaded_bundle["inv_affine_rois"].shape) == (4, 2, 3)
     assert len(loaded_bundle["hard_masks_roi"]) == 4
     assert len(loaded_bundle["soft_masks_roi"]) == 4
+
+
+def test_cold_offer_timeout_budget_is_aligned_and_descriptive():
+    """D1 regression: client waits through the worker's cold-prep budget; timeouts are never blank."""
+    assert OFFER_PREP_TIMEOUT_SECONDS == 75.0
+    assert RUNTIME_OFFER_CLIENT_TIMEOUT_SECONDS == WORKER_OFFER_CLIENT_TIMEOUT_SECONDS
+    assert RUNTIME_OFFER_CLIENT_TIMEOUT_SECONDS >= OFFER_PREP_TIMEOUT_SECONDS
+
+    timeout = LiveTalkingOfferTimeout(RUNTIME_OFFER_CLIENT_TIMEOUT_SECONDS)
+    assert str(timeout).strip()
+    assert "prepar" in str(timeout).lower()
+    assert timeout.retryable is True
+
+
+def test_pcm_finalized_turn_overlap_never_rejects_the_new_stream():
+    """D2 regression: a drained-pending (already ended) turn may be superseded without killing the session."""
+    flushed: list[bool] = []
+
+    class DummyAvatar:
+        def put_audio_frame(self, samples, datainfo):
+            return None
+
+        def flush_talk(self):
+            flushed.append(True)
+
+    stream = PcmStream(DummyAvatar())
+    stream.control(json.dumps({"type": "pcm.begin", "turn_id": "t1", "stream_id": 1}))
+    stream.frame(struct.pack(">I", 0) + b"\x01\x00" * FRAME_SAMPLES)
+    stream.control(json.dumps({"type": "pcm.end", "turn_id": "t1", "stream_id": 1, "total_samples": 320}))
+    assert stream.active is not None  # pcm.drained has not reached the client yet
+
+    stream.control(json.dumps({"type": "pcm.begin", "turn_id": "t2", "stream_id": 2}))
+    assert stream.active is not None
+    assert stream.active.turn_id == "t2"
+    assert stream.active.stream_id == 2
+    assert flushed == [True]
+
+    # A still-active (unterminated) turn remains a protocol error.
+    busy = PcmStream(DummyAvatar())
+    busy.control(json.dumps({"type": "pcm.begin", "turn_id": "t1", "stream_id": 1}))
+    busy.frame(struct.pack(">I", 0) + b"\x01\x00" * FRAME_SAMPLES)
+    with pytest.raises(ValueError, match="already active"):
+        busy.control(json.dumps({"type": "pcm.begin", "turn_id": "t2", "stream_id": 2}))

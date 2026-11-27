@@ -5,6 +5,8 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 
 from runtime.config import load_config
+from runtime.providers.lipsync.livetalking import LiveTalkingOfferTimeout, LiveTalkingSessionGone
+from runtime.providers.lipsync.mock import MockLipSyncSession
 from runtime.server import create_app
 
 
@@ -157,6 +159,55 @@ def test_bilingual_rehearsal_http_and_websocket():
             assert err_en["kind"] == "error"
             assert err_en["metadata"]["code"] == "NO_LLM_KEY"
             assert "No LLM API Key detected" in err_en["text"]
+
+
+def test_offer_failure_classification_never_returns_empty_detail(monkeypatch):
+    """D1 regression: cold-start preparation is retryable (503); negotiation failures are 502 with detail."""
+    with _make_client() as client:
+        sid = client.post("/api/v1/session", json={"backend": "mock"}).json()["session_id"]
+        state = client.app.state.runtime
+
+        class PreparingProvider:
+            async def open_session(self, *_args, **_kwargs):
+                raise LiveTalkingOfferTimeout(85.0)
+
+        monkeypatch.setattr(state.registries, "create_lipsync", lambda _name: PreparingProvider())
+        preparing = client.post(f"/api/v1/session/{sid}/offer", json={"type": "offer", "sdp": "v=0"})
+        assert preparing.status_code == 503
+        assert "prepar" in preparing.json()["detail"].lower()
+        assert preparing.headers.get("retry-after")
+
+        class FailureProvider:
+            async def open_session(self, *_args, **_kwargs):
+                raise RuntimeError("")
+
+        monkeypatch.setattr(state.registries, "create_lipsync", lambda _name: FailureProvider())
+        failure = client.post(f"/api/v1/session/{sid}/offer", json={"type": "offer", "sdp": "v=0"})
+        assert failure.status_code == 502
+        assert failure.json()["detail"].strip()
+
+
+def test_avatar_switch_after_worker_session_loss_degrades_to_mock(monkeypatch):
+    """D2 regression: a recoverable worker session loss must not surface as HTTP 500."""
+    with _make_client() as client:
+        sid = client.post("/api/v1/session", json={"backend": "mock"}).json()["session_id"]
+        state = client.app.state.runtime
+        rec = state.sessions[sid]
+
+        async def gone(*_args, **_kwargs):
+            raise LiveTalkingSessionGone("session not found")
+
+        monkeypatch.setattr(rec.lipsync, "set_avatar", gone)
+
+        resp = client.post(
+            f"/api/v1/session/{sid}/avatar",
+            json={"avatar_id": "demo_happy", "immediate": True, "seq": 1},
+        )
+        assert resp.status_code == 200
+        assert resp.json()["degraded"] is True
+        assert resp.json()["avatar_id"] == "demo_happy"
+        assert isinstance(state.sessions[sid].lipsync, MockLipSyncSession)
+        assert state.sessions[sid].lipsync.current_avatar_id == "demo_happy"
 
 
 def test_default_chinese_voice_and_english_env_override(monkeypatch):

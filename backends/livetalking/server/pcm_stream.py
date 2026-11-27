@@ -114,10 +114,18 @@ class PcmStream:
         if event.get("type") == "pcm.begin":
             if (
                 set(event) != {"type", "turn_id", "stream_id"}
-                or self.active is not None
                 or stream_id <= self.last_stream_id
             ):
-                raise ValueError("PCM stream already active or expired")
+                raise ValueError("invalid PCM stream identity or expired stream_id")
+            if self.active is not None:
+                previous = self.active
+                if not previous.final or not self.cancel_supported:
+                    raise ValueError("PCM stream already active or expired")
+                # The previous turn ended but has not drained yet. Supersede it
+                # instead of rejecting the socket and tearing down the RTC session.
+                self.active = None
+                self.avatar.flush_talk()
+                self.changed.set()
             self.active = PcmTurn(turn_id, stream_id)
             self.last_stream_id = stream_id
             if getattr(self.avatar, "_pcm_auto_choreography", True) and hasattr(

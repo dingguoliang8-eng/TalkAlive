@@ -22,6 +22,7 @@ from runtime.emotions import EmotionProfile, load_emotion_profile
 from runtime.pipeline import TurnPipeline
 from runtime.providers.bootstrap import build_registries
 from runtime.providers.lipsync.base import LipSyncSession
+from runtime.providers.lipsync.livetalking import LiveTalkingOfferTimeout, LiveTalkingSessionGone
 from runtime.providers.llm.openai_compat import OpenAICompatLLM
 from runtime.providers.tts.edge_tts import EdgeTTSProvider
 from runtime.registry import RuntimeRegistries
@@ -360,6 +361,29 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
             raise HTTPException(404, f"Unknown session: {session_id}")
         return rec
 
+    async def _set_avatar_with_recovery(
+        rec: SessionRecord,
+        avatar_id: str,
+        *,
+        immediate: bool = False,
+        seq: int | None = None,
+    ) -> bool:
+        """Switch avatar; if the worker session is gone, degrade to mock instead of raising 500."""
+        try:
+            await rec.lipsync.set_avatar(avatar_id, immediate=immediate, seq=seq)
+            return False
+        except LiveTalkingSessionGone:
+            try:
+                await rec.lipsync.close()
+            except Exception:
+                pass
+            fallback = await state.registries.create_lipsync("mock").open_session(
+                rec.lipsync.current_avatar_id, pcm_v1=True, session_id=rec.session_id
+            )
+            rec.lipsync = fallback
+            await fallback.set_avatar(avatar_id, immediate=immediate, seq=seq)
+            return True
+
     @app.post("/api/v1/session/{session_id}/offer")
     async def negotiate_offer(session_id: str, body: OfferRequest) -> dict[str, Any]:
         rec = _get_session(session_id)
@@ -373,8 +397,15 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
                 avatar_ids=state.profile.avatar_ids,
                 worker_model=state.config.lipsync.backend.split("-")[0],
             )
+        except LiveTalkingOfferTimeout as exc:
+            raise HTTPException(
+                503,
+                f"LiveTalking worker is still preparing the offer: {exc}",
+                headers={"Retry-After": "5"},
+            ) from exc
         except Exception as exc:
-            raise HTTPException(502, f"LiveTalking worker /offer failed: {exc}") from exc
+            detail = str(exc).strip() or type(exc).__name__
+            raise HTTPException(502, f"LiveTalking worker /offer failed: {detail}") from exc
         await rec.lipsync.close()
         rec.lipsync = lt_sess
         return {
@@ -389,12 +420,15 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
         rec = _get_session(session_id)
         if body.avatar_id not in state.profile.avatar_ids:
             raise HTTPException(422, f"Avatar '{body.avatar_id}' is not part of active emotion profile")
-        await rec.lipsync.set_avatar(body.avatar_id, immediate=body.immediate, seq=body.seq)
+        degraded = await _set_avatar_with_recovery(
+            rec, body.avatar_id, immediate=body.immediate, seq=body.seq
+        )
         return {
             "ok": True,
             "session_id": session_id,
             "avatar_id": rec.lipsync.current_avatar_id,
             "immediate": body.immediate,
+            "degraded": degraded,
         }
 
     @app.post("/api/v1/session/{session_id}/interrupt")
@@ -547,12 +581,18 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
                     avatar_id = str(msg.get("avatar_id") or "")
                     if avatar_id in state.profile.avatar_ids:
                         immediate = bool(msg.get("immediate", False))
-                        await rec.lipsync.set_avatar(avatar_id, immediate=immediate, seq=msg.get("seq"))
+                        degraded = await _set_avatar_with_recovery(
+                            rec, avatar_id, immediate=immediate, seq=msg.get("seq")
+                        )
                         await _send(
                             {
                                 "kind": "avatar.applied",
                                 "text": "",
-                                "metadata": {"avatar_id": avatar_id, "immediate": immediate},
+                                "metadata": {
+                                    "avatar_id": avatar_id,
+                                    "immediate": immediate,
+                                    "degraded": degraded,
+                                },
                             }
                         )
                 elif msg_type == "config":

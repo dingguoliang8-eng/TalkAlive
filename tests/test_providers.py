@@ -277,6 +277,159 @@ async def test_lipsync_mock_and_livetalking_adapter():
     assert struct.unpack(">I", packet[:4])[0] == 7
 
 
+class _FakePcmWebSocket:
+    """Minimal in-memory PCM WebSocket: records sends and lets tests inject feedback events."""
+
+    def __init__(self) -> None:
+        self.sent: list[dict | bytes] = []
+        self.feedback: asyncio.Queue[str] = asyncio.Queue()
+
+    async def send(self, payload: str | bytes) -> None:
+        self.sent.append(json.loads(payload) if isinstance(payload, str) else payload)
+
+    async def recv(self) -> str:
+        return await self.feedback.get()
+
+    def controls(self) -> list[dict]:
+        return [item for item in self.sent if isinstance(item, dict)]
+
+
+def _livetalking_provider_with_ws(ws: _FakePcmWebSocket, drain_timeout: float = 0.2):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/offer"):
+            return httpx.Response(
+                200,
+                json={
+                    "code": 0,
+                    "sessionid": 42,
+                    "type": "answer",
+                    "sdp": "v=0...",
+                    "pcm_stream_version": 1,
+                },
+            )
+        return httpx.Response(200, json={"code": 0})
+
+    async def connect_pcm(*_args, **_kwargs):
+        return ws
+
+    return LiveTalkingLipSyncProvider(
+        base_url="http://127.0.0.1:8010",
+        transport=httpx.MockTransport(handler),
+        connect_pcm=connect_pcm,
+        pcm_drain_timeout=drain_timeout,
+    )
+
+
+async def test_livetalking_next_turn_waits_for_pcm_drain_before_begin():
+    """D2 regression: no second pcm.begin may overlap an ended-but-not-yet-drained turn."""
+    ws = _FakePcmWebSocket()
+    provider = _livetalking_provider_with_ws(ws)
+    session = await provider.open_session("demo_idle", pcm_v1=True, offer_sdp="v=0-offer")
+
+    await session.push_pcm(
+        AudioChunk(data=b"\x01\x00" * 320, format=PCMFormat(), seq=0, final=True),
+        turn_id="turn-1",
+    )
+    assert [event["type"] for event in ws.controls()] == ["pcm.begin", "pcm.end"]
+
+    pending = asyncio.create_task(
+        session.push_pcm(
+            AudioChunk(data=b"\x02\x00" * 320, format=PCMFormat(), seq=0, final=True),
+            turn_id="turn-2",
+        )
+    )
+    await asyncio.sleep(0.05)
+    assert not pending.done()
+    assert [event["type"] for event in ws.controls()] == ["pcm.begin", "pcm.end"]
+
+    await ws.feedback.put(
+        json.dumps(
+            {"type": "pcm.drained", "turn_id": "turn-1", "stream_id": 1, "consumed_samples": 320}
+        )
+    )
+    await asyncio.wait_for(pending, timeout=1.0)
+    assert [event["type"] for event in ws.controls()] == [
+        "pcm.begin",
+        "pcm.end",
+        "pcm.begin",
+        "pcm.end",
+    ]
+    assert ws.controls()[2]["stream_id"] == 2
+    assert ws.controls()[3]["stream_id"] == 2
+    assert not any(event["type"] == "pcm.cancel" for event in ws.controls())
+
+
+async def test_livetalking_cancels_stale_turn_when_drain_never_arrives():
+    """D2 regression: bounded drain wait falls back to explicit pcm.cancel before next begin."""
+    ws = _FakePcmWebSocket()
+    provider = _livetalking_provider_with_ws(ws, drain_timeout=0.01)
+    session = await provider.open_session("demo_idle", pcm_v1=True, offer_sdp="v=0-offer")
+
+    await session.push_pcm(
+        AudioChunk(data=b"\x01\x00" * 320, format=PCMFormat(), seq=0, final=True),
+        turn_id="turn-1",
+    )
+    await session.push_pcm(
+        AudioChunk(data=b"\x02\x00" * 320, format=PCMFormat(), seq=0, final=True),
+        turn_id="turn-2",
+    )
+
+    assert [event["type"] for event in ws.controls()] == [
+        "pcm.begin",
+        "pcm.end",
+        "pcm.cancel",
+        "pcm.begin",
+        "pcm.end",
+    ]
+    assert ws.controls()[2]["stream_id"] == 1
+    assert ws.controls()[3]["stream_id"] == 2
+
+
+async def test_livetalking_offer_timeout_is_retryable_with_nonblank_detail():
+    """D1 regression: a cold-start timeout is classified, never surfaced as an empty detail."""
+    from runtime.providers.lipsync.livetalking import LiveTalkingOfferTimeout
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("")
+
+    provider = LiveTalkingLipSyncProvider(
+        base_url="http://127.0.0.1:8010",
+        transport=httpx.MockTransport(handler),
+        offer_timeout=0.01,
+    )
+    with pytest.raises(LiveTalkingOfferTimeout) as caught:
+        await provider.open_session("demo_idle", pcm_v1=True, offer_sdp="v=0-offer")
+    assert str(caught.value).strip()
+    assert "0.01" in str(caught.value)
+    assert caught.value.retryable is True
+
+
+async def test_livetalking_avatar_switch_allows_cold_preload():
+    """Low-confidence follow-up: avatar switches may take longer than 3s on a cold preload."""
+    from runtime.providers.lipsync.livetalking import WORKER_AVATAR_TIMEOUT_SECONDS
+
+    seen_timeouts: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/offer"):
+            return httpx.Response(
+                200,
+                json={"code": 0, "sessionid": 42, "sdp": "v=0...", "pcm_stream_version": 1},
+            )
+        seen_timeouts.append(request.extensions.get("timeout") or {})
+        return httpx.Response(200, json={"code": 0})
+
+    provider = LiveTalkingLipSyncProvider(
+        base_url="http://127.0.0.1:8010",
+        transport=httpx.MockTransport(handler),
+    )
+    session = await provider.open_session("demo_idle", pcm_v1=True, offer_sdp="v=0-offer")
+    await session.set_avatar("demo_happy", immediate=True)
+
+    assert WORKER_AVATAR_TIMEOUT_SECONDS >= 10.0
+    assert seen_timeouts[0].get("read") >= WORKER_AVATAR_TIMEOUT_SECONDS
+
+
 def test_knowledge_local_docs_and_off():
     off = OffKnowledgeProvider()
     assert off.retrieve("TalkAlive") == []

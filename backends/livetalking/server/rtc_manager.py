@@ -2,7 +2,9 @@
 #  Copyright (C) 2024 LiveTalking@lipku (https://github.com/lipku/LiveTalking)
 #  Modified by TalkAlive Contributors (2026):
 #    - Integrated PCM v1 negotiation for wav2lip, musetalk, and quicktalk
-#    - Added unconnected WebRTC session reaper (20s) and offer prep timeout (75s)
+#    - Added unconnected WebRTC session reaper (20s, scheduled only after the
+#      answer is delivered) and offer prep timeout (75s)
+#    - Aligned client negotiation budget with the prep timeout (85s)
 #    - Hardened close_session / shutdown teardown
 #
 #  Licensed under the Apache License, Version 2.0 (the "License");
@@ -27,8 +29,9 @@ from server.pcm_stream import PCM_VERSION, supports_pcm
 from server.session_manager import MaxSessionError, session_manager
 from utils.logger import logger
 
-UNCONNECTED_REAP_SECONDS = 20.0
+UNCONNECTED_REAP_SECONDS = 20.0  # starts after the answer is delivered, not during cold prep
 OFFER_PREP_TIMEOUT_SECONDS = 75.0
+OFFER_CLIENT_TIMEOUT_SECONDS = OFFER_PREP_TIMEOUT_SECONDS + 10.0  # mirrors runtime/providers/lipsync/livetalking.py
 
 
 def pcm_stream_supported(avatar_id, model_type) -> bool:

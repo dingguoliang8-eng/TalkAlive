@@ -22,6 +22,32 @@ PCM_V1_VERSION = 1
 PCM_V1_FRAME_BYTES = 640  # 320 samples @ 16 kHz mono PCM16LE (20 ms)
 PCM_V1_MAX_WINDOW_SAMPLES = 32000
 
+# Keep in sync with backends/livetalking/server/rtc_manager.py: the client must
+# wait through the worker's cold-preparation budget (+ margin), otherwise a
+# still-preparing worker looks like a failed negotiation and the session is
+# reaped after the client has already given up.
+WORKER_OFFER_PREP_TIMEOUT_SECONDS = 75.0
+OFFER_CLIENT_TIMEOUT_SECONDS = WORKER_OFFER_PREP_TIMEOUT_SECONDS + 10.0
+# Cold avatar preloading on the worker can exceed the old 3s control deadline.
+WORKER_AVATAR_TIMEOUT_SECONDS = 10.0
+DEFAULT_PCM_DRAIN_TIMEOUT_SECONDS = 15.0
+
+
+class LiveTalkingOfferTimeout(RuntimeError):
+    """Worker /offer was still preparing (cold model load / ICE) when the client deadline elapsed."""
+
+    def __init__(self, timeout: float) -> None:
+        super().__init__(
+            f"LiveTalking worker /offer preparation timed out after {timeout:g}s "
+            "(cold start still preparing or ICE negotiation pending)"
+        )
+        self.timeout = timeout
+        self.retryable = True
+
+
+class LiveTalkingSessionGone(RuntimeError):
+    """Worker no longer owns the session; the runtime can degrade or renegotiate."""
+
 
 def pack_pcm_v1_frame(seq: int, pcm_20ms: bytes) -> bytes:
     """Pack a PCM v1 binary WebSocket packet: big-endian uint32 seq + 20 ms PCM16LE frame."""
@@ -53,6 +79,7 @@ class LiveTalkingSession:
         answer_sdp: str,
         client: httpx.AsyncClient,
         connect_pcm=ws_connect,
+        pcm_drain_timeout: float = DEFAULT_PCM_DRAIN_TIMEOUT_SECONDS,
     ) -> None:
         self.session_id = session_id
         self.worker_session_id = worker_session_id
@@ -63,14 +90,17 @@ class LiveTalkingSession:
         self.answer_sdp = answer_sdp
         self._client = client
         self._connect_pcm = connect_pcm
+        self._pcm_drain_timeout = pcm_drain_timeout
         self._pcm_ws: ClientConnection | None = None
         self._stream_id_counter: int = 0
         self._active_turn_id: str | None = None
         self._active_stream_id: int | None = None
+        self._pending_drain: tuple[str | None, int] | None = None
         self._turn_seq: int = 0
         self._turn_submitted_samples: int = 0
         self._avatar_seq: int = 0
         self._lock = asyncio.Lock()
+        self._drain_lock = asyncio.Lock()
         self.closed = False
 
     def pcm_ws_url(self) -> str:
@@ -99,23 +129,66 @@ class LiveTalkingSession:
             )
         return self._pcm_ws
 
+    async def _cancel_pending_drain(self, ws: ClientConnection, turn_id: str | None, stream_id: int) -> None:
+        try:
+            await ws.send(
+                json.dumps({"type": "pcm.cancel", "turn_id": turn_id, "stream_id": stream_id})
+            )
+        except Exception:
+            pass
+        self._pending_drain = None
+
+    async def _wait_for_pcm_drain(self, ws: ClientConnection) -> None:
+        """Wait for the worker's pcm.drained before reusing the PCM lease for a new turn."""
+        pending = self._pending_drain
+        if pending is None:
+            return
+        turn_id, stream_id = pending
+        deadline = asyncio.get_running_loop().time() + self._pcm_drain_timeout
+        while True:
+            remaining = deadline - asyncio.get_running_loop().time()
+            if remaining <= 0:
+                await self._cancel_pending_drain(ws, turn_id, stream_id)
+                return
+            try:
+                raw = await asyncio.wait_for(ws.recv(), remaining)
+            except TimeoutError:
+                await self._cancel_pending_drain(ws, turn_id, stream_id)
+                return
+            except Exception:
+                # The WS died while feedback was pending; force a fresh lease next turn.
+                self._pending_drain = None
+                self._pcm_ws = None
+                raise
+            try:
+                event = json.loads(raw) if isinstance(raw, str) else {}
+            except (TypeError, ValueError):
+                continue
+            if isinstance(event, dict) and event.get("type") == "pcm.drained" and event.get("stream_id") == stream_id:
+                self._pending_drain = None
+                return
+
     async def _ensure_turn_started(self, ws: ClientConnection, turn_id: str | None = None) -> None:
         if self._active_stream_id is not None:
             return
-        self._stream_id_counter += 1
-        self._active_stream_id = self._stream_id_counter
-        self._active_turn_id = turn_id or f"turn_{self._active_stream_id}"
-        self._turn_seq = 0
-        self._turn_submitted_samples = 0
-        await ws.send(
-            json.dumps(
-                {
-                    "type": "pcm.begin",
-                    "turn_id": self._active_turn_id,
-                    "stream_id": self._active_stream_id,
-                }
+        async with self._drain_lock:
+            await self._wait_for_pcm_drain(ws)
+            if self._active_stream_id is not None:
+                return
+            self._stream_id_counter += 1
+            self._active_stream_id = self._stream_id_counter
+            self._active_turn_id = turn_id or f"turn_{self._active_stream_id}"
+            self._turn_seq = 0
+            self._turn_submitted_samples = 0
+            await ws.send(
+                json.dumps(
+                    {
+                        "type": "pcm.begin",
+                        "turn_id": self._active_turn_id,
+                        "stream_id": self._active_stream_id,
+                    }
+                )
             )
-        )
 
     async def push_pcm(self, frame: AudioChunk, *, turn_id: str | None = None) -> None:
         if self.closed:
@@ -141,6 +214,9 @@ class LiveTalkingSession:
                     }
                 )
             )
+            # Keep the stream identity until the worker confirms pcm.drained;
+            # the next turn must not send pcm.begin on top of a still-active turn.
+            self._pending_drain = (self._active_turn_id, self._active_stream_id)
             self._active_turn_id = None
             self._active_stream_id = None
             self._turn_seq = 0
@@ -167,30 +243,42 @@ class LiveTalkingSession:
                     "avatarid": avatar_id,
                     "immediate": immediate,
                 },
-                timeout=3.0,
+                timeout=WORKER_AVATAR_TIMEOUT_SECONDS,
             )
             resp.raise_for_status()
-            _require_worker_ok(resp.json(), "/set_avatar")
+            try:
+                _require_worker_ok(resp.json(), "/set_avatar")
+            except RuntimeError as exc:
+                if "session not found" in str(exc).lower():
+                    raise LiveTalkingSessionGone(str(exc)) from exc
+                raise
             self.current_avatar_id = avatar_id
 
     async def cancel(self) -> None:
         if self.closed:
             return
-        if self._pcm_ws is not None and self._active_stream_id is not None:
-            try:
-                await self._pcm_ws.send(
-                    json.dumps(
-                        {
-                            "type": "pcm.cancel",
-                            "turn_id": self._active_turn_id,
-                            "stream_id": self._active_stream_id,
-                        }
+        if self._pcm_ws is not None:
+            stale_streams: list[tuple[str | None, int]] = []
+            if self._active_stream_id is not None:
+                stale_streams.append((self._active_turn_id, self._active_stream_id))
+            if self._pending_drain is not None:
+                stale_streams.append(self._pending_drain)
+            for turn_id, stream_id in stale_streams:
+                try:
+                    await self._pcm_ws.send(
+                        json.dumps(
+                            {
+                                "type": "pcm.cancel",
+                                "turn_id": turn_id,
+                                "stream_id": stream_id,
+                            }
+                        )
                     )
-                )
-            except Exception:
-                pass
+                except Exception:
+                    pass
             self._active_turn_id = None
             self._active_stream_id = None
+            self._pending_drain = None
             self._turn_seq = 0
             self._turn_submitted_samples = 0
         async with self._lock:
@@ -206,6 +294,7 @@ class LiveTalkingSession:
         if self.closed:
             return
         self.closed = True
+        self._pending_drain = None
         if self._pcm_ws is not None:
             try:
                 await self._pcm_ws.close()
@@ -236,12 +325,16 @@ class LiveTalkingLipSyncProvider:
         pcm_v1_enabled: bool = True,
         transport: httpx.AsyncBaseTransport | None = None,
         connect_pcm=ws_connect,
+        offer_timeout: float | None = None,
+        pcm_drain_timeout: float = DEFAULT_PCM_DRAIN_TIMEOUT_SECONDS,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.backend = backend
         self.pcm_v1_enabled = pcm_v1_enabled
         self.transport = transport
         self.connect_pcm = connect_pcm
+        self.offer_timeout = offer_timeout
+        self.pcm_drain_timeout = pcm_drain_timeout
 
     async def open_session(
         self,
@@ -269,8 +362,9 @@ class LiveTalkingLipSyncProvider:
             payload["pcm_stream_version"] = PCM_V1_VERSION
 
         client = httpx.AsyncClient(transport=self.transport, trust_env=False)
+        timeout = self.offer_timeout if self.offer_timeout is not None else OFFER_CLIENT_TIMEOUT_SECONDS
         try:
-            resp = await client.post(f"{self.base_url}/offer", json=payload, timeout=30.0)
+            resp = await client.post(f"{self.base_url}/offer", json=payload, timeout=timeout)
             resp.raise_for_status()
             result = resp.json()
             _require_worker_ok(result, "/offer")
@@ -297,7 +391,10 @@ class LiveTalkingLipSyncProvider:
                 answer_sdp=answer_sdp,
                 client=client,
                 connect_pcm=self.connect_pcm,
+                pcm_drain_timeout=self.pcm_drain_timeout,
             )
-        except Exception:
+        except Exception as exc:
             await client.aclose()
+            if isinstance(exc, httpx.TimeoutException):
+                raise LiveTalkingOfferTimeout(timeout) from exc
             raise
