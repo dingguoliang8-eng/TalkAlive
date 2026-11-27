@@ -66,9 +66,15 @@ export class TalkAliveMediaClient {
       this.canvasEl.classList.add('hidden');
       if (this.videoEl.dataset.src !== videoSrc) {
         this.videoEl.dataset.src = videoSrc;
-        this.videoEl.src = videoSrc;
         this.videoEl.loop = true;
         this.videoEl.muted = true;
+        this.videoEl.onerror = () => {
+          if (this.mode === 'mock') {
+            this.videoEl.classList.add('hidden');
+            this.canvasEl.classList.remove('hidden');
+          }
+        };
+        this.videoEl.src = videoSrc;
         this.videoEl.play().catch(() => {});
       }
     } else if (this.mode === 'mock') {
@@ -139,6 +145,10 @@ export class TalkAliveMediaClient {
 
     pc.ontrack = (event) => {
       if (event.streams && event.streams[0]) {
+        delete this.videoEl.dataset.src;
+        this.videoEl.onerror = null;
+        this.videoEl.loop = false;
+        this.videoEl.muted = false;
         this.videoEl.srcObject = event.streams[0];
         this.videoEl.classList.remove('hidden');
         this.canvasEl.classList.add('hidden');
@@ -169,6 +179,7 @@ export class TalkAliveMediaClient {
       this.pc = null;
     }
     this.videoEl.srcObject = null;
+    delete this.videoEl.dataset.src;
     this.mode = 'mock';
     this.setMockAvatar(this.currentAvatarId);
   }

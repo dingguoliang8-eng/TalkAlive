@@ -169,3 +169,46 @@ def test_default_chinese_voice_and_english_env_override(monkeypatch):
     cfg_en = load_config()
     assert cfg_en.tts.edge_tts.voice == "en-US-AriaNeural"
 
+
+def test_demo_avatar_manifest_and_nine_mp4_assets_served():
+    with _make_client() as client:
+        st = client.get("/api/v1/status")
+        assert st.status_code == 200
+        demo_manifest = st.json()["demo_avatar"]
+
+        assert demo_manifest["avatar_pack"] == "demo_9state"
+        assert demo_manifest["fps"] == 25
+        assert demo_manifest["frame_count"] == 100
+        assert demo_manifest["resolution"] == [540, 960]
+        assert demo_manifest["color"]["matrix"] == "bt709"
+        assert demo_manifest["idle_source"] == "raw_dynamic"
+        assert demo_manifest["emotion_slots"]["thinking"]["thinking_trigger_ms"] == 0
+        assert len(demo_manifest["emotion_slots"]["explain"]["variants"]) == 4
+
+        expected_states = {
+            "idle",
+            "welcome",
+            "thinking",
+            "explain_base",
+            "explain_left",
+            "explain_right",
+            "explain",
+            "happy",
+            "nod",
+        }
+        states = demo_manifest["states"]
+        assert set(states.keys()) == expected_states
+
+        for state_name, entry in states.items():
+            video_name = entry["video"]
+            assert video_name == f"demo_{state_name}.mp4"
+            assert entry["avatar_id"] == f"demo_{state_name}"
+            assert entry["label_zh"] and entry["label_en"]
+            assert "/" not in video_name and "\\" not in video_name
+
+            resp = client.get(f"/assets/demo-avatar/{video_name}")
+            assert resp.status_code == 200
+            assert "video/mp4" in resp.headers.get("content-type", "")
+            assert len(resp.content) > 100_000
+
+

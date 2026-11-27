@@ -1,27 +1,216 @@
 {
-  "schema_version": "1.0",
+  "schema_version": "1.2",
   "avatar_pack": "demo_9state",
-  "description": "Royalty-free 9-state demo avatar slot index for TalkAlive (5 core emotions + optional thinking slot mapping 9 baked video states).",
+  "description": "Royalty-free 9-state demo avatar index for TalkAlive Mock mode (540x960 web preview, 25fps/100f). Plan A: 5 core emotions + optional thinking slot. Bilingual: Chinese is the primary voice language, English is supported as a secondary locale.",
   "fps": 25,
   "frame_count": 100,
   "duration_ms": 4000,
-  "emotion_slots": {
-    "neutral": ["idle"],
-    "welcome": ["welcome"],
-    "explain": ["explain_base", "explain_left", "explain_right", "explain"],
-    "nod": ["nod"],
-    "happy": ["happy"],
-    "thinking": ["thinking"]
+  "resolution": [
+    540,
+    960
+  ],
+  "codec": {
+    "name": "h264",
+    "profile": "High",
+    "pix_fmt": "yuv420p",
+    "has_audio": false,
+    "faststart": true
   },
+  "color": {
+    "matrix": "bt709",
+    "primaries": "bt709",
+    "transfer": "bt709",
+    "range": "tv"
+  },
+  "idle_source": "raw_dynamic",
+  "seam_lock_frames": 10,
   "states": {
-    "idle": { "avatar_id": "demo_idle", "video": null, "label": "呼吸待机" },
-    "welcome": { "avatar_id": "demo_welcome", "video": null, "label": "欢迎开场" },
-    "thinking": { "avatar_id": "demo_thinking", "video": null, "label": "思考查询" },
-    "explain_base": { "avatar_id": "demo_explain_base", "video": null, "label": "基础讲解" },
-    "explain_left": { "avatar_id": "demo_explain_left", "video": null, "label": "左向讲解" },
-    "explain_right": { "avatar_id": "demo_explain_right", "video": null, "label": "右向讲解" },
-    "explain": { "avatar_id": "demo_explain", "video": null, "label": "强调讲解" },
-    "happy": { "avatar_id": "demo_happy", "video": null, "label": "开心微笑" },
-    "nod": { "avatar_id": "demo_nod", "video": null, "label": "点头认可" }
+    "idle": {
+      "avatar_id": "demo_idle",
+      "video": "demo_idle.mp4",
+      "label": "呼吸待机",
+      "label_zh": "呼吸待机",
+      "label_en": "Idle breathing"
+    },
+    "welcome": {
+      "avatar_id": "demo_welcome",
+      "video": "demo_welcome.mp4",
+      "label": "欢迎开场",
+      "label_zh": "欢迎开场",
+      "label_en": "Welcome / greeting"
+    },
+    "thinking": {
+      "avatar_id": "demo_thinking",
+      "video": "demo_thinking.mp4",
+      "label": "思考查询",
+      "label_zh": "思考查询",
+      "label_en": "Thinking / lookup"
+    },
+    "explain_base": {
+      "avatar_id": "demo_explain_base",
+      "video": "demo_explain_base.mp4",
+      "label": "基础讲解",
+      "label_zh": "基础讲解",
+      "label_en": "Explain — base"
+    },
+    "explain_left": {
+      "avatar_id": "demo_explain_left",
+      "video": "demo_explain_left.mp4",
+      "label": "左向讲解",
+      "label_zh": "左向讲解",
+      "label_en": "Explain — gesture left"
+    },
+    "explain_right": {
+      "avatar_id": "demo_explain_right",
+      "video": "demo_explain_right.mp4",
+      "label": "右向讲解",
+      "label_zh": "右向讲解",
+      "label_en": "Explain — gesture right"
+    },
+    "explain": {
+      "avatar_id": "demo_explain",
+      "video": "demo_explain.mp4",
+      "label": "强调讲解",
+      "label_zh": "强调讲解",
+      "label_en": "Explain — emphasis"
+    },
+    "happy": {
+      "avatar_id": "demo_happy",
+      "video": "demo_happy.mp4",
+      "label": "开心微笑",
+      "label_zh": "开心微笑",
+      "label_en": "Happy smile"
+    },
+    "nod": {
+      "avatar_id": "demo_nod",
+      "video": "demo_nod.mp4",
+      "label": "点头认可",
+      "label_zh": "点头认可",
+      "label_en": "Nod / acknowledge"
+    }
+  },
+  "emotion_slots": {
+    "neutral": {
+      "description": "自然呼吸待机或平稳回应",
+      "primary": "demo_idle",
+      "variants": [
+        "demo_idle"
+      ],
+      "repeat_mode": "loop_idle",
+      "aliases": [
+        "idle",
+        "calm"
+      ],
+      "enabled": true
+    },
+    "welcome": {
+      "description": "热情欢迎、开场问候或道别",
+      "primary": "demo_welcome",
+      "variants": [
+        "demo_welcome"
+      ],
+      "repeat_mode": "once_then_explain",
+      "aliases": [
+        "greet",
+        "greeting",
+        "farewell"
+      ],
+      "short_text_fallback": "welcome",
+      "enabled": true
+    },
+    "explain": {
+      "description": "日常讲解、介绍、引导与重点强调（自动轮换多变体）",
+      "primary": "demo_explain_base",
+      "variants": [
+        "demo_explain_base",
+        "demo_explain_left",
+        "demo_explain_right",
+        "demo_explain"
+      ],
+      "repeat_mode": "alternate_variants",
+      "aliases": [
+        "explain_base",
+        "explain_left",
+        "explain_right",
+        "present",
+        "guide",
+        "serious"
+      ],
+      "short_text_fallback": "nod",
+      "rotation_emotions": [
+        "nod"
+      ],
+      "enabled": true
+    },
+    "nod": {
+      "description": "点头认可、简短确认或专注倾听",
+      "primary": "demo_nod",
+      "variants": [
+        "demo_nod"
+      ],
+      "repeat_mode": "once_then_explain",
+      "aliases": [
+        "agree",
+        "ack",
+        "listening"
+      ],
+      "enabled": true
+    },
+    "happy": {
+      "description": "开心微笑、感谢、鼓励或分享好消息",
+      "primary": "demo_happy",
+      "variants": [
+        "demo_happy"
+      ],
+      "repeat_mode": "once_then_explain",
+      "aliases": [
+        "smile",
+        "thanks",
+        "encourage",
+        "surprised"
+      ],
+      "short_text_fallback": "happy",
+      "enabled": true
+    },
+    "thinking": {
+      "description": "思考分析、工具查询或致歉共情（可选扩展槽，仅显式语义或工具查询触发）",
+      "primary": "demo_thinking",
+      "variants": [
+        "demo_thinking"
+      ],
+      "repeat_mode": "once_then_explain",
+      "aliases": [
+        "ponder",
+        "wait",
+        "apologetic"
+      ],
+      "short_text_fallback": "thinking",
+      "optional": true,
+      "thinking_trigger_ms": 0,
+      "enabled": true
+    }
+  },
+  "default_profile": {
+    "default_speaking_emo": "explain",
+    "default_idle_emo": "neutral",
+    "tool_only_emo": "thinking"
+  },
+  "languages": {
+    "default_locale": "zh-CN",
+    "default_voice_locale": "zh-CN",
+    "primary_language": "zh-CN",
+    "supported_locales": [
+      "zh-CN",
+      "en-US"
+    ],
+    "voice": {
+      "engine": "edge_tts",
+      "primary": "zh-CN",
+      "primary_voice": "zh-CN-XiaoxiaoNeural",
+      "secondary": "en-US",
+      "secondary_voice": "en-US-AriaNeural",
+      "policy": "主语音中文；英文仅在显式切换 en-US 时启用，两者共用同一套 9 态动作"
+    },
+    "state_reuse": "语言只影响配音与字幕，9 态视频与情绪路由与语言无关（同一套片段）。"
   }
 }
