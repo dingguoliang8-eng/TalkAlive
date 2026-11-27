@@ -20,7 +20,7 @@ asr:
     base_url: "${OPENAI_BASE_URL:-https://api.openai.com/v1}"
     api_key: "${OPENAI_API_KEY:-}"
     model: "whisper-1"
-    language: "zh"
+    language: "zh"                    # 主语言中文 ("zh")；英文对话可改为 "en"
   sensevoice_local:
     url: "${SENSEVOICE_URL:-http://127.0.0.1:50000/api/v1/asr}"
 
@@ -34,21 +34,23 @@ llm:
     temperature: 0.7
     timeout_s: 30.0
     system_prompt: >
-      You are TalkAlive, a helpful, concise, real-time digital human assistant.
-      Respond naturally in conversational speech.
+      你是 TalkAlive 实时数字人助手，回答简洁自然、富有口语感。
+      默认使用中文回复；当用户使用英文提问时，请自然地用英文回复。
 
 # 3. TTS (Text-to-Speech) — per-turn fresh instance; set enabled: false for silent subtitles
 tts:
   enabled: true                       # ENV: TTS_ENABLED / TTS_PROVIDER=off
   provider: "edge_tts"                # edge_tts | openai_tts | off (reserved: f5_tts, qwen3_tts)
   edge_tts:
+    # 默认主语音为中文 (zh-CN-XiaoxiaoNeural / zh-CN-YunxiNeural)；
+    # 如需英文语音，可通过环境变量 EDGE_TTS_VOICE=en-US-AriaNeural（或 en-US-GuyNeural）切换
     voice: "${EDGE_TTS_VOICE:-zh-CN-XiaoxiaoNeural}"
     rate: "+0%"
   openai_tts:
     base_url: "${OPENAI_BASE_URL:-https://api.openai.com/v1}"
     api_key: "${OPENAI_API_KEY:-}"
     model: "tts-1"
-    voice: "alloy"
+    voice: "alloy"                    # 多语言通用音色：alloy / nova / shimmer / echo / onyx
 
 # 4. LipSync — defaults to CPU-only mock for 60s zero-GPU quickstart
 lipsync:

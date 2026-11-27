@@ -241,12 +241,14 @@ class Pipeline:
         explicit_anchor = reuse_anchor or self.spec.provider.anchor_image
         if explicit_anchor:
             normalize_anchor_image(explicit_anchor, common_anchor, width=width, height=height)
+            anchor_method = "reused" if reuse_anchor else "explicit_anchor"
             anchor_report: dict[str, Any] = {
                 "status": "PASS",
-                "method": "explicit_anchor",
+                "method": anchor_method,
                 "anchor": str(common_anchor),
             }
         else:
+            anchor_method = "median_composite"
             anchor_report = extract_common_anchor(
                 self.normalized_dir,
                 common_anchor,
@@ -330,6 +332,9 @@ class Pipeline:
             adapter_report=adapter_manifest,
             adapter_verify=adapter_verify,
             provider_kind=self.provider.name,
+            idle_source="raw_dynamic_idle" if use_dynamic_idle else "procedural_idle",
+            seam_lock_frames=blend_frames,
+            anchor_method=anchor_method,
         )
 
         result = {
@@ -451,6 +456,9 @@ class Pipeline:
             adapter_report=adapter_manifest,
             adapter_verify=adapter_verify,
             provider_kind=self.provider.name,
+            idle_source="raw_dynamic_idle" if self._find_raw_clip("idle") is not None else "procedural_idle",
+            seam_lock_frames=blend_frames,
+            anchor_method="reused",
         )
         if qa_report.get("status") != "PASS" or adapter_verify.get("status") != "PASS":
             raise QAFailure("rebuild QA failed", details={"qa": qa_report, "adapter": adapter_verify})

@@ -67,8 +67,8 @@ class OpenAICompatLLMConfig(BaseModel):
     temperature: float = 0.7
     timeout_s: float = 30.0
     system_prompt: str = (
-        "You are TalkAlive, a helpful, concise, real-time digital human assistant. "
-        "Respond naturally in conversational speech."
+        "你是 TalkAlive 实时数字人助手，回答简洁自然、富有口语感。"
+        "默认使用中文回复；当用户使用英文提问时，请自然地用英文回复。"
     )
 
 
@@ -201,6 +201,8 @@ def load_config(path: str | Path | None = None) -> TalkAliveConfig:
         cfg.tts.enabled = cfg.tts.provider != "off"
     if "TTS_ENABLED" in os.environ:
         cfg.tts.enabled = _env_bool("TTS_ENABLED", cfg.tts.enabled)
+    if "EDGE_TTS_VOICE" in os.environ and os.environ["EDGE_TTS_VOICE"].strip():
+        cfg.tts.edge_tts.voice = os.environ["EDGE_TTS_VOICE"].strip()
 
     if "LIPSYNC_BACKEND" in os.environ:
         cfg.lipsync.backend = os.environ["LIPSYNC_BACKEND"].strip()

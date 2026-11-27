@@ -46,6 +46,8 @@ def test_health_status_emotions_and_static_index():
         assert idx.status_code == 200
         assert "TalkAlive" in idx.text
         assert "emotion-controller.js" in idx.text
+        assert "langSwitcher" in idx.text
+        assert "langEnBtn" in idx.text
 
 
 def test_session_lifecycle_avatar_switch_and_interrupt():
@@ -112,3 +114,58 @@ def test_websocket_rehearsal_and_interrupt():
             ack = ws.receive_json()
             assert ack["kind"] == "interrupted"
             assert ack["metadata"]["avatar_id"] == "demo_idle"
+
+
+def test_bilingual_rehearsal_http_and_websocket():
+    with _make_client() as client:
+        # HTTP default zh
+        zh_resp = client.post("/api/v1/demo/rehearsal")
+        assert zh_resp.status_code == 200
+        zh_body = zh_resp.json()
+        assert zh_body["lang"] == "zh"
+        zh_completed = [e for e in zh_body["events"] if e["kind"] == "completed"][0]
+        assert "欢迎来到 TalkAlive" in zh_completed["text"]
+        assert zh_completed["metadata"]["lang"] == "zh"
+
+        # HTTP en
+        en_resp = client.post("/api/v1/demo/rehearsal?lang=en")
+        assert en_resp.status_code == 200
+        en_body = en_resp.json()
+        assert en_body["lang"] == "en"
+        en_emos = [e["metadata"]["emo"] for e in en_body["events"] if e["kind"] == "avatar.emotion"]
+        assert {"welcome", "explain", "thinking", "nod", "happy"}.issubset(set(en_emos))
+        en_completed = [e for e in en_body["events"] if e["kind"] == "completed"][0]
+        assert "Welcome to TalkAlive" in en_completed["text"]
+        assert en_completed["metadata"]["lang"] == "en"
+
+        # WebSocket en rehearsal + localized NO_LLM_KEY error
+        sid = en_body["session_id"]
+        with client.websocket_connect(f"/ws/chat/{sid}") as ws:
+            ws.send_json({"type": "rehearsal", "turn_id": "reh-en-1", "thinking_delay_ms": 15, "lang": "en"})
+            completed_ev = None
+            while True:
+                msg = ws.receive_json()
+                if msg.get("kind") == "completed":
+                    completed_ev = msg
+                    break
+            assert completed_ev is not None
+            assert "Rehearsal complete" in completed_ev["text"]
+            assert completed_ev["metadata"]["lang"] == "en"
+
+            ws.send_json({"type": "chat", "turn_id": "chat-en-1", "text": "Hello", "lang": "en"})
+            err_en = ws.receive_json()
+            assert err_en["kind"] == "error"
+            assert err_en["metadata"]["code"] == "NO_LLM_KEY"
+            assert "No LLM API Key detected" in err_en["text"]
+
+
+def test_default_chinese_voice_and_english_env_override(monkeypatch):
+    monkeypatch.delenv("EDGE_TTS_VOICE", raising=False)
+    cfg = load_config()
+    assert cfg.tts.edge_tts.voice == "zh-CN-XiaoxiaoNeural"
+    assert cfg.asr.openai_whisper.language == "zh"
+
+    monkeypatch.setenv("EDGE_TTS_VOICE", "en-US-AriaNeural")
+    cfg_en = load_config()
+    assert cfg_en.tts.edge_tts.voice == "en-US-AriaNeural"
+

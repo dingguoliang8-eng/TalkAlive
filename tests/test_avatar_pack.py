@@ -464,6 +464,14 @@ def test_stage_build_prefers_real_dynamic_idle_and_exports_scheme_a_fragment(tmp
     assert res_dyn["status"] == "PASS"
     assert res_dyn["idle_source"] == "raw_dynamic"
 
+    # Verify synced manifest metadata fields for dynamic idle
+    dyn_manifest = json.loads((pipe_dyn.pack_dir / "manifest.json").read_text(encoding="utf-8"))
+    dyn_states = {s["state_id"]: s for s in dyn_manifest["states"]}
+    assert dyn_states["idle"]["source_kind"] == "raw_dynamic_idle"
+    assert dyn_states["idle"]["seam_lock_frames"] == 10
+    assert all(s["seam_lock_frames"] == 10 for s in dyn_manifest["states"])
+    assert dyn_manifest["anchor"]["derivation_method"] == "explicit_anchor"
+
     # Verify middle frame of built idle preserves real dynamic motion (differs clearly from static anchor)
     built_idle_frames = read_frames(pipe_dyn.clips_dir / "demo_idle.mp4")
     mid_mad = float(np.mean(np.abs(built_idle_frames[12].astype(np.float32) - base.astype(np.float32))))
@@ -501,3 +509,8 @@ def test_stage_build_prefers_real_dynamic_idle_and_exports_scheme_a_fragment(tmp
     )
     assert res_fb["status"] == "PASS"
     assert res_fb["idle_source"] == "synth_idle"
+    fb_manifest = json.loads((pipe_fb.pack_dir / "manifest.json").read_text(encoding="utf-8"))
+    fb_states = {s["state_id"]: s for s in fb_manifest["states"]}
+    assert fb_states["idle"]["source_kind"] == "procedural_idle"
+    assert fb_states["idle"]["seam_lock_frames"] == 10
+    assert fb_manifest["anchor"]["derivation_method"] == "explicit_anchor"

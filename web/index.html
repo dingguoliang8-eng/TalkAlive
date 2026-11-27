@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>TalkAlive — Talk with Real Motion</title>
+  <title>TalkAlive — 开源实时数字人引擎</title>
   <script src="https://cdn.tailwindcss.com"></script>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col">
@@ -11,33 +11,39 @@
   <header class="border-b border-slate-800 bg-slate-900/90 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
     <div class="flex items-center gap-3">
       <span class="text-lg font-bold tracking-tight text-sky-400">TalkAlive</span>
-      <span class="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">Talk with Real Motion</span>
+      <span id="taglineBadge" class="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">Talk with Real Motion · 实时数字人引擎</span>
     </div>
 
     <div class="flex flex-wrap items-center gap-2 text-xs">
       <label class="flex items-center gap-1.5 bg-slate-800/80 px-2.5 py-1.5 rounded-lg border border-slate-700">
-        <span class="text-slate-400">Backend</span>
+        <span id="backendLabel" class="text-slate-400">后端</span>
         <select id="backendSelect" class="bg-transparent text-slate-100 focus:outline-none">
-          <option value="mock">mock (CPU)</option>
-          <option value="musetalk-1.5">musetalk-1.5 (GPU)</option>
-          <option value="quicktalk">quicktalk (Research)</option>
-          <option value="wav2lip-256">wav2lip-256 (Research)</option>
-          <option value="wav2lip-384">wav2lip-384 (Research)</option>
+          <option value="mock" id="optBackendMock">mock (纯 CPU)</option>
+          <option value="musetalk-1.5" id="optBackendMuseTalk">musetalk-1.5 (GPU 推荐)</option>
+          <option value="quicktalk" id="optBackendQuickTalk">quicktalk (非商用研究)</option>
+          <option value="wav2lip-256" id="optBackendW2L256">wav2lip-256 (非商用研究)</option>
+          <option value="wav2lip-384" id="optBackendW2L384">wav2lip-384 (非商用研究)</option>
         </select>
       </label>
 
       <label class="flex items-center gap-1.5 bg-slate-800/80 px-2.5 py-1.5 rounded-lg border border-slate-700">
-        <span class="text-slate-400">TTS</span>
+        <span id="ttsLabel" class="text-slate-400">语音</span>
         <select id="ttsSelect" class="bg-transparent text-slate-100 focus:outline-none">
           <option value="edge_tts">edge_tts</option>
           <option value="openai_tts">openai_tts</option>
-          <option value="off">off (静音字幕)</option>
+          <option value="off" id="optTtsOff">off (静音字幕)</option>
         </select>
       </label>
 
       <button id="settingsBtn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition">
         LLM 设置
       </button>
+
+      <!-- Lightweight zh / EN switcher (persisted in localStorage) -->
+      <div id="langSwitcher" class="inline-flex items-center rounded-lg bg-slate-800 border border-slate-700 p-0.5" role="group" aria-label="Language">
+        <button id="langZhBtn" type="button" data-lang="zh" class="px-2 py-1 rounded-md text-[11px] font-semibold transition bg-sky-500 text-slate-950">中文</button>
+        <button id="langEnBtn" type="button" data-lang="en" class="px-2 py-1 rounded-md text-[11px] font-semibold transition text-slate-300 hover:text-slate-100">EN</button>
+      </div>
 
       <span id="connDot" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700">
         <span class="w-2 h-2 rounded-full bg-amber-400" id="connIndicator"></span>
@@ -48,7 +54,7 @@
 
   <!-- No LLM Key Banner + Zero-Key Local Rehearsal CTA -->
   <div id="noKeyBanner" class="hidden bg-amber-500/15 border-b border-amber-500/40 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-sm">
-    <div class="text-amber-200">
+    <div id="noKeyText" class="text-amber-200">
       未检测到 LLM Key，点击右上角「LLM 设置」填入 OpenAI 兼容 Key（或指向本地 Ollama），也可以直接免 Key 体验 9 态动作：
     </div>
     <button id="rehearsalBannerBtn" class="px-3.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-semibold text-xs transition">
@@ -76,8 +82,8 @@
 
       <!-- 5 Core Emotions (+ Optional Thinking) Direct Emotion Chips & State Machine Inspector -->
       <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3">
-        <div class="flex items-center justify-between mb-2">
-          <span class="text-xs font-semibold text-slate-300">5 核心情绪 + 可选 thinking（9 态变体）直测 / 状态机调试条</span>
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <span id="fsmTitle" class="text-xs font-semibold text-slate-300">5 核心情绪 + 可选 thinking（9 态变体）直测 / 状态机调试条</span>
           <span class="text-[11px] font-mono text-slate-400" id="fsmInspector">cur=demo_idle · next=none</span>
         </div>
         <div id="emotionChips" class="flex flex-wrap gap-1.5"></div>
@@ -87,12 +93,12 @@
     <!-- Right: Real-time Chat, Subtitles & Tool Cards -->
     <section class="lg:col-span-7 flex flex-col bg-slate-900/90 border border-slate-800 rounded-2xl overflow-hidden min-h-[480px] max-h-[760px]">
       <div class="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
-        <h2 class="text-sm font-semibold text-slate-200">对话与实时净化字幕</h2>
+        <h2 id="chatPanelTitle" class="text-sm font-semibold text-slate-200">对话与实时净化字幕</h2>
         <div class="flex flex-wrap gap-1.5">
-          <button data-prompt="做个开心的表情，并介绍一下 TalkAlive" class="quick-prompt text-xs px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+          <button id="quickPromptHappy" data-prompt-key="happy" class="quick-prompt text-xs px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
             做个开心表情
           </button>
-          <button data-prompt="帮我查一下当前时间" class="quick-prompt text-xs px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+          <button id="quickPromptTime" data-prompt-key="time" class="quick-prompt text-xs px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
             查一下当前时间
           </button>
           <button id="rehearsalInlineBtn" class="text-xs px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 transition">
@@ -102,7 +108,7 @@
       </div>
 
       <div id="chatLog" class="flex-1 overflow-y-auto p-4 space-y-3 text-sm">
-        <div class="text-xs text-slate-400 bg-slate-950/60 border border-slate-800 rounded-xl p-3">
+        <div id="welcomeNotice" class="text-xs text-slate-400 bg-slate-950/60 border border-slate-800 rounded-xl p-3">
           欢迎体验 <strong class="text-slate-200">TalkAlive</strong>。所有 <code class="text-sky-400">[emo:*]</code> 控制标签与 Emoji 都会在流式阶段被彻底剥离，仅驱动动作状态机而不进入 TTS 与字幕。
         </div>
       </div>
@@ -137,22 +143,25 @@
   <div id="settingsModal" class="hidden fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 z-50">
     <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl">
       <div class="flex items-center justify-between">
-        <h3 class="font-semibold text-slate-100">OpenAI 兼容 LLM 设置（仅存内存，不写盘）</h3>
+        <h3 id="settingsModalTitle" class="font-semibold text-slate-100">OpenAI 兼容 LLM 设置（仅存内存，不写盘）</h3>
         <button id="closeSettingsBtn" class="text-slate-400 hover:text-slate-200 text-sm">关闭</button>
       </div>
       <div class="space-y-3 text-xs">
         <div>
-          <label class="block text-slate-400 mb-1">Base URL（支持 OpenAI / DeepSeek / Qwen / Ollama / vLLM）</label>
+          <label id="lblBaseUrl" class="block text-slate-400 mb-1">Base URL（支持 OpenAI / DeepSeek / Qwen / Ollama / vLLM）</label>
           <input id="cfgBaseUrl" type="text" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100" />
         </div>
         <div>
-          <label class="block text-slate-400 mb-1">Model</label>
+          <label id="lblModel" class="block text-slate-400 mb-1">模型名称 (Model)</label>
           <input id="cfgModel" type="text" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100" />
         </div>
         <div>
-          <label class="block text-slate-400 mb-1">API Key（本地 Ollama 可留空）</label>
+          <label id="lblApiKey" class="block text-slate-400 mb-1">API Key（本地 Ollama 可留空）</label>
           <input id="cfgApiKey" type="password" placeholder="sk-..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100" />
         </div>
+        <p id="voiceHintText" class="text-[11px] text-slate-400 bg-slate-950/70 border border-slate-800 rounded-lg px-2.5 py-2">
+          默认主语音为中文（zh-CN-XiaoxiaoNeural）；如需英文语音，可在环境变量设置 EDGE_TTS_VOICE=en-US-AriaNeural。
+        </p>
       </div>
       <div class="flex justify-end gap-2 pt-2">
         <button id="saveSettingsBtn" class="px-4 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-xs">
@@ -166,12 +175,132 @@
     import { EmotionController, EmotionTextFilter } from './emotion-controller.js';
     import { TalkAliveMediaClient } from './webrtc-client.js';
 
+    const LANG_STORAGE_KEY = 'talkalive_lang';
+    const I18N = {
+      zh: {
+        htmlLang: 'zh-CN',
+        pageTitle: 'TalkAlive — 开源实时数字人引擎',
+        tagline: 'Talk with Real Motion · 实时数字人引擎',
+        backendLabel: '后端',
+        optBackendMock: 'mock (纯 CPU)',
+        optBackendMuseTalk: 'musetalk-1.5 (GPU 推荐)',
+        optBackendQuickTalk: 'quicktalk (非商用研究)',
+        optBackendW2L256: 'wav2lip-256 (非商用研究)',
+        optBackendW2L384: 'wav2lip-384 (非商用研究)',
+        ttsLabel: '语音',
+        optTtsOff: 'off (静音字幕)',
+        settingsBtn: 'LLM 设置',
+        connConnecting: '连接中',
+        connConnected: '已连接',
+        connDisconnected: '已断开',
+        connError: '连接异常',
+        connInitFailed: '初始化失败',
+        noKeyText: '未检测到 LLM Key，点击右上角「LLM 设置」填入 OpenAI 兼容 Key（或指向本地 Ollama），也可以直接免 Key 体验 9 态动作：',
+        rehearsalBannerBtn: '本地演练（免 LLM Key）',
+        fsmTitle: '5 核心情绪 + 可选 thinking（9 态变体）直测 / 状态机调试条',
+        chatPanelTitle: '对话与实时净化字幕',
+        quickHappyLabel: '做个开心表情',
+        quickHappyPrompt: '做个开心的表情，并介绍一下 TalkAlive',
+        quickTimeLabel: '查一下当前时间',
+        quickTimePrompt: '帮我查一下当前时间',
+        rehearsalInlineBtn: '本地演练',
+        welcomeHtml: '欢迎体验 <strong class="text-slate-200">TalkAlive</strong>。所有 <code class="text-sky-400">[emo:*]</code> 控制标签与 Emoji 都会在流式阶段被彻底剥离，仅驱动动作状态机而不进入 TTS 与字幕。',
+        asrOff: 'ASR 已关闭',
+        asrOffTitle: 'ASR 已关闭，可纯文字直聊或在配置中开启',
+        asrReady: 'ASR 就绪',
+        asrReadyTitle: '语音识别已就绪',
+        chatPlaceholder: '输入消息，回车发送...',
+        sendBtn: '发送',
+        interruptBtn: '⏹ 打断',
+        settingsModalTitle: 'OpenAI 兼容 LLM 设置（仅存内存，不写盘）',
+        closeBtn: '关闭',
+        lblBaseUrl: 'Base URL（支持 OpenAI / DeepSeek / Qwen / Ollama / vLLM）',
+        lblModel: '模型名称 (Model)',
+        lblApiKey: 'API Key（本地 Ollama 可留空）',
+        voiceHint: '默认主语音为中文（zh-CN-XiaoxiaoNeural）；如需英文语音，可在环境变量设置 EDGE_TTS_VOICE=en-US-AriaNeural。',
+        saveSettingsBtn: '应用配置',
+        rehearsalUserMsg: '（本地演练：展示 5 核心情绪 / 9 态变体 + 工具思考触发）',
+        toolTriggerPrefix: 'Tool 耗时触发 ->',
+        interruptedNotice: '⏹ 已打断播报并立即回到 idle',
+        genericError: '发生错误',
+        workerFallbackPrefix: '无法连接 GPU LiveTalking Worker',
+        workerFallbackSuffix: '，已自动回落到 mock 模式。',
+        initFailedPrefix: '初始化失败',
+      },
+      en: {
+        htmlLang: 'en',
+        pageTitle: 'TalkAlive — Open-Source Real-Time Digital Human Runtime',
+        tagline: 'Talk with Real Motion · Digital Human Runtime',
+        backendLabel: 'Backend',
+        optBackendMock: 'mock (CPU Only)',
+        optBackendMuseTalk: 'musetalk-1.5 (GPU Default)',
+        optBackendQuickTalk: 'quicktalk (Research Only)',
+        optBackendW2L256: 'wav2lip-256 (Research Only)',
+        optBackendW2L384: 'wav2lip-384 (Research Only)',
+        ttsLabel: 'TTS',
+        optTtsOff: 'off (Silent Subtitles)',
+        settingsBtn: 'LLM Settings',
+        connConnecting: 'Connecting',
+        connConnected: 'Connected',
+        connDisconnected: 'Disconnected',
+        connError: 'Conn Error',
+        connInitFailed: 'Init Failed',
+        noKeyText: 'No LLM API key detected. Open "LLM Settings" in the top-right corner to configure an OpenAI-compatible key (or local Ollama), or try 9-state motion without a key:',
+        rehearsalBannerBtn: 'Local Rehearsal (No Key)',
+        fsmTitle: '5 Core Emotions + Optional thinking (9-State Variants) / FSM Inspector',
+        chatPanelTitle: 'Chat & Sanitized Live Subtitles',
+        quickHappyLabel: 'Happy Intro',
+        quickHappyPrompt: 'Show a happy expression and briefly introduce TalkAlive in English.',
+        quickTimeLabel: 'Check Time',
+        quickTimePrompt: 'What is the current time?',
+        rehearsalInlineBtn: 'Rehearsal',
+        welcomeHtml: 'Welcome to <strong class="text-slate-200">TalkAlive</strong>. All <code class="text-sky-400">[emo:*]</code> control tags and emojis are stripped during streaming so they only drive the motion state machine, never TTS or subtitles.',
+        asrOff: 'ASR Off',
+        asrOffTitle: 'ASR is disabled; chat via text or enable ASR in config',
+        asrReady: 'ASR Ready',
+        asrReadyTitle: 'Speech recognition is ready',
+        chatPlaceholder: 'Type a message and press Enter...',
+        sendBtn: 'Send',
+        interruptBtn: '⏹ Interrupt',
+        settingsModalTitle: 'OpenAI-Compatible LLM Settings (Memory-Only)',
+        closeBtn: 'Close',
+        lblBaseUrl: 'Base URL (OpenAI / DeepSeek / Qwen / Ollama / vLLM)',
+        lblModel: 'Model',
+        lblApiKey: 'API Key (optional for local Ollama)',
+        voiceHint: 'Default TTS voice is Chinese (zh-CN-XiaoxiaoNeural). For English speech, set EDGE_TTS_VOICE=en-US-AriaNeural (or en-US-GuyNeural).',
+        saveSettingsBtn: 'Apply',
+        rehearsalUserMsg: '(Local Rehearsal: 5 core emotions / 9-state variants + tool thinking cue)',
+        toolTriggerPrefix: 'Tool latency triggered ->',
+        interruptedNotice: '⏹ Interrupted playback and snapped back to idle',
+        genericError: 'An error occurred',
+        workerFallbackPrefix: 'Cannot connect to GPU LiveTalking Worker',
+        workerFallbackSuffix: '; automatically fell back to mock mode.',
+        initFailedPrefix: 'Initialization failed',
+      },
+    };
+
     const els = {
+      taglineBadge: document.getElementById('taglineBadge'),
+      backendLabel: document.getElementById('backendLabel'),
       backendSelect: document.getElementById('backendSelect'),
+      optBackendMock: document.getElementById('optBackendMock'),
+      optBackendMuseTalk: document.getElementById('optBackendMuseTalk'),
+      optBackendQuickTalk: document.getElementById('optBackendQuickTalk'),
+      optBackendW2L256: document.getElementById('optBackendW2L256'),
+      optBackendW2L384: document.getElementById('optBackendW2L384'),
+      ttsLabel: document.getElementById('ttsLabel'),
       ttsSelect: document.getElementById('ttsSelect'),
+      optTtsOff: document.getElementById('optTtsOff'),
       settingsBtn: document.getElementById('settingsBtn'),
+      langZhBtn: document.getElementById('langZhBtn'),
+      langEnBtn: document.getElementById('langEnBtn'),
       settingsModal: document.getElementById('settingsModal'),
+      settingsModalTitle: document.getElementById('settingsModalTitle'),
       closeSettingsBtn: document.getElementById('closeSettingsBtn'),
+      lblBaseUrl: document.getElementById('lblBaseUrl'),
+      lblModel: document.getElementById('lblModel'),
+      lblApiKey: document.getElementById('lblApiKey'),
+      voiceHintText: document.getElementById('voiceHintText'),
       saveSettingsBtn: document.getElementById('saveSettingsBtn'),
       cfgBaseUrl: document.getElementById('cfgBaseUrl'),
       cfgModel: document.getElementById('cfgModel'),
@@ -179,20 +308,37 @@
       connIndicator: document.getElementById('connIndicator'),
       connText: document.getElementById('connText'),
       noKeyBanner: document.getElementById('noKeyBanner'),
+      noKeyText: document.getElementById('noKeyText'),
       rehearsalBannerBtn: document.getElementById('rehearsalBannerBtn'),
       rehearsalInlineBtn: document.getElementById('rehearsalInlineBtn'),
       avatarVideo: document.getElementById('avatarVideo'),
       avatarCanvas: document.getElementById('avatarCanvas'),
       emoBadge: document.getElementById('emoBadge'),
       latencyBadge: document.getElementById('latencyBadge'),
+      fsmTitle: document.getElementById('fsmTitle'),
       fsmInspector: document.getElementById('fsmInspector'),
       emotionChips: document.getElementById('emotionChips'),
+      chatPanelTitle: document.getElementById('chatPanelTitle'),
+      quickPromptHappy: document.getElementById('quickPromptHappy'),
+      quickPromptTime: document.getElementById('quickPromptTime'),
+      welcomeNotice: document.getElementById('welcomeNotice'),
       chatLog: document.getElementById('chatLog'),
       chatInput: document.getElementById('chatInput'),
       sendBtn: document.getElementById('sendBtn'),
       interruptBtn: document.getElementById('interruptBtn'),
       micBtn: document.getElementById('micBtn'),
     };
+
+    let currentLang = (() => {
+      try {
+        return localStorage.getItem(LANG_STORAGE_KEY) === 'en' ? 'en' : 'zh';
+      } catch {
+        return 'zh';
+      }
+    })();
+    let connStateKey = 'connConnecting';
+    let connOk = false;
+    let asrActive = false;
 
     let sessionId = null;
     let ws = null;
@@ -205,9 +351,74 @@
     let virtualSamples = 0;
     let ttsEnabled = true;
 
-    function setConnection(ok, label) {
+    function t(key) {
+      return (I18N[currentLang] || I18N.zh)[key] || key;
+    }
+
+    function applyLanguage(lang) {
+      currentLang = lang === 'en' ? 'en' : 'zh';
+      try {
+        localStorage.setItem(LANG_STORAGE_KEY, currentLang);
+      } catch {
+        // ignore storage restrictions
+      }
+      const dict = I18N[currentLang];
+      document.documentElement.lang = dict.htmlLang;
+      document.title = dict.pageTitle;
+      els.taglineBadge.textContent = dict.tagline;
+      els.backendLabel.textContent = dict.backendLabel;
+      els.optBackendMock.textContent = dict.optBackendMock;
+      els.optBackendMuseTalk.textContent = dict.optBackendMuseTalk;
+      els.optBackendQuickTalk.textContent = dict.optBackendQuickTalk;
+      els.optBackendW2L256.textContent = dict.optBackendW2L256;
+      els.optBackendW2L384.textContent = dict.optBackendW2L384;
+      els.ttsLabel.textContent = dict.ttsLabel;
+      els.optTtsOff.textContent = dict.optTtsOff;
+      els.settingsBtn.textContent = dict.settingsBtn;
+      els.noKeyText.textContent = dict.noKeyText;
+      els.rehearsalBannerBtn.textContent = dict.rehearsalBannerBtn;
+      els.fsmTitle.textContent = dict.fsmTitle;
+      els.chatPanelTitle.textContent = dict.chatPanelTitle;
+      els.quickPromptHappy.textContent = dict.quickHappyLabel;
+      els.quickPromptHappy.dataset.prompt = dict.quickHappyPrompt;
+      els.quickPromptTime.textContent = dict.quickTimeLabel;
+      els.quickPromptTime.dataset.prompt = dict.quickTimePrompt;
+      els.rehearsalInlineBtn.textContent = dict.rehearsalInlineBtn;
+      if (els.welcomeNotice) {
+        els.welcomeNotice.innerHTML = dict.welcomeHtml;
+      }
+      els.chatInput.placeholder = dict.chatPlaceholder;
+      els.sendBtn.textContent = dict.sendBtn;
+      els.interruptBtn.textContent = dict.interruptBtn;
+      els.settingsModalTitle.textContent = dict.settingsModalTitle;
+      els.closeSettingsBtn.textContent = dict.closeBtn;
+      els.lblBaseUrl.textContent = dict.lblBaseUrl;
+      els.lblModel.textContent = dict.lblModel;
+      els.lblApiKey.textContent = dict.lblApiKey;
+      els.voiceHintText.textContent = dict.voiceHint;
+      els.saveSettingsBtn.textContent = dict.saveSettingsBtn;
+
+      if (asrActive) {
+        els.micBtn.textContent = dict.asrReady;
+        els.micBtn.title = dict.asrReadyTitle;
+      } else {
+        els.micBtn.textContent = dict.asrOff;
+        els.micBtn.title = dict.asrOffTitle;
+      }
+      els.connText.textContent = dict[connStateKey] || dict.connConnecting;
+
+      const activeBtnCls = 'px-2 py-1 rounded-md text-[11px] font-semibold transition bg-sky-500 text-slate-950';
+      const idleBtnCls = 'px-2 py-1 rounded-md text-[11px] font-semibold transition text-slate-300 hover:text-slate-100';
+      els.langZhBtn.className = currentLang === 'zh' ? activeBtnCls : idleBtnCls;
+      els.langEnBtn.className = currentLang === 'en' ? activeBtnCls : idleBtnCls;
+      media?.setLang(currentLang);
+    }
+
+    function setConnection(ok, stateKey) {
+      connOk = ok;
+      connStateKey = stateKey;
       els.connIndicator.className = `w-2 h-2 rounded-full ${ok ? 'bg-emerald-400' : 'bg-rose-400'}`;
-      els.connText.textContent = label;
+      els.connText.textContent = t(stateKey);
     }
 
     function appendMessage(role, content, badge = '') {
@@ -283,9 +494,9 @@
     function connectWebSocket() {
       const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
       ws = new WebSocket(`${proto}//${location.host}/ws/chat/${encodeURIComponent(sessionId)}`);
-      ws.onopen = () => setConnection(true, '已连接');
-      ws.onclose = () => setConnection(false, '已断开');
-      ws.onerror = () => setConnection(false, '连接异常');
+      ws.onopen = () => setConnection(true, 'connConnected');
+      ws.onclose = () => setConnection(false, 'connDisconnected');
+      ws.onerror = () => setConnection(false, 'connError');
       ws.onmessage = (evt) => {
         const msg = JSON.parse(evt.data);
         const kind = msg.kind;
@@ -300,7 +511,7 @@
             emo: meta.emo,
           });
           if (meta.source === 'tool') {
-            appendMessage('tool', `Tool 耗时触发 -> [emo: ${meta.emo}]`);
+            appendMessage('tool', `${t('toolTriggerPrefix')} [emo: ${meta.emo}]`);
           }
         } else if (kind === 'delta') {
           if (!activeBubble) {
@@ -328,11 +539,11 @@
           media.stopAudio();
           controller.interrupt(activeTurnId, { hard: true });
           activeBubble = null;
-          appendMessage('tool', '⏹ 已打断播报并立即回到 idle');
+          appendMessage('tool', t('interruptedNotice'));
         } else if (kind === 'error') {
           stopVirtualPlayback();
           activeBubble = null;
-          appendMessage('error', msg.text || '发生错误');
+          appendMessage('error', msg.text || t('genericError'));
         } else if (kind === 'config.updated') {
           els.noKeyBanner.classList.toggle('hidden', Boolean(meta.has_llm_key));
         }
@@ -347,7 +558,7 @@
       turnStartedAt = performance.now();
       controller.begin(activeTurnId);
       appendMessage('user', clean);
-      ws.send(JSON.stringify({ type: 'chat', turn_id: activeTurnId, text: clean }));
+      ws.send(JSON.stringify({ type: 'chat', turn_id: activeTurnId, text: clean, lang: currentLang }));
       els.chatInput.value = '';
     }
 
@@ -357,8 +568,15 @@
       activeBubble = null;
       turnStartedAt = performance.now();
       controller.begin(activeTurnId);
-      appendMessage('user', '（本地演练：展示 9 态动作 + 工具思考触发）');
-      ws.send(JSON.stringify({ type: 'rehearsal', turn_id: activeTurnId, thinking_delay_ms: 550 }));
+      appendMessage('user', t('rehearsalUserMsg'));
+      ws.send(
+        JSON.stringify({
+          type: 'rehearsal',
+          turn_id: activeTurnId,
+          thinking_delay_ms: 550,
+          lang: currentLang,
+        }),
+      );
     }
 
     function triggerInterrupt() {
@@ -371,6 +589,7 @@
     }
 
     async function bootstrap() {
+      applyLanguage(currentLang);
       const st = await (await fetch('/api/v1/status')).json();
       els.backendSelect.value = st.active.lipsync;
       els.ttsSelect.value = st.active.tts;
@@ -379,19 +598,16 @@
       els.cfgModel.value = st.llm.model || '';
       els.noKeyBanner.classList.toggle('hidden', Boolean(st.has_llm_key));
 
-      if (st.active.asr === 'off') {
-        els.micBtn.disabled = true;
-        els.micBtn.title = 'ASR 已关闭，可纯文字直聊或在配置中开启';
-      } else {
-        els.micBtn.disabled = false;
-        els.micBtn.textContent = 'ASR 就绪';
-      }
+      asrActive = st.active.asr !== 'off';
+      els.micBtn.disabled = !asrActive;
+      applyLanguage(currentLang);
 
       media = new TalkAliveMediaClient({
         videoEl: els.avatarVideo,
         canvasEl: els.avatarCanvas,
         manifest: st.demo_avatar,
         iceServers: st.ice_servers,
+        lang: currentLang,
       });
 
       const sessResp = await fetch('/api/v1/session', {
@@ -415,6 +631,9 @@
     }
 
     // Event bindings
+    els.langZhBtn.onclick = () => applyLanguage('zh');
+    els.langEnBtn.onclick = () => applyLanguage('en');
+
     els.sendBtn.onclick = () => sendChat(els.chatInput.value);
     els.chatInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey) {
@@ -427,7 +646,7 @@
     els.rehearsalInlineBtn.onclick = triggerRehearsal;
 
     for (const btn of document.querySelectorAll('.quick-prompt')) {
-      btn.onclick = () => sendChat(btn.dataset.prompt);
+      btn.onclick = () => sendChat(btn.dataset.prompt || '');
     }
 
     els.settingsBtn.onclick = () => els.settingsModal.classList.remove('hidden');
@@ -471,7 +690,7 @@
         try {
           await media.connectWebRTC(sessionId);
         } catch (err) {
-          appendMessage('error', `无法连接 GPU LiveTalking Worker（${err.message}），已自动回落到 mock 模式。`);
+          appendMessage('error', `${t('workerFallbackPrefix')} (${err.message})${t('workerFallbackSuffix')}`);
           els.backendSelect.value = 'mock';
           media.disconnectWebRTC();
         }
@@ -479,8 +698,8 @@
     };
 
     bootstrap().catch((err) => {
-      setConnection(false, '初始化失败');
-      appendMessage('error', `初始化失败: ${err.message}`);
+      setConnection(false, 'connInitFailed');
+      appendMessage('error', `${t('initFailedPrefix')}: ${err.message}`);
     });
   </script>
 </body>

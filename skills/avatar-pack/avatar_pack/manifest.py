@@ -17,6 +17,9 @@ def build_manifest(
     adapter_report: dict[str, Any] | None = None,
     adapter_verify: dict[str, Any] | None = None,
     provider_kind: str = "local_import",
+    idle_source: str = "procedural_idle",
+    seam_lock_frames: int = 10,
+    anchor_method: str = "median_composite",
 ) -> dict[str, Any]:
     pack_dir = Path(pack_dir).expanduser().resolve()
     anchor = pack_dir / "anchors" / "common_anchor.png"
@@ -30,7 +33,7 @@ def build_manifest(
         states.append(
             {
                 "state_id": state,
-                "source_kind": "procedural_idle" if state == "idle" else provider_kind,
+                "source_kind": idle_source if state == "idle" else provider_kind,
                 "path": str(clip.relative_to(pack_dir)),
                 "sha256": sha256_file(clip),
                 "bytes": clip.stat().st_size,
@@ -39,7 +42,7 @@ def build_manifest(
                 "height": info.height,
                 "first_frame_type": "I",
                 "last_frame_type": "I",
-                "seam_lock_frames": 6,
+                "seam_lock_frames": seam_lock_frames,
                 "metrics": {
                     "first_ssim": metrics.get("anchor_ssim_first"),
                     "last_ssim": metrics.get("anchor_ssim_last"),
@@ -61,7 +64,8 @@ def build_manifest(
         "anchor": {
             "path": "anchors/common_anchor.png",
             "sha256": sha256_file(anchor),
-            "derivation_method": "median_composite",
+            "derivation_method": anchor_method,
+            "source_clip_ids": [s for s in STATE_ORDER if s != "idle"],
         },
         "states": states,
         "emotion_routing": {

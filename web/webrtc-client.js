@@ -6,24 +6,25 @@
  */
 
 const STATE_PALETTE = {
-  demo_idle: { label: 'idle · 呼吸待机', accent: '#38bdf8', glow: 'rgba(56,189,248,0.22)', mouth: 0.08, tilt: 0, handL: 0, handR: 0 },
-  demo_welcome: { label: 'welcome · 热情欢迎', accent: '#34d399', glow: 'rgba(52,211,153,0.28)', mouth: 0.45, tilt: -0.04, handL: 0.3, handR: 0.85 },
-  demo_thinking: { label: 'thinking · 思考中', accent: '#fbbf24', glow: 'rgba(251,191,36,0.28)', mouth: 0.14, tilt: 0.08, handL: 0.15, handR: 0.65 },
-  demo_explain_base: { label: 'explain_base · 基础讲解', accent: '#60a5fa', glow: 'rgba(96,165,250,0.25)', mouth: 0.42, tilt: 0, handL: 0.35, handR: 0.35 },
-  demo_explain_left: { label: 'explain_left · 左向讲解', accent: '#818cf8', glow: 'rgba(129,140,248,0.28)', mouth: 0.44, tilt: -0.07, handL: 0.85, handR: 0.2 },
-  demo_explain_right: { label: 'explain_right · 右向讲解', accent: '#a78bfa', glow: 'rgba(167,139,250,0.28)', mouth: 0.44, tilt: 0.07, handL: 0.2, handR: 0.85 },
-  demo_explain: { label: 'explain · 强调讲解', accent: '#f472b6', glow: 'rgba(244,114,182,0.30)', mouth: 0.55, tilt: -0.02, handL: 0.8, handR: 0.8 },
-  demo_happy: { label: 'happy · 开心微笑', accent: '#fb7185', glow: 'rgba(251,113,133,0.32)', mouth: 0.62, tilt: -0.03, handL: 0.5, handR: 0.5 },
-  demo_nod: { label: 'nod · 点头认可', accent: '#2dd4bf', glow: 'rgba(45,212,191,0.26)', mouth: 0.28, tilt: 0, handL: 0.1, handR: 0.1 },
+  demo_idle: { label: 'idle · 呼吸待机', labelEn: 'idle · Breathing', accent: '#38bdf8', glow: 'rgba(56,189,248,0.22)', mouth: 0.08, tilt: 0, handL: 0, handR: 0 },
+  demo_welcome: { label: 'welcome · 热情欢迎', labelEn: 'welcome · Greeting', accent: '#34d399', glow: 'rgba(52,211,153,0.28)', mouth: 0.45, tilt: -0.04, handL: 0.3, handR: 0.85 },
+  demo_thinking: { label: 'thinking · 思考中', labelEn: 'thinking · Pondering', accent: '#fbbf24', glow: 'rgba(251,191,36,0.28)', mouth: 0.14, tilt: 0.08, handL: 0.15, handR: 0.65 },
+  demo_explain_base: { label: 'explain_base · 基础讲解', labelEn: 'explain_base · Explain', accent: '#60a5fa', glow: 'rgba(96,165,250,0.25)', mouth: 0.42, tilt: 0, handL: 0.35, handR: 0.35 },
+  demo_explain_left: { label: 'explain_left · 左向讲解', labelEn: 'explain_left · Gesture Left', accent: '#818cf8', glow: 'rgba(129,140,248,0.28)', mouth: 0.44, tilt: -0.07, handL: 0.85, handR: 0.2 },
+  demo_explain_right: { label: 'explain_right · 右向讲解', labelEn: 'explain_right · Gesture Right', accent: '#a78bfa', glow: 'rgba(167,139,250,0.28)', mouth: 0.44, tilt: 0.07, handL: 0.2, handR: 0.85 },
+  demo_explain: { label: 'explain · 强调讲解', labelEn: 'explain · Emphasis', accent: '#f472b6', glow: 'rgba(244,114,182,0.30)', mouth: 0.55, tilt: -0.02, handL: 0.8, handR: 0.8 },
+  demo_happy: { label: 'happy · 开心微笑', labelEn: 'happy · Smile', accent: '#fb7185', glow: 'rgba(251,113,133,0.32)', mouth: 0.62, tilt: -0.03, handL: 0.5, handR: 0.5 },
+  demo_nod: { label: 'nod · 点头认可', labelEn: 'nod · Acknowledge', accent: '#2dd4bf', glow: 'rgba(45,212,191,0.26)', mouth: 0.28, tilt: 0, handL: 0.1, handR: 0.1 },
 };
 
 export class TalkAliveMediaClient {
-  constructor({ videoEl, canvasEl, manifest = {}, iceServers = [] }) {
+  constructor({ videoEl, canvasEl, manifest = {}, iceServers = [], lang = 'zh' }) {
     this.videoEl = videoEl;
     this.canvasEl = canvasEl;
     this.ctx = canvasEl.getContext('2d');
     this.manifest = manifest;
     this.iceServers = iceServers;
+    this.lang = lang === 'en' ? 'en' : 'zh';
 
     this.mode = 'mock';
     this.currentAvatarId = 'demo_idle';
@@ -47,6 +48,10 @@ export class TalkAliveMediaClient {
       }
     }
     return null;
+  }
+
+  setLang(lang) {
+    this.lang = lang === 'en' ? 'en' : 'zh';
   }
 
   setSpeaking(isSpeaking) {
@@ -309,10 +314,14 @@ export class TalkAliveMediaClient {
     ctx.fillStyle = 'rgba(226,232,240,0.78)';
     ctx.font = '600 13px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('Mock 9-State Live Visualizer (CPU Only)', cx, h - 78);
+    ctx.fillText(
+      this.lang === 'en' ? 'Mock 9-State Live Visualizer (CPU Only)' : 'Mock 9 态实时演示画布（纯 CPU）',
+      cx,
+      h - 78,
+    );
     ctx.fillStyle = style.accent;
     ctx.font = '12px ui-monospace, SFMono-Regular, monospace';
-    ctx.fillText(style.label, cx, h - 58);
+    ctx.fillText(this.lang === 'en' ? style.labelEn : style.label, cx, h - 58);
     ctx.textAlign = 'start';
   }
 }

@@ -116,18 +116,44 @@ def _serialize_event(ev: AgentEvent) -> dict[str, Any]:
     return {"kind": ev.kind, "text": ev.text, "metadata": ev.metadata}
 
 
+def _normalize_lang(lang: str | None) -> str:
+    raw = str(lang or "zh").strip().lower()
+    return "en" if raw.startswith("en") else "zh"
+
+
 async def _run_local_rehearsal(
     state: RuntimeState,
     rec: SessionRecord,
     turn_id: str,
     thinking_delay_ms: int = 550,
+    lang: str = "zh",
 ) -> AsyncIterator[AgentEvent]:
-    """Deterministic zero-key local rehearsal exercising 9-state [emo:*] + tool thinking + clean text."""
+    """Deterministic zero-key local rehearsal exercising 5 core emotions / 9-state [emo:*] + tool thinking + clean text."""
     profile = state.profile
-    steps: list[tuple[str, str, str]] = [
-        ("welcome", "你好！欢迎来到 TalkAlive 开源实时数字人引擎。", "llm"),
-        ("explain", "当前运行在零显卡 Mock 模式，六个核心模块全部支持按需热插拔。", "llm"),
-    ]
+    resolved_lang = _normalize_lang(lang)
+    if resolved_lang == "en":
+        steps: list[tuple[str, str, str]] = [
+            ("welcome", "Hello! Welcome to TalkAlive, the open-source real-time digital human runtime. ", "llm"),
+            ("explain", "We are running in zero-GPU Mock mode with all 6 core modules pluggable on demand. ", "llm"),
+        ]
+        followups: list[tuple[str, str]] = [
+            (
+                "explain",
+                "The canvas on the left syncs 5 core emotions, 9-state variant rotation, and the N-1 frame-anchor state machine; ",
+            ),
+            ("nod", "the right panel streams sanitized spoken subtitles and tool calls in real time. "),
+            ("happy", "Rehearsal complete! Click Interrupt anytime to snap back to idle breathing."),
+        ]
+    else:
+        steps = [
+            ("welcome", "你好！欢迎来到 TalkAlive 开源实时数字人引擎。", "llm"),
+            ("explain", "当前运行在零显卡 Mock 模式，六个核心模块全部支持按需热插拔。", "llm"),
+        ]
+        followups = [
+            ("explain", "左侧画布实时同步 5 核心情绪与 9 态变体轮换、N-1 帧锚点防抖状态机；"),
+            ("nod", "右侧实时呈现净化后的口语字幕与工具调用过程。"),
+            ("happy", "演练完成！你也可以随时点击下方打断按钮，测试秒级回到呼吸待机态。"),
+        ]
     seq = 0
     for emo, text, source in steps:
         seq += 1
@@ -135,9 +161,16 @@ async def _run_local_rehearsal(
         await rec.lipsync.set_avatar(avatar_id, immediate=(seq == 1))
         yield AgentEvent(
             kind="avatar.emotion",
-            metadata={"emo": emo, "source": source, "seq": seq, "turn_id": turn_id, "avatar_id": avatar_id},
+            metadata={
+                "emo": emo,
+                "source": source,
+                "seq": seq,
+                "turn_id": turn_id,
+                "avatar_id": avatar_id,
+                "lang": resolved_lang,
+            },
         )
-        yield AgentEvent(kind="delta", text=text, metadata={"turn_id": turn_id})
+        yield AgentEvent(kind="delta", text=text, metadata={"turn_id": turn_id, "lang": resolved_lang})
         await asyncio.sleep(0.05)
 
     # Simulate a tool call exceeding thinking_trigger_ms
@@ -159,6 +192,7 @@ async def _run_local_rehearsal(
             "turn_id": turn_id,
             "tool": "get_current_time",
             "avatar_id": think_avatar,
+            "lang": resolved_lang,
         },
     )
     tool_res = await state.tools.execute("get_current_time", {}, tool_call_id="demo_tc_1")
@@ -175,11 +209,6 @@ async def _run_local_rehearsal(
         },
     )
 
-    followups = [
-        ("explain", "左侧画布实时同步 5 核心情绪与 9 态变体轮换、N-1 帧锚点防抖状态机；"),
-        ("nod", "右侧实时呈现净化后的口语字幕与工具调用过程。"),
-        ("happy", "演练完成！你也可以随时点击下方打断按钮，测试秒级回到呼吸待机态。"),
-    ]
     full_parts = [s[1] for s in steps]
     for emo, text in followups:
         seq += 1
@@ -187,9 +216,16 @@ async def _run_local_rehearsal(
         await rec.lipsync.set_avatar(avatar_id, immediate=False)
         yield AgentEvent(
             kind="avatar.emotion",
-            metadata={"emo": emo, "source": "llm", "seq": seq, "turn_id": turn_id, "avatar_id": avatar_id},
+            metadata={
+                "emo": emo,
+                "source": "llm",
+                "seq": seq,
+                "turn_id": turn_id,
+                "avatar_id": avatar_id,
+                "lang": resolved_lang,
+            },
         )
-        yield AgentEvent(kind="delta", text=text, metadata={"turn_id": turn_id})
+        yield AgentEvent(kind="delta", text=text, metadata={"turn_id": turn_id, "lang": resolved_lang})
         full_parts.append(text)
         await asyncio.sleep(0.05)
 
@@ -197,7 +233,7 @@ async def _run_local_rehearsal(
     yield AgentEvent(
         kind="completed",
         text=full_text,
-        metadata={"turn_id": turn_id, "text_chars": len(full_text)},
+        metadata={"turn_id": turn_id, "text_chars": len(full_text), "lang": resolved_lang},
     )
 
 
@@ -232,6 +268,12 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
 
     @app.get("/api/v1/status")
     def status() -> dict[str, Any]:
+        active_tts = state.config.active_tts_provider
+        tts_voice = (
+            state.config.tts.edge_tts.voice
+            if active_tts == "edge_tts"
+            else (state.config.tts.openai_tts.voice if active_tts == "openai_tts" else "")
+        )
         return {
             "version": "0.1.0",
             "has_llm_key": state.llm.is_configured,
@@ -240,10 +282,14 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
                 "base_url": state.llm.base_url,
                 "model": state.llm.model,
             },
+            "tts": {
+                "provider": active_tts,
+                "voice": tts_voice,
+            },
             "active": {
                 "asr": state.config.active_asr_provider,
                 "llm": state.config.llm.provider,
-                "tts": state.config.active_tts_provider,
+                "tts": active_tts,
                 "lipsync": state.config.lipsync.backend,
                 "knowledge": state.config.active_knowledge_provider,
                 "tools": "default" if state.config.tools.enabled else "off",
@@ -399,7 +445,7 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
         return Response(status_code=204)
 
     @app.post("/api/v1/demo/rehearsal")
-    async def demo_rehearsal_http(session_id: str | None = None) -> dict[str, Any]:
+    async def demo_rehearsal_http(session_id: str | None = None, lang: str = "zh") -> dict[str, Any]:
         if session_id and session_id in state.sessions:
             rec = state.sessions[session_id]
         else:
@@ -408,8 +454,12 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
             rec = SessionRecord(session_id=ls_sess.session_id, lipsync=ls_sess)
             state.sessions[ls_sess.session_id] = rec
         turn_id = f"rehearsal-{secrets.token_hex(4)}"
-        events = [_serialize_event(ev) async for ev in _run_local_rehearsal(state, rec, turn_id, thinking_delay_ms=20)]
-        return {"session_id": rec.session_id, "turn_id": turn_id, "events": events}
+        resolved_lang = _normalize_lang(lang)
+        events = [
+            _serialize_event(ev)
+            async for ev in _run_local_rehearsal(state, rec, turn_id, thinking_delay_ms=20, lang=resolved_lang)
+        ]
+        return {"session_id": rec.session_id, "turn_id": turn_id, "lang": resolved_lang, "events": events}
 
     @app.websocket("/ws/chat/{session_id}")
     async def ws_chat(websocket: WebSocket, session_id: str) -> None:
@@ -455,10 +505,16 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
                 if rec.active_turn_id == turn_id:
                     rec.active_turn_id = None
 
-        async def _run_rehearsal_stream(turn_id: str, thinking_delay_ms: int) -> None:
+        async def _run_rehearsal_stream(turn_id: str, thinking_delay_ms: int, lang: str = "zh") -> None:
             rec.active_turn_id = turn_id
             try:
-                async for ev in _run_local_rehearsal(state, rec, turn_id, thinking_delay_ms=thinking_delay_ms):
+                async for ev in _run_local_rehearsal(
+                    state,
+                    rec,
+                    turn_id,
+                    thinking_delay_ms=thinking_delay_ms,
+                    lang=lang,
+                ):
                     await _send(_serialize_event(ev))
             except asyncio.CancelledError:
                 return
@@ -522,7 +578,8 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
                         rec.active_task.cancel()
                     turn_id = str(msg.get("turn_id") or f"rehearsal-{secrets.token_hex(4)}")
                     delay_ms = int(msg.get("thinking_delay_ms", 550))
-                    rec.active_task = asyncio.create_task(_run_rehearsal_stream(turn_id, delay_ms))
+                    lang = _normalize_lang(msg.get("lang"))
+                    rec.active_task = asyncio.create_task(_run_rehearsal_stream(turn_id, delay_ms, lang))
                 elif msg_type == "chat":
                     text = str(msg.get("text") or "").strip()
                     if not text:
@@ -531,12 +588,18 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
                         await pipeline.barge_in(session_id, turn_id=rec.active_turn_id)
                         rec.active_task.cancel()
                     turn_id = str(msg.get("turn_id") or f"turn-{secrets.token_hex(4)}")
+                    lang = _normalize_lang(msg.get("lang"))
                     if not state.llm.is_configured:
+                        no_key_msg = (
+                            "No LLM API Key detected. Open LLM Settings in the top-right corner to enter an OpenAI-compatible key (or point to local Ollama), or click Local Rehearsal to try 9-state motions without a key."
+                            if lang == "en"
+                            else "未检测到 LLM Key。请在右上角填入 OpenAI 兼容 API Key（或指向本地 Ollama），或点击「本地演练」免 Key 体验 9 态动作。"
+                        )
                         await _send(
                             {
                                 "kind": "error",
-                                "text": "未检测到 LLM Key。请在右上角填入 OpenAI 兼容 API Key（或指向本地 Ollama），或点击「本地演练」免 Key 体验 9 态动作。",
-                                "metadata": {"turn_id": turn_id, "code": "NO_LLM_KEY"},
+                                "text": no_key_msg,
+                                "metadata": {"turn_id": turn_id, "code": "NO_LLM_KEY", "lang": lang},
                             }
                         )
                         continue
