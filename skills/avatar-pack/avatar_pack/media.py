@@ -136,7 +136,10 @@ def _keyframe_flags(path: str | Path) -> list[bool]:
         raise RuntimeFailure(f"ffprobe keyframe check failed: {proc.stderr.strip()[:800]}")
     flags: list[bool] = []
     for line in proc.stdout.splitlines():
-        value = line.split(",", 1)[0].strip()
+        # ffprobe 4.4.2 emits `1H.26[45] User Data Unregistered SEI message`
+        # (no comma) while newer builds emit `1,H.26[45] ...`. Read the
+        # leading key_frame digit and keep side-data lines in frame order.
+        value = line.strip()[:1]
         if value in {"0", "1"}:
             flags.append(value == "1")
     return flags

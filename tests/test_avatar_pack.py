@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import shutil
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -18,7 +19,7 @@ from avatar_pack.adapter import DEFAULT_ENDPOINT_BLEND, export_adapter, verify_a
 from avatar_pack.bake import bake_pack, verify_baked_avatar
 from avatar_pack.cli import main as cli_main
 from avatar_pack.errors import InputError, RuntimeFailure
-from avatar_pack.media import DEFAULT_CRF, encoding_args, read_frames, write_frames
+from avatar_pack.media import DEFAULT_CRF, encoding_args, keyframe_indices, read_frames, write_frames
 from avatar_pack.pipeline import Pipeline
 from avatar_pack.providers import (
     HttpTemplateProvider,
@@ -515,6 +516,31 @@ def test_stage_build_prefers_real_dynamic_idle_and_exports_scheme_a_fragment(tmp
     assert fb_states["idle"]["source_kind"] == "procedural_idle"
     assert fb_states["idle"]["seam_lock_frames"] == 10
     assert fb_manifest["anchor"]["derivation_method"] == "explicit_anchor"
+
+
+def test_keyframe_indices_accept_ffprobe44_sei_side_data_and_legacy_output(monkeypatch: pytest.MonkeyPatch):
+    """Regression: ffprobe 4.4.2 prints `1H.26[45] ...` with no comma; 12 splice boundaries must stay keyframed."""
+    segments, segment_frames = 12, 24
+    total_frames = segments * segment_frames
+    boundaries = [i * segment_frames for i in range(segments)]  # 0,24,...,264
+    expected = boundaries + [total_frames - 1]  # final frame is a forced I-frame too
+
+    sei_line = "1H.26[45] User Data Unregistered SEI message"
+    ffprobe44_lines = [
+        sei_line if idx in boundaries else ("1" if idx == total_frames - 1 else "0")
+        for idx in range(total_frames)
+    ]
+    legacy_lines = ["1" if idx in expected else "0" for idx in range(total_frames)]
+
+    monkeypatch.setattr("avatar_pack.media._require", lambda name: name)
+    for payload, case in ((ffprobe44_lines, "ffprobe44-sei"), (legacy_lines, "legacy-plain")):
+        def fake_run(cmd, *, timeout=None, _payload="\n".join(payload) + "\n"):
+            return subprocess.CompletedProcess(cmd, 0, stdout=_payload, stderr="")
+
+        monkeypatch.setattr("avatar_pack.media.run", fake_run)
+        indices = keyframe_indices("splice_verify.mp4")
+        assert indices == expected, f"{case}: expected all 12 boundaries + final I-frame, got {indices}"
+        assert splice_boundaries_are_keyframes(indices, segment_frames, segments) is True, case
 
 
 def test_splice_keyframe_gate_checks_boundaries_not_ffmpeg_gop_count():
