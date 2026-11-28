@@ -42,7 +42,7 @@ from avatars.auto_choreography import AutoAvatarChoreographer
 from utils.image import mirror_index, read_imgs
 from utils.logger import logger
 
-RESTING_POSES = ("nod", "thinking", "explain_base", "serious", "apologetic")
+RESTING_POSES = ("nod", "thinking", "serious", "apologetic")
 
 
 @dataclass

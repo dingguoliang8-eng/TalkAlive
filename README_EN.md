@@ -47,7 +47,7 @@
 
 | Demo Clip | Specs | What It Shows | Watch |
 | :--- | :--- | :--- | :--- |
-| **🎙️ RTX 4090 D Full Live Demo (with Audio)** | 32.6s · 540×960 · 25fps · **Live Voice** | `idle` breathing → `welcome` wave → `explain` gestures → `happy` smile → `thinking` → **instant barge-in back to idle** | [▶ Watch with Audio (`demo-live-gpu.mp4`)](assets/demo/demo-live-gpu.mp4) |
+| **🎙️ RTX 4090 D Full Live Demo (with Audio)** | 23.9s · 540×960 · 25fps · **Live Voice** | `idle` breathing → `welcome` wave → `explain` N-1 frame-anchor transition → `happy` smile → mid-sentence **6ms barge-in back to idle** | [▶ Watch with Audio (`demo-live-gpu.mp4`)](assets/demo/demo-live-gpu.mp4) |
 | **⚡ 5-Emotion Quick Showcase** | 11.5s · 540×960 · 25fps · Silent | 5 core emotions, 4 `explain` variant rotations, interrupt back to idle | [▶ Open Showcase (`demo-showcase.mp4`)](assets/demo/demo-showcase.mp4) |
 | **🧩 All 9 Avatar States** | 7.9s · 540×960 · 25fps · Silent | Full loop overview of `idle / welcome / thinking / explain ×4 / nod / happy` | [▶ Open 9-State Reel (`demo-9states.mp4`)](assets/demo/demo-9states.mp4) |
 

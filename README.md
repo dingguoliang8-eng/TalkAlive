@@ -47,7 +47,7 @@
 
 | 演示视频 | 时长 & 规格 | 展示内容 | 观看入口 |
 | :--- | :--- | :--- | :--- |
-| **🎙️ 4090 D 实机有声完整演示（推荐）** | 32.6s · 540×960 · 25fps · **含真实人声** | `idle` 呼吸待机 → `welcome` 挥手问候 → `explain` 手势讲解 → `happy` 微笑互动 → `thinking` → **秒级打断回待机** | [▶ 点击观看有声原片 (`demo-live-gpu.mp4`)](assets/demo/demo-live-gpu.mp4) |
+| **🎙️ 4090 D 实机有声完整演示（推荐）** | 23.9s · 540×960 · 25fps · **含真实人声** | `idle` 呼吸待机 → `welcome` 挥手问候 → `explain` 帧锚点无痕切态讲解 → `happy` 微笑拍手 → 追问句中 **6ms 实时打断回待机** | [▶ 点击观看有声原片 (`demo-live-gpu.mp4`)](assets/demo/demo-live-gpu.mp4) |
 | **⚡ 5 核心情绪速览** | 11.5s · 540×960 · 25fps · 静音 | 5 核心情绪 + `explain` 4 变体轮换 + 打断回待机 | [▶ 观看速览 (`demo-showcase.mp4`)](assets/demo/demo-showcase.mp4) |
 | **🧩 9 态底片全览** | 7.9s · 540×960 · 25fps · 静音 | `idle` / `welcome` / `thinking` / `explain ×4` / `nod` / `happy` 全部 9 个动作循环 | [▶ 观看全览 (`demo-9states.mp4`)](assets/demo/demo-9states.mp4) |
 

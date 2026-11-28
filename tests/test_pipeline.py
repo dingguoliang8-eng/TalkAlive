@@ -307,3 +307,71 @@ async def test_pipeline_default_thinking_trigger_zero_does_not_auto_interrupt_sl
     events = [ev async for ev in pipeline.run_turn(AgentRequest(session_id="s-z", turn_id="tz", text="查一下"))]
     assert not any(e.kind == "avatar.emotion" and e.metadata.get("source") == "tool" for e in events)
     assert any(e.kind == "tool.end" and e.metadata["thinking_triggered"] is False for e in events)
+
+
+async def test_pipeline_streams_multiple_sentences_in_single_continuous_pcm_turn():
+    """Sentences within one turn must flow into one continuous PCM stream without mid-turn pcm.end gaps."""
+    from runtime.contracts import AudioChunk, PCMFormat
+
+    class StubTTS:
+        def __init__(self) -> None:
+            self.format = PCMFormat()
+
+        async def synthesize(self, text: str, voice: str = ""):
+            yield AudioChunk(data=b"\x01\x00" * 320, format=self.format, seq=0, final=True)
+
+    class RecordingLipSync:
+        def __init__(self) -> None:
+            self.session_id = "rec-1"
+            self.current_avatar_id = "demo_idle"
+            self.events: list[tuple[str, Any]] = []
+
+        async def push_pcm(self, frame: AudioChunk) -> None:
+            self.events.append(("pcm", (len(frame.data), frame.final)))
+
+        async def set_avatar(self, avatar_id: str, *, immediate: bool = False, seq: int | None = None) -> None:
+            self.current_avatar_id = avatar_id
+            self.events.append(("avatar", (avatar_id, immediate)))
+
+        async def cancel(self) -> None:
+            pass
+
+        async def close(self) -> None:
+            pass
+
+    profile = load_emotion_profile()
+    llm = ScriptedLLM(
+        [
+            [
+                LLMEvent(kind="delta", text="[emo:welcome] 你好！"),
+                LLMEvent(kind="delta", text="[emo:explain] 架构很清晰。"),
+                LLMEvent(kind="delta", text="[emo:happy] 欢迎体验！"),
+                LLMEvent(kind="completed"),
+            ]
+        ]
+    )
+    lipsync = RecordingLipSync()
+    pipeline = TurnPipeline(
+        llm=llm,
+        tts_factory=lambda: StubTTS(),
+        knowledge=None,
+        tools=ToolRegistry(enabled=False),
+        emotion_profile=profile,
+    )
+
+    events = [
+        ev
+        async for ev in pipeline.run_turn(
+            AgentRequest(session_id="s-cont", turn_id="t-cont", text="介绍一下"),
+            lipsync_session=lipsync,
+        )
+    ]
+    assert events[-1].kind == "completed"
+    pcm_events = [payload for kind, payload in lipsync.events if kind == "pcm"]
+    # Exactly 3 non-final data pushes followed by 1 turn-level final=True flush
+    assert [final for _, final in pcm_events] == [False, False, False, True]
+    avatar_events = [payload for kind, payload in lipsync.events if kind == "avatar"]
+    assert avatar_events[0][0] == "demo_welcome"
+    assert avatar_events[0][1] is True
+    assert avatar_events[1][1] is False
+    assert avatar_events[2][1] is False

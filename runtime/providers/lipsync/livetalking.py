@@ -98,6 +98,8 @@ class LiveTalkingSession:
         self._pending_drain: tuple[str | None, int] | None = None
         self._turn_seq: int = 0
         self._turn_submitted_samples: int = 0
+        self._turn_consumed_samples: int = 0
+        self._pcm_carry: bytearray = bytearray()
         self._avatar_seq: int = 0
         self._lock = asyncio.Lock()
         self._drain_lock = asyncio.Lock()
@@ -180,6 +182,7 @@ class LiveTalkingSession:
             self._active_turn_id = turn_id or f"turn_{self._active_stream_id}"
             self._turn_seq = 0
             self._turn_submitted_samples = 0
+            self._turn_consumed_samples = 0
             await ws.send(
                 json.dumps(
                     {
@@ -190,6 +193,59 @@ class LiveTalkingSession:
                 )
             )
 
+    async def _wait_for_pcm_window(self, ws: ClientConnection, needed_samples: int) -> bool:
+        """Respect the worker's 32,000-sample sliding playback window via pcm.progress feedback."""
+        stream_id = self._active_stream_id
+        if stream_id is None or self.closed:
+            return False
+        if self._turn_submitted_samples + needed_samples - self._turn_consumed_samples <= PCM_V1_MAX_WINDOW_SAMPLES:
+            return True
+
+        deadline = asyncio.get_running_loop().time() + self._pcm_drain_timeout
+        while self._turn_submitted_samples + needed_samples - self._turn_consumed_samples > PCM_V1_MAX_WINDOW_SAMPLES:
+            if self.closed or self._active_stream_id != stream_id:
+                return False
+            remaining = deadline - asyncio.get_running_loop().time()
+            if remaining <= 0:
+                return False
+            try:
+                raw = await asyncio.wait_for(ws.recv(), min(0.25, remaining))
+            except TimeoutError:
+                continue
+            except Exception:
+                self._pcm_ws = None
+                raise
+            try:
+                event = json.loads(raw) if isinstance(raw, str) else {}
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(event, dict):
+                continue
+            ev_type = event.get("type")
+            if ev_type == "pcm.progress" and event.get("stream_id") == stream_id:
+                consumed = event.get("consumed_samples")
+                if isinstance(consumed, int) and consumed > self._turn_consumed_samples:
+                    self._turn_consumed_samples = consumed
+            elif ev_type == "pcm.drained" and event.get("stream_id") == stream_id:
+                consumed = event.get("consumed_samples")
+                if isinstance(consumed, int) and consumed > self._turn_consumed_samples:
+                    self._turn_consumed_samples = consumed
+                return False
+            elif ev_type == "pcm.rejected":
+                return False
+        return not self.closed and self._active_stream_id == stream_id
+
+    async def _send_pcm_slice(self, ws: ClientConnection, slice_bytes: bytes) -> bool:
+        samples = len(slice_bytes) // 2
+        if samples <= 0:
+            return True
+        if not await self._wait_for_pcm_window(ws, samples):
+            return False
+        await ws.send(pack_pcm_v1_frame(self._turn_seq, slice_bytes))
+        self._turn_seq += 1
+        self._turn_submitted_samples += samples
+        return True
+
     async def push_pcm(self, frame: AudioChunk, *, turn_id: str | None = None) -> None:
         if self.closed:
             return
@@ -197,30 +253,47 @@ class LiveTalkingSession:
             return
         ws = await self.ensure_pcm_ws()
         if frame.data:
-            await self._ensure_turn_started(ws, turn_id=turn_id)
-            for offset in range(0, len(frame.data), PCM_V1_FRAME_BYTES):
-                slice_bytes = frame.data[offset : offset + PCM_V1_FRAME_BYTES]
-                await ws.send(pack_pcm_v1_frame(self._turn_seq, slice_bytes))
-                self._turn_seq += 1
-                self._turn_submitted_samples += len(slice_bytes) // 2
-        if frame.final and self._active_stream_id is not None and self._turn_submitted_samples > 0:
-            await ws.send(
-                json.dumps(
-                    {
-                        "type": "pcm.end",
-                        "turn_id": self._active_turn_id,
-                        "stream_id": self._active_stream_id,
-                        "total_samples": self._turn_submitted_samples,
-                    }
+            self._pcm_carry.extend(frame.data)
+            if len(self._pcm_carry) >= PCM_V1_FRAME_BYTES:
+                await self._ensure_turn_started(ws, turn_id=turn_id)
+                offset = 0
+                total_full = (len(self._pcm_carry) // PCM_V1_FRAME_BYTES) * PCM_V1_FRAME_BYTES
+                while offset < total_full:
+                    slice_bytes = bytes(self._pcm_carry[offset : offset + PCM_V1_FRAME_BYTES])
+                    if not await self._send_pcm_slice(ws, slice_bytes):
+                        self._pcm_carry.clear()
+                        return
+                    offset += PCM_V1_FRAME_BYTES
+                del self._pcm_carry[:total_full]
+        if frame.final:
+            if len(self._pcm_carry) >= 2:
+                aligned = (len(self._pcm_carry) // 2) * 2
+                tail_bytes = bytes(self._pcm_carry[:aligned])
+                self._pcm_carry.clear()
+                await self._ensure_turn_started(ws, turn_id=turn_id)
+                if not await self._send_pcm_slice(ws, tail_bytes):
+                    return
+            else:
+                self._pcm_carry.clear()
+            if self._active_stream_id is not None and self._turn_submitted_samples > 0:
+                await ws.send(
+                    json.dumps(
+                        {
+                            "type": "pcm.end",
+                            "turn_id": self._active_turn_id,
+                            "stream_id": self._active_stream_id,
+                            "total_samples": self._turn_submitted_samples,
+                        }
+                    )
                 )
-            )
-            # Keep the stream identity until the worker confirms pcm.drained;
-            # the next turn must not send pcm.begin on top of a still-active turn.
-            self._pending_drain = (self._active_turn_id, self._active_stream_id)
-            self._active_turn_id = None
-            self._active_stream_id = None
-            self._turn_seq = 0
-            self._turn_submitted_samples = 0
+                # Keep the stream identity until the worker confirms pcm.drained;
+                # the next turn must not send pcm.begin on top of a still-active turn.
+                self._pending_drain = (self._active_turn_id, self._active_stream_id)
+                self._active_turn_id = None
+                self._active_stream_id = None
+                self._turn_seq = 0
+                self._turn_submitted_samples = 0
+                self._turn_consumed_samples = 0
 
     async def set_avatar(
         self,
@@ -281,6 +354,8 @@ class LiveTalkingSession:
             self._pending_drain = None
             self._turn_seq = 0
             self._turn_submitted_samples = 0
+            self._turn_consumed_samples = 0
+            self._pcm_carry.clear()
         async with self._lock:
             resp = await self._client.post(
                 f"{self.base_url}/interrupt_talk",
@@ -295,6 +370,8 @@ class LiveTalkingSession:
             return
         self.closed = True
         self._pending_drain = None
+        self._pcm_carry.clear()
+        self._turn_consumed_samples = 0
         if self._pcm_ws is not None:
             try:
                 await self._pcm_ws.close()
