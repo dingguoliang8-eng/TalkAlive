@@ -8,7 +8,23 @@ TalkAlive decouples low-latency lip-sync streaming, an LLM-driven `[emo:*]` emot
 
 ---
 
+## Demo
+
+**Quick showcase — 5 core emotions, 4 explain variants, interrupt back to idle (11.5 s, silent):**
+
+<video src="https://raw.githubusercontent.com/dingguoliang8-eng/TalkAlive/main/assets/demo/demo-showcase.mp4" width="300" autoplay muted loop playsinline controls></video>
+
+**All 9 states — idle / welcome / thinking / explain ×4 / nod / happy (7.9 s, silent):**
+
+<video src="https://raw.githubusercontent.com/dingguoliang8-eng/TalkAlive/main/assets/demo/demo-9states.mp4" width="300" autoplay muted loop playsinline controls></video>
+
+If the videos do not autoplay, open the originals: [quick showcase](assets/demo/demo-showcase.mp4) · [all 9 states](assets/demo/demo-9states.mp4). Both clips are edited from the real Web Mock avatar packs shipped in this repo — silent, royalty-free, with no model weights in the repository.
+
+---
+
 ## Table of Contents
+
+- [Demo](#demo)
 
 - [60-Second GPU-Free Quickstart](#60-second-gpu-free-quickstart)
 - [Core Highlights & Scheme A Architecture](#core-highlights--scheme-a-architecture)
