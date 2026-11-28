@@ -13,7 +13,7 @@
 
 [简体中文](README.md) | **English**
 
-[Live Demo](#-live-demo) · [Why TalkAlive](#-key-highlights--why-talkalive) · [Architecture](#️-system-architecture) · [60s Quickstart](#-60-second-zero-gpu-quickstart) · [Hardware](#-hardware--lip-sync-backend-comparison) · [Use Cases](#-use-cases) · [Docs](#-deployment--usage-guides)
+[Live Demo](#-live-demo) · [Why TalkAlive](#-key-highlights--why-talkalive) · [Architecture](#️-system-architecture) · [60s Quickstart](#-60-second-zero-gpu-quickstart) · [Hardware](#-hardware--lip-sync-backend-comparison) · [v2.0 White-Model Evolution](#-next-gen-architecture-v20-3d-white-model--offline-motion-transfer) · [Community](#-community--contributing)
 
 </div>
 
@@ -251,11 +251,82 @@ node --test tests/test_emotion_controller.mjs
 
 ---
 
+## 🚀 Next-Gen Architecture (v2.0): 3D White-Model + Offline Motion Transfer
+
+While v1.0 solves robotic loop stiffness with 9-state anchored clips and frame-anchor transitions, full-body expressive performances (wide gestures, in-place dancing, expo screens, and **cylindrical holographic display pods**) still challenge pure image-to-video generation with scale drift, foot sliding, out-of-frame cropping, and unpredictable expressions.
+
+**TalkAlive v2.0 decouples motion controllability from real-time interaction: use 3D white/gray models for spatial & skeletal precision, offline motion transfer for photorealistic identity, and keep the online GPU focused purely on low-latency 25fps real-time conversation.**
+
+```mermaid
+flowchart LR
+  subgraph Offline["Offline Asset Production Pipeline (Offloaded from Live GPU)"]
+    direction LR
+    B["Agent + Blender Skills\nFixed Camera · Safe Spatial Bounds\nIK Skeleton · Facial BlendShapes"] --> T["Unified Timeline 3D White/Gray Model\nEnter / Loop / Exit / Interrupt\nContinuous Motion Curves"]
+    T --> M["Offline End-to-End Motion Transfer\nWan-Animate-2 / Wan2.2-Animate\n+ Photorealistic Identity Anchor"]
+    M --> P["Post-Processing & Automated QA\nMatting · Pure-Black Hologram Prep\nUpscaling · Scale/Foot/Seam Checks"]
+  end
+
+  P --> Pack["Standardized State Asset Pack\nIdle / Listening / Speaking\nHappy / Thinking / Dance ..."]
+  Pack --> RT["TalkAlive Live Engine (Single Online GPU)\nASR · LLM Emotions & Function Call · Streaming TTS\n25fps HD Lip-Sync · Async Tool Scheduling"]
+  RT --> Out["Multi-Form Outputs\nWebRTC Portrait · Expo Screens · Holographic Pods"]
+```
+
+### Why Evolve to "3D White-Model + Offline Motion Transfer"?
+
+| Engineering Challenge | Direct Image-to-Video (v1.0 Baseline) | 3D White-Model + Offline Motion Transfer (v2.0) |
+| :--- | :--- | :--- |
+| **Unexpected scale drift** | Hard to constrain tightly | **Locked camera & character proportions in 3D** |
+| **Foot sliding / drift** | Hard to eliminate, amplified in holographic pods | **Skeletal IK + foot-ground coordinate anchoring** |
+| **Gestures clipping out of frame** | Prompt-dependent trial and error | **Pre-computed 3D safe bounding volume & collision checks** |
+| **Transition stutter** | Relies on matching first/last anchor frames | **Unified timeline `Enter / Loop / Exit / Interrupt` curves** |
+| **Center-of-gravity & physics** | Implicitly guessed by video models | **MoCap motion library + IK balance constraints** |
+| **Facial expression control** | High randomness across generations | **Gray-model BlendShape expression guidance (verified by QA)** |
+
+> Note: Motion-transfer models do not preserve 100% of 3D control precision verbatim, so v2.0 pairs generation with automated photorealistic QA gates (identity consistency, foot stability, seam continuity, matting edges, and lip-sync cache prep) benchmarked against authorized live-action baselines.
+
+---
+
 ## 🗺️ Roadmap
 
-- [x] v1.0: 60s zero-GPU quickstart, Scheme A 9-state choreography, 6 pluggable slots, 5 lip-sync adapters, `avatar-pack` CLI/Skill, RTX 4090 D live verification
-- [ ] v1.1: Built-in `f5_tts` / `qwen3_tts` voice cloning plugins & full-duplex browser VAD barge-in
-- [ ] v1.2: Additional royalty-free official avatar packs & PyPI package release
+- [x] **v1.0**: 60s zero-GPU quickstart, Scheme A 9-state choreography, 6 pluggable slots, 5 lip-sync adapters, `avatar-pack` CLI/Skill, RTX 4090 D seamless audiovisual verification
+- [ ] **v1.1**: Built-in `f5_tts` / `qwen3_tts` voice cloning plugins, full-duplex browser VAD barge-in, sharper localized lip-sync & inference acceleration (TensorRT / CUDA Graph)
+- [ ] **v2.0 (White-Model Pipeline & Multi-Form Architecture)**:
+  - [ ] **Blender Agent Skill + 3D White/Gray Model Pipeline**: Fixed camera, IK foot anchoring, facial BlendShapes, and continuous `Enter / Loop / Exit / Interrupt` timeline choreography
+  - [ ] **Offline Motion Transfer Workflows**: Reusable ComfyUI pipelines for `Wan-Animate-2` / `Wan2.2-Animate` plus matting, upscaling, color calibration, and automated QA scripts
+  - [ ] **Holographic Display Pod & Multi-Form Adaptation**: Pure-black `#000000` background transparency tuning, dark-wardrobe lift, and in-place safe-bounds motion packs (`Idle / Listening / Speaking / Happy / Thinking / Dance`)
+  - [ ] **Single-GPU Async Multimodal Scheduling**: Priority-isolated queues allowing Function Call async tools (e.g., `Z-Image-Turbo` image generation) without degrading live 25fps conversation or barge-in
+- [ ] **Ecosystem**: Additional royalty-free official avatar packs & PyPI release
+
+---
+
+## 🤝 Community & Contributing
+
+**TalkAlive is actively evolving — contributions, ideas, and technical discussions are warmly welcome!**
+
+Whether you want to optimize real-time lip-sync quality, build v2.0 3D white-model Blender Skills, test holographic displays, or contribute new ASR/TTS/LLM plugins, feel free to open an **Issue / Pull Request** or connect directly on WeChat:
+
+<div align="center">
+
+<img src="assets/community/wechat-qr.jpg" alt="Author WeChat QR Code (Note: TalkAlive)" width="220" />
+
+<br/>
+<sub><strong>Scan to add the author on WeChat &amp; join technical discussions</strong> (please note <code>TalkAlive</code>)</sub>
+
+</div>
+
+---
+
+## ⭐ Star History
+
+<div align="center">
+  <a href="https://www.star-history.com/#dingguoliang8-eng/TalkAlive&Date">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=dingguoliang8-eng/talkalive&type=Date&theme=dark" />
+      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=dingguoliang8-eng/talkalive&type=Date" />
+      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=dingguoliang8-eng/talkalive&type=Date" />
+    </picture>
+  </a>
+</div>
 
 ---
 
