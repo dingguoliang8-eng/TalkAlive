@@ -28,28 +28,34 @@
 
 ## 🎬 Live Demo
 
-> Captured end-to-end on an **RTX 4090 D** (`MuseTalk 1.5` real-time lip-sync + `Edge-TTS` voice + local LLM streaming + 25fps WebRTC). All `[emo:*]` control tags are stripped on the fly so they drive body motion without ever leaking into speech or subtitles.
+> **Captured end-to-end on an RTX 4090 D** (`MuseTalk 1.5` real-time lip-sync + `Edge-TTS` voice + local LLM streaming + 25fps WebRTC). Watch `idle` breathing → `welcome` wave → `explain` N-1 frame-anchor transition → `happy` smile → mid-sentence **6ms barge-in back to idle**. All `[emo:*]` control tags are stripped on the fly so they drive body motion without ever leaking into speech or subtitles.
 
-<table>
-  <tr>
-    <td align="center" width="38%">
-      <strong>RTX 4090 D Live Lip-Sync &amp; Motion Preview</strong><br/><br/>
-      <img src="assets/demo/demo-live-preview.gif" alt="TalkAlive RTX 4090 D Live Preview" width="270" />
-    </td>
-    <td align="center" width="62%">
-      <strong>TalkAlive Interactive Web Console</strong><br/><br/>
-      <img src="assets/demo/demo-ui-screenshot.png" alt="TalkAlive Web Console" width="560" />
-    </td>
-  </tr>
-</table>
+### 🎙️ RTX 4090 D Full Live Audiovisual Demo (23.9s · Play Inline, Unmute 🔊)
 
-### 🔊 Full Audiovisual Recording & Motion Reels
+https://github.com/user-attachments/assets/5bc543ad-1c2f-43f1-8045-ece5d012bae9
 
-| Demo Clip | Specs | What It Shows | Watch |
-| :--- | :--- | :--- | :--- |
-| **🎙️ RTX 4090 D Full Live Demo (with Audio)** | 23.9s · 540×960 · 25fps · **Live Voice** | `idle` breathing → `welcome` wave → `explain` N-1 frame-anchor transition → `happy` smile → mid-sentence **6ms barge-in back to idle** | [▶ Watch with Audio (`demo-live-gpu.mp4`)](assets/demo/demo-live-gpu.mp4) |
-| **⚡ 5-Emotion Quick Showcase** | 11.5s · 540×960 · 25fps · Silent | 5 core emotions, 4 `explain` variant rotations, interrupt back to idle | [▶ Open Showcase (`demo-showcase.mp4`)](assets/demo/demo-showcase.mp4) |
-| **🧩 All 9 Avatar States** | 7.9s · 540×960 · 25fps · Silent | Full loop overview of `idle / welcome / thinking / explain ×4 / nod / happy` | [▶ Open 9-State Reel (`demo-9states.mp4`)](assets/demo/demo-9states.mp4) |
+<details>
+<summary>⚡ 5-Emotion Quick Showcase (11.5s · 4 explain rotations + interrupt · Play Inline)</summary>
+
+https://github.com/user-attachments/assets/3feb5c0c-5011-4f7c-aba7-bb5076da791b
+
+</details>
+
+<details>
+<summary>🧩 All 9 Avatar States Overview (7.9s · idle / welcome / thinking / explain ×4 / nod / happy · Play Inline)</summary>
+
+https://github.com/user-attachments/assets/731cd79f-e976-41b4-a9e4-26c132a18421
+
+</details>
+
+<details>
+<summary>🖥️ TalkAlive Interactive Web Console Screenshot (click to expand)</summary>
+
+<div align="center">
+  <img src="assets/demo/demo-ui-screenshot.png" alt="TalkAlive Web Console" width="760" />
+</div>
+
+</details>
 
 <details>
 <summary>📈 Verified RTX 4090 D Benchmark Summary (click to expand)</summary>

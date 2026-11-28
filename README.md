@@ -28,28 +28,34 @@
 
 ## 🎬 实机效果演示（Demo）
 
-> 下方为 **RTX 4090 D 实机全链路实录**（`MuseTalk 1.5` 实时修嘴 + `Edge-TTS` 中文自然女声 + 本地大模型流式对话 + 25fps WebRTC 推流）。所有 `[emo:*]` 情绪标签在流式阶段自动剥离，仅驱动动作状态机，绝不进入语音与字幕。
+> **RTX 4090 D 实机全链路实录**（`MuseTalk 1.5` 实时修嘴 + `Edge-TTS` 中文自然女声 + 本地大模型流式对话 + 25fps WebRTC 推流）。完整呈现 `idle` 呼吸待机 → `welcome` 挥手问候 → `explain` 帧锚点无痕切态讲解 → `happy` 微笑互动 → 追问句中 **6ms 实时打断回待机**；所有 `[emo:*]` 标签在流式阶段自动剥离，绝不进入语音与字幕。
 
-<table>
-  <tr>
-    <td align="center" width="38%">
-      <strong>4090 D 实机说话 &amp; 情绪无缝切态（动态预览）</strong><br/><br/>
-      <img src="assets/demo/demo-live-preview.gif" alt="TalkAlive RTX 4090 D 实机动态预览" width="270" />
-    </td>
-    <td align="center" width="62%">
-      <strong>TalkAlive 实时交互 Web 控制台</strong><br/><br/>
-      <img src="assets/demo/demo-ui-screenshot.png" alt="TalkAlive Web UI 控制台" width="560" />
-    </td>
-  </tr>
-</table>
+### 🎙️ 4090 D 实机有声完整演示（23.9s · 页内直接播放，建议开启音量 🔊）
 
-### 🔊 完整有声实机演示 & 动作分镜
+https://github.com/user-attachments/assets/5bc543ad-1c2f-43f1-8045-ece5d012bae9
 
-| 演示视频 | 时长 & 规格 | 展示内容 | 观看入口 |
-| :--- | :--- | :--- | :--- |
-| **🎙️ 4090 D 实机有声完整演示（推荐）** | 23.9s · 540×960 · 25fps · **含真实人声** | `idle` 呼吸待机 → `welcome` 挥手问候 → `explain` 帧锚点无痕切态讲解 → `happy` 微笑拍手 → 追问句中 **6ms 实时打断回待机** | [▶ 点击观看有声原片 (`demo-live-gpu.mp4`)](assets/demo/demo-live-gpu.mp4) |
-| **⚡ 5 核心情绪速览** | 11.5s · 540×960 · 25fps · 静音 | 5 核心情绪 + `explain` 4 变体轮换 + 打断回待机 | [▶ 观看速览 (`demo-showcase.mp4`)](assets/demo/demo-showcase.mp4) |
-| **🧩 9 态底片全览** | 7.9s · 540×960 · 25fps · 静音 | `idle` / `welcome` / `thinking` / `explain ×4` / `nod` / `happy` 全部 9 个动作循环 | [▶ 观看全览 (`demo-9states.mp4`)](assets/demo/demo-9states.mp4) |
+<details>
+<summary>⚡ 5 核心情绪速览（11.5s · explain 4 变体轮换 + 打断回待机 · 点击页内播放）</summary>
+
+https://github.com/user-attachments/assets/3feb5c0c-5011-4f7c-aba7-bb5076da791b
+
+</details>
+
+<details>
+<summary>🧩 9 态动作底片全览（7.9s · idle / welcome / thinking / explain ×4 / nod / happy · 点击页内播放）</summary>
+
+https://github.com/user-attachments/assets/731cd79f-e976-41b4-a9e4-26c132a18421
+
+</details>
+
+<details>
+<summary>🖥️ TalkAlive 实时交互 Web 控制台截图（点击展开）</summary>
+
+<div align="center">
+  <img src="assets/demo/demo-ui-screenshot.png" alt="TalkAlive Web UI 控制台" width="760" />
+</div>
+
+</details>
 
 <details>
 <summary>📈 RTX 4090 D 实机实测指标一览（点击展开）</summary>
