@@ -2,11 +2,38 @@
 
 from __future__ import annotations
 
+import array
 import asyncio
 import shutil
+import sys
 from collections.abc import AsyncIterator
 
 from runtime.contracts import AudioChunk, PCMFormat
+
+
+def _trim_pcm_edge_silence(
+    pcm_bytes: bytes,
+    *,
+    sample_rate: int = 16000,
+    threshold: int = 180,
+    lead_pad_ms: int = 40,
+    tail_pad_ms: int = 120,
+) -> bytes:
+    """Trim redundant leading/trailing near-silence added by MP3 encoding while keeping natural breath."""
+    if len(pcm_bytes) < 4:
+        return pcm_bytes
+    samples = array.array("h")
+    samples.frombytes(pcm_bytes[: (len(pcm_bytes) // 2) * 2])
+    if sys.byteorder != "little":
+        samples.byteswap()
+    n = len(samples)
+    first = next((i for i in range(n) if abs(samples[i]) > threshold), None)
+    if first is None:
+        return pcm_bytes
+    last = next((i for i in range(n - 1, -1, -1) if abs(samples[i]) > threshold), n - 1)
+    start = max(0, first - (sample_rate * lead_pad_ms) // 1000)
+    end = min(n, last + 1 + (sample_rate * tail_pad_ms) // 1000)
+    return pcm_bytes[start * 2 : end * 2]
 
 
 class EdgeTTSProvider:
@@ -68,6 +95,7 @@ class EdgeTTSProvider:
             return
 
         frame_bytes = self.format.frame_bytes(20)
+        pcm_bytes = _trim_pcm_edge_silence(pcm_bytes, sample_rate=self.format.sample_rate)
         aligned_len = (len(pcm_bytes) // self.format.frame_size) * self.format.frame_size
         pcm_bytes = pcm_bytes[:aligned_len]
         seq = 0

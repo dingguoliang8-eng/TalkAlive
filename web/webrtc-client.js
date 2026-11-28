@@ -158,11 +158,21 @@ export class TalkAliveMediaClient {
 
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
+    await new Promise((resolve) => {
+      if (pc.iceGatheringState === 'complete') return resolve();
+      const timer = setTimeout(resolve, 2000);
+      pc.addEventListener('icegatheringstatechange', () => {
+        if (pc.iceGatheringState === 'complete') {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+    });
 
     const resp = await fetch(`/api/v1/session/${encodeURIComponent(sessionId)}/offer`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type: 'offer', sdp: offer.sdp }),
+      body: JSON.stringify({ type: 'offer', sdp: pc.localDescription.sdp }),
     });
     if (!resp.ok) {
       this.mode = 'mock';

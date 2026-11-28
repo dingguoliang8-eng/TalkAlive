@@ -430,6 +430,66 @@ async def test_livetalking_avatar_switch_allows_cold_preload():
     assert seen_timeouts[0].get("read") >= WORKER_AVATAR_TIMEOUT_SECONDS
 
 
+async def test_livetalking_push_pcm_respects_sliding_window_and_unaligned_chunks():
+    """Audio longer than the 32,000-sample PCM v1 window must pace against pcm.progress without drops."""
+    from runtime.providers.lipsync.livetalking import PCM_V1_FRAME_BYTES, PCM_V1_MAX_WINDOW_SAMPLES
+
+    ws = _FakePcmWebSocket()
+    provider = _livetalking_provider_with_ws(ws, drain_timeout=2.0)
+    session = await provider.open_session("demo_idle", pcm_v1=True, offer_sdp="v=0-offer")
+
+    total_samples = 56_000  # 3.5s @ 16 kHz (> 2.0s window)
+    raw_pcm = b"\x05\x00" * total_samples
+    # Deliberately split into unaligned chunks (500 bytes, not a multiple of 640)
+    chunks = [raw_pcm[i : i + 500] for i in range(0, len(raw_pcm), 500)]
+
+    consumed = 0
+    max_in_flight = 0
+
+    async def consumer_sim():
+        nonlocal consumed, max_in_flight
+        while consumed < total_samples:
+            binary_frames = [item for item in ws.sent if isinstance(item, bytes)]
+            submitted = sum((len(frame) - 4) // 2 for frame in binary_frames)
+            max_in_flight = max(max_in_flight, submitted - consumed)
+            if submitted > consumed:
+                consumed = min(submitted, consumed + 3200)
+                await ws.feedback.put(
+                    json.dumps(
+                        {
+                            "type": "pcm.progress",
+                            "turn_id": "turn-long",
+                            "stream_id": 1,
+                            "consumed_samples": consumed,
+                        }
+                    )
+                )
+            await asyncio.sleep(0.005)
+
+    sim_task = asyncio.create_task(consumer_sim())
+    try:
+        for idx, data in enumerate(chunks):
+            await session.push_pcm(
+                AudioChunk(
+                    data=data,
+                    format=PCMFormat(),
+                    seq=idx,
+                    final=(idx == len(chunks) - 1),
+                ),
+                turn_id="turn-long",
+            )
+    finally:
+        await asyncio.wait_for(sim_task, timeout=2.0)
+
+    binary_frames = [item for item in ws.sent if isinstance(item, bytes)]
+    assert sum((len(f) - 4) // 2 for f in binary_frames) == total_samples
+    assert all(len(f) == 4 + PCM_V1_FRAME_BYTES for f in binary_frames[:-1])
+    assert max_in_flight <= PCM_V1_MAX_WINDOW_SAMPLES
+    end_ctrl = [c for c in ws.controls() if c["type"] == "pcm.end"]
+    assert len(end_ctrl) == 1
+    assert end_ctrl[0]["total_samples"] == total_samples
+
+
 def test_knowledge_local_docs_and_off():
     off = OffKnowledgeProvider()
     assert off.retrieve("TalkAlive") == []

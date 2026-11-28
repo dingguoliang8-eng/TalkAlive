@@ -9,7 +9,7 @@ import re
 from collections.abc import AsyncIterator, Callable
 from typing import Any
 
-from runtime.contracts import AgentEvent, AgentRequest, ToolCall
+from runtime.contracts import AgentEvent, AgentRequest, AudioChunk, PCMFormat, ToolCall
 from runtime.emotions import EmotionPrefixParser, EmotionProfile, render_emotion_prompt
 from runtime.providers.knowledge.base import KnowledgeProvider
 from runtime.providers.lipsync.base import LipSyncSession
@@ -19,6 +19,164 @@ from runtime.providers.tts.base import TTSProvider
 
 logger = logging.getLogger(__name__)
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[。！？.!?\n])")
+
+
+class _TurnAudioDelivery:
+    """Orders emotion switches and prefetched TTS sentences into one continuous PCM stream per turn."""
+
+    def __init__(
+        self,
+        *,
+        lipsync_session: LipSyncSession | None,
+        tts_factory: Callable[[], TTSProvider],
+        tts_voice: str,
+        cancel_ev: asyncio.Event,
+    ) -> None:
+        self._lipsync = lipsync_session
+        self._tts_factory = tts_factory
+        self._tts_voice = tts_voice
+        self._cancel_ev = cancel_ev
+        self._queue: asyncio.Queue[tuple[str, Any] | None] = asyncio.Queue()
+        self._synth_tasks: set[asyncio.Task[list[AudioChunk]]] = set()
+        self._consumer_task: asyncio.Task[None] | None = None
+        self._has_queued_tts = False
+        self._sent_audio = False
+        self._pending_onset_emotion: tuple[str, bool] | None = None
+
+    def _ensure_consumer(self) -> None:
+        if self._consumer_task is None and self._lipsync is not None:
+            self._consumer_task = asyncio.create_task(self._run_consumer())
+
+    async def _flush_pending_onset(self) -> None:
+        if self._pending_onset_emotion is not None and self._lipsync is not None and not self._cancel_ev.is_set():
+            avatar_id, immediate = self._pending_onset_emotion
+            self._pending_onset_emotion = None
+            await self._lipsync.set_avatar(avatar_id, immediate=immediate)
+
+    async def _synthesize_sentence(self, text: str) -> list[AudioChunk]:
+        if self._cancel_ev.is_set() or not text.strip():
+            return []
+        chunks: list[AudioChunk] = []
+        try:
+            tts = self._tts_factory()
+            async for chunk in tts.synthesize(text, self._tts_voice):
+                if self._cancel_ev.is_set():
+                    return []
+                if chunk.data:
+                    chunks.append(
+                        AudioChunk(
+                            data=chunk.data,
+                            format=chunk.format,
+                            seq=chunk.seq,
+                            final=False,
+                        )
+                    )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning(
+                "TTS synthesis failed; continuing turn with text-only subtitles (%d chars): %s",
+                len(text),
+                exc,
+            )
+        return chunks
+
+    async def _run_consumer(self) -> None:
+        assert self._lipsync is not None
+        while True:
+            item = await self._queue.get()
+            if item is None:
+                return
+            if self._cancel_ev.is_set():
+                continue
+            kind, payload = item
+            try:
+                if kind == "emotion":
+                    await self._flush_pending_onset()
+                    avatar_id, immediate = payload
+                    await self._lipsync.set_avatar(avatar_id, immediate=immediate)
+                elif kind == "tts":
+                    synth_task: asyncio.Task[list[AudioChunk]] = payload
+                    chunks = await synth_task
+                    if self._cancel_ev.is_set():
+                        continue
+                    await self._flush_pending_onset()
+                    for chunk in chunks:
+                        if self._cancel_ev.is_set():
+                            break
+                        await self._lipsync.push_pcm(chunk)
+                        self._sent_audio = True
+                elif kind == "flush_audio":
+                    await self._flush_pending_onset()
+                    if self._sent_audio and not self._cancel_ev.is_set():
+                        await self._lipsync.push_pcm(
+                            AudioChunk(data=b"", format=PCMFormat(), seq=0, final=True)
+                        )
+                        self._sent_audio = False
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning("LipSync delivery step (%s) failed: %s", kind, exc)
+
+    async def enqueue_emotion(self, avatar_id: str | None, *, immediate: bool) -> None:
+        if self._lipsync is None or avatar_id is None or self._cancel_ev.is_set():
+            return
+        if not self._has_queued_tts and self._pending_onset_emotion is None:
+            # Hold onset emotion until first TTS sentence finishes synthesizing so motion starts on the exact audio frame.
+            self._pending_onset_emotion = (avatar_id, immediate)
+            self._ensure_consumer()
+            return
+        self._ensure_consumer()
+        await self._queue.put(("emotion", (avatar_id, immediate)))
+
+    async def enqueue_sentence(self, text: str) -> None:
+        if self._lipsync is None or not text.strip() or self._cancel_ev.is_set():
+            return
+        self._has_queued_tts = True
+        self._ensure_consumer()
+        task = asyncio.create_task(self._synthesize_sentence(text))
+        self._synth_tasks.add(task)
+        task.add_done_callback(self._synth_tasks.discard)
+        await self._queue.put(("tts", task))
+
+    async def flush_audio(self) -> None:
+        if self._lipsync is None or not self._has_queued_tts or self._cancel_ev.is_set():
+            return
+        self._ensure_consumer()
+        await self._queue.put(("flush_audio", None))
+
+    async def finish(self) -> None:
+        if self._consumer_task is None:
+            return
+        await self._queue.put(("flush_audio", None))
+        await self._queue.put(None)
+        cancel_waiter = asyncio.create_task(self._cancel_ev.wait())
+        try:
+            done, _ = await asyncio.wait(
+                {self._consumer_task, cancel_waiter},
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if cancel_waiter in done and not self._consumer_task.done():
+                await self.abort()
+            elif self._consumer_task.done():
+                await self._consumer_task
+        finally:
+            cancel_waiter.cancel()
+            try:
+                await cancel_waiter
+            except asyncio.CancelledError:
+                pass
+
+    async def abort(self) -> None:
+        tasks: list[asyncio.Task[Any]] = list(self._synth_tasks)
+        if self._consumer_task is not None and not self._consumer_task.done():
+            tasks.append(self._consumer_task)
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        self._synth_tasks.clear()
+        self._consumer_task = None
 
 
 class TurnPipeline:
@@ -153,6 +311,17 @@ class TurnPipeline:
         spoken_segments: list[str] = []
         seq = 0
         completed = False
+        delivery = _TurnAudioDelivery(
+            lipsync_session=lipsync_session,
+            tts_factory=self.tts_factory,
+            tts_voice=self.tts_voice,
+            cancel_ev=cancel_ev,
+        )
+
+        def _is_idle_now() -> bool:
+            if lipsync_session is None:
+                return True
+            return getattr(lipsync_session, "current_avatar_id", None) == profile.idle_avatar_id
 
         try:
             for _round in range(self.max_tool_rounds):
@@ -186,14 +355,15 @@ class TurnPipeline:
                         if llm_ev.kind == "delta" and llm_ev.text:
                             for parsed in parser.observe(llm_ev.text, final=False):
                                 if parsed.kind == "avatar.emotion":
+                                    if sentence_buf.strip():
+                                        await delivery.enqueue_sentence(sentence_buf)
+                                        sentence_buf = ""
                                     seq += 1
                                     emo = parsed.metadata["emo"]
                                     emitted_emotion = True
-                                    is_first = seq == 1
-                                    await self._apply_lipsync_emotion(
-                                        lipsync_session,
-                                        profile,
-                                        emo,
+                                    is_first = seq == 1 and _is_idle_now()
+                                    await delivery.enqueue_emotion(
+                                        profile.avatar_id_for(emo),
                                         immediate=is_first,
                                     )
                                     yield AgentEvent(
@@ -216,7 +386,7 @@ class TurnPipeline:
                                     parts = _SENTENCE_SPLIT_RE.split(sentence_buf)
                                     if len(parts) > 1:
                                         for done_sentence in parts[:-1]:
-                                            await self._push_tts_text(done_sentence, lipsync_session, cancel_ev)
+                                            await delivery.enqueue_sentence(done_sentence)
                                         sentence_buf = parts[-1]
                 except LLMInterrupted:
                     return
@@ -224,10 +394,17 @@ class TurnPipeline:
                 # Flush pending parser state
                 for parsed in parser.observe("", final=True):
                     if parsed.kind == "avatar.emotion":
+                        if sentence_buf.strip():
+                            await delivery.enqueue_sentence(sentence_buf)
+                            sentence_buf = ""
                         seq += 1
                         emo = parsed.metadata["emo"]
                         emitted_emotion = True
-                        await self._apply_lipsync_emotion(lipsync_session, profile, emo, immediate=(seq == 1))
+                        is_first = seq == 1 and _is_idle_now()
+                        await delivery.enqueue_emotion(
+                            profile.avatar_id_for(emo),
+                            immediate=is_first,
+                        )
                         yield AgentEvent(
                             kind="avatar.emotion",
                             metadata={
@@ -247,7 +424,7 @@ class TurnPipeline:
                         )
 
                 if sentence_buf.strip():
-                    await self._push_tts_text(sentence_buf, lipsync_session, cancel_ev)
+                    await delivery.enqueue_sentence(sentence_buf)
                     sentence_buf = ""
 
                 clean_round_str = "".join(round_clean_text)
@@ -256,6 +433,9 @@ class TurnPipeline:
 
                 if not round_tool_calls or self.tools is None or not self.tools.enabled:
                     break
+
+                # If spoken filler preceded a tool call, finalize that audio segment before tool execution.
+                await delivery.flush_audio()
 
                 # Record assistant tool_calls turn and execute each tool with thinking_trigger_ms watchdog
                 messages.append(
@@ -358,7 +538,10 @@ class TurnPipeline:
                     or profile.fallback.default_speaking_emo
                 )
                 seq += 1
-                await self._apply_lipsync_emotion(lipsync_session, profile, fallback_emo, immediate=True)
+                await delivery.enqueue_emotion(
+                    profile.avatar_id_for(fallback_emo),
+                    immediate=_is_idle_now(),
+                )
                 yield AgentEvent(
                     kind="avatar.emotion",
                     metadata={
@@ -370,6 +553,10 @@ class TurnPipeline:
                     },
                 )
 
+            await delivery.finish()
+            if cancel_ev.is_set():
+                return
+
             completed = True
             yield AgentEvent(
                 kind="completed",
@@ -378,6 +565,7 @@ class TurnPipeline:
             )
         finally:
             if not completed:
+                await delivery.abort()
                 try:
                     await asyncio.shield(self._interrupt_llm(request.turn_id))
                 except Exception:
