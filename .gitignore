@@ -37,6 +37,7 @@ backends/livetalking/data/avatars/
 *.zip
 *.mp4
 !assets/demo-avatar/*.mp4
+!assets/demo/*.mp4
 *.mov
 *.wav
 *.mp3

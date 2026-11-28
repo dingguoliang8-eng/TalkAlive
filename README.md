@@ -8,7 +8,23 @@ TalkAlive 采用 **Apache-2.0** 开源协议，将低延迟口型同步推流、
 
 ---
 
+## 效果预览（Demo）
+
+**效果速览 —— 5 核心情绪、4 变体轮换、随时打断回待机（11.5 秒，静音）：**
+
+<video src="https://raw.githubusercontent.com/dingguoliang8-eng/TalkAlive/main/assets/demo/demo-showcase.mp4" width="300" autoplay muted loop playsinline controls></video>
+
+**9 态底片全览 —— idle / welcome / thinking / explain ×4 / nod / happy（7.9 秒，静音）：**
+
+<video src="https://raw.githubusercontent.com/dingguoliang8-eng/TalkAlive/main/assets/demo/demo-9states.mp4" width="300" autoplay muted loop playsinline controls></video>
+
+如视频未自动播放，可点开原片：[效果速览](assets/demo/demo-showcase.mp4) · [9 态全览](assets/demo/demo-9states.mp4)。两段均由仓库内真实 Web Mock 底片剪辑而成，无音频、无第三方素材、零模型权重入仓。
+
+---
+
 ## 目录导航
+
+- [效果预览（Demo）](#效果预览demo)
 
 - [60 秒零显卡快速开始（Quickstart）](#60-秒零显卡快速开始quickstart)
 - [核心特性与方案 A 架构](#核心特性与方案-a-架构)
