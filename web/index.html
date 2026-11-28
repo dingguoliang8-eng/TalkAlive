@@ -66,9 +66,9 @@
   <main class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 p-4 max-w-7xl w-full mx-auto">
     <!-- Left: 9:16 Digital Human Canvas + Debug Strip -->
     <section class="lg:col-span-5 flex flex-col gap-3">
-      <div class="relative bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden aspect-[9/16] max-h-[640px] mx-auto w-full flex items-center justify-center shadow-xl">
-        <video id="avatarVideo" class="hidden w-full h-full object-cover" autoplay playsinline muted loop></video>
-        <canvas id="avatarCanvas" width="360" height="640" class="w-full h-full object-cover"></canvas>
+      <div class="relative bg-slate-950 border border-slate-800 rounded-2xl overflow-hidden aspect-[9/16] max-h-[640px] max-w-[360px] mx-auto w-full flex items-center justify-center shadow-xl">
+        <video id="avatarVideo" class="hidden w-full h-full object-contain" autoplay playsinline muted loop></video>
+        <canvas id="avatarCanvas" width="360" height="640" class="w-full h-full object-contain"></canvas>
 
         <!-- Bottom-left live telemetry badge -->
         <div class="absolute left-3 bottom-3 bg-slate-950/85 backdrop-blur border border-slate-700/80 rounded-xl px-3 py-1.5 text-xs font-mono flex items-center gap-2">
@@ -530,7 +530,7 @@
         } else if (kind === 'completed') {
           stopVirtualPlayback();
           controller.ended(meta.turn_id || activeTurnId);
-          if (msg.text && ttsEnabled) {
+          if (msg.text && ttsEnabled && media.mode === 'mock') {
             media.playTTSPreview(msg.text, ttsEnabled);
           }
           activeBubble = null;
@@ -627,6 +627,15 @@
       });
       renderEmotionChips(st.profile);
       media.setMockAvatar(st.profile.idle_avatar_id);
+      if (sess.webrtc_required) {
+        try {
+          await media.connectWebRTC(sessionId);
+        } catch (err) {
+          appendMessage('error', `${t('workerFallbackPrefix')} (${err.message})${t('workerFallbackSuffix')}`);
+          els.backendSelect.value = 'mock';
+          media.disconnectWebRTC();
+        }
+      }
       connectWebSocket();
     }
 
