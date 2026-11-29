@@ -13,7 +13,7 @@
 
 **简体中文** | [English](README_EN.md)
 
-[效果演示](#-实机效果演示demo) · [核心亮点](#-核心亮点与痛点解法) · [系统架构](#️-系统架构) · [60 秒快速开始](#-60-秒零显卡快速开始) · [硬件选型](#-硬件与修嘴引擎选型对照) · [使用场景](#-典型使用场景) · [部署文档](#-部署指南与文档入口)
+[效果演示](#-实机效果演示demo) · [核心亮点](#-核心亮点与痛点解法) · [系统架构](#️-系统架构) · [60 秒快速开始](#-60-秒零显卡快速开始) · [硬件选型](#-硬件与修嘴引擎选型对照) · [v2.0 白模架构演进](#-下版本架构演进v203d-白模驱动--离线动作迁移) · [交流共建](#-社区交流与共建)
 
 </div>
 
@@ -28,28 +28,34 @@
 
 ## 🎬 实机效果演示（Demo）
 
-> 下方为 **RTX 4090 D 实机全链路实录**（`MuseTalk 1.5` 实时修嘴 + `Edge-TTS` 中文自然女声 + 本地大模型流式对话 + 25fps WebRTC 推流）。所有 `[emo:*]` 情绪标签在流式阶段自动剥离，仅驱动动作状态机，绝不进入语音与字幕。
+> **RTX 4090 D 实机全链路实录**（`MuseTalk 1.5` 实时修嘴 + `Edge-TTS` 中文自然女声 + 本地大模型流式对话 + 25fps WebRTC 推流）。完整呈现 `idle` 呼吸待机 → `welcome` 挥手问候 → `explain` 帧锚点无痕切态讲解 → `happy` 微笑互动 → 追问句中 **6ms 实时打断回待机**；所有 `[emo:*]` 标签在流式阶段自动剥离，绝不进入语音与字幕。
 
-<table>
-  <tr>
-    <td align="center" width="38%">
-      <strong>4090 D 实机说话 &amp; 情绪无缝切态（动态预览）</strong><br/><br/>
-      <img src="assets/demo/demo-live-preview.gif" alt="TalkAlive RTX 4090 D 实机动态预览" width="270" />
-    </td>
-    <td align="center" width="62%">
-      <strong>TalkAlive 实时交互 Web 控制台</strong><br/><br/>
-      <img src="assets/demo/demo-ui-screenshot.png" alt="TalkAlive Web UI 控制台" width="560" />
-    </td>
-  </tr>
-</table>
+### 🎙️ 4090 D 实机有声完整演示（23.9s · 页内直接播放，建议开启音量 🔊）
 
-### 🔊 完整有声实机演示 & 动作分镜
+https://github.com/user-attachments/assets/5bc543ad-1c2f-43f1-8045-ece5d012bae9
 
-| 演示视频 | 时长 & 规格 | 展示内容 | 观看入口 |
-| :--- | :--- | :--- | :--- |
-| **🎙️ 4090 D 实机有声完整演示（推荐）** | 23.9s · 540×960 · 25fps · **含真实人声** | `idle` 呼吸待机 → `welcome` 挥手问候 → `explain` 帧锚点无痕切态讲解 → `happy` 微笑拍手 → 追问句中 **6ms 实时打断回待机** | [▶ 点击观看有声原片 (`demo-live-gpu.mp4`)](assets/demo/demo-live-gpu.mp4) |
-| **⚡ 5 核心情绪速览** | 11.5s · 540×960 · 25fps · 静音 | 5 核心情绪 + `explain` 4 变体轮换 + 打断回待机 | [▶ 观看速览 (`demo-showcase.mp4`)](assets/demo/demo-showcase.mp4) |
-| **🧩 9 态底片全览** | 7.9s · 540×960 · 25fps · 静音 | `idle` / `welcome` / `thinking` / `explain ×4` / `nod` / `happy` 全部 9 个动作循环 | [▶ 观看全览 (`demo-9states.mp4`)](assets/demo/demo-9states.mp4) |
+<details>
+<summary>⚡ 5 核心情绪速览（11.5s · explain 4 变体轮换 + 打断回待机 · 点击页内播放）</summary>
+
+https://github.com/user-attachments/assets/3feb5c0c-5011-4f7c-aba7-bb5076da791b
+
+</details>
+
+<details>
+<summary>🧩 9 态动作底片全览（7.9s · idle / welcome / thinking / explain ×4 / nod / happy · 点击页内播放）</summary>
+
+https://github.com/user-attachments/assets/731cd79f-e976-41b4-a9e4-26c132a18421
+
+</details>
+
+<details>
+<summary>🖥️ TalkAlive 实时交互 Web 控制台截图（点击展开）</summary>
+
+<div align="center">
+  <img src="assets/demo/demo-ui-screenshot.png" alt="TalkAlive Web UI 控制台" width="760" />
+</div>
+
+</details>
 
 <details>
 <summary>📈 RTX 4090 D 实机实测指标一览（点击展开）</summary>
@@ -251,11 +257,86 @@ node --test tests/test_emotion_controller.mjs
 
 ---
 
+## 🚀 下版本架构演进（v2.0）：3D 白模驱动 + 离线动作迁移
+
+v1.0 通过「9 态锚点底片 + 帧锚点无缝切态」解决了单段视频僵硬循环的问题；但在更高阶的全身表演（如大幅手势、原地舞蹈、多形态大屏或**圆柱形全息展示舱**）场景下，单图直接图生视频仍面临人物比例漂移、脚底滑动、动作出框与表情随机等物理约束难题。
+
+**TalkAlive v2.0 的核心演进思路：用 3D 解决动作可控性，用离线动作迁移解决真人质感，用实时引擎专注低延迟交互——把重算力生成留在离线，把单卡算力留给在线 25fps 实时对话。**
+
+```mermaid
+flowchart LR
+  subgraph Offline["离线资产生产流水线（不挤占在线推理卡）"]
+    direction LR
+    B["Agent + Blender Skills\n固定机位 · 安全空间边界\nIK 骨骼 · 面部 BlendShape"] --> T["统一时间轴 3D 白模/灰模\nEnter / Loop / Exit / Interrupt\n连续动作曲线"]
+    T --> M["离线端到端动作迁移\nWan-Animate-2 / Wan2.2-Animate\n+ 真人参考锚点图"]
+    M --> P["视频后处理 & 自动化门禁\n抠像 · 纯黑消隐/暗部校准\n超分 · 比例/脚底/衔接质检"]
+  end
+
+  P --> Pack["标准化状态资产包\nIdle / Listening / Speaking\nHappy / Thinking / Dance ..."]
+  Pack --> RT["TalkAlive 实时交互引擎（单卡在线）\nASR · LLM 情绪 & Function Call · 流式 TTS\n25fps 高清口型驱动 · 异步工具调度"]
+  RT --> Out["多形态终端输出\nWebRTC 竖屏 · 展厅大屏 · 圆柱全息舱"]
+```
+
+### 为什么升级为「3D 白模 + 离线动作迁移」？
+
+| 常见工程难题 | 单图直接图生视频（v1.0 基准） | 3D 白模 + 离线动作迁移（v2.0 演进方向） |
+| :--- | :--- | :--- |
+| **人物突然变大/变小** | 较难稳定控制，偶发机位呼吸感 | **白模阶段锁定统一机位与人物比例** |
+| **人物脚底漂移** | 较难控制，透明全息舱中尤为明显 | **骨骼 IK + 脚底坐标约束，对齐虚拟展示台** |
+| **动作超出展示边界** | 强依赖提示词抽卡，易挥手出框 | **在 3D 空间预建安全边界，自动做越界/穿模检测** |
+| **状态切换顿挫** | 依赖单张首尾锚点帧对齐 | **统一时间轴编排 `Enter / Loop / Exit / Interrupt` 连续曲线** |
+| **身体重心与物理自然度** | 依赖视频模型隐式生成 | **复用动捕资产 + IK 重心控制，动作自然可复现** |
+| **面部表情控制** | 随机性较高 | **灰模面部 BlendShape 提供表情参考（真人化后仍过门禁质检）** |
+
+> 注：离线动作迁移不会 100% 无损保留白模精度，因此 v2.0 仍会配套严格的真人视频质检门禁（身份一致性、脚底稳定度、切点连续性、抠像边缘与口型适配缓存），并持续与授权真人实拍对照组做客观评估。
+
+---
+
 ## 🗺️ Roadmap
 
-- [x] v1.0：60 秒无卡冷启动 + Scheme A 9 态无缝动作编排 + 6 大可插拔槽位 + 5 修嘴后端适配 + `avatar-pack` CLI/Skill + RTX 4090 D 实机验证
-- [ ] v1.1：内置 `f5_tts` / `qwen3_tts` 声音克隆插件实装 & 浏览器端双工语音打断（VAD）
-- [ ] v1.2：更多免版权多风格官方样例人物包 & PyPI 一键安装发布
+- [x] **v1.0**：60 秒无卡冷启动 + Scheme A 9 态无缝动作编排 + 6 大可插拔槽位 + 5 修嘴后端适配 + `avatar-pack` CLI/Skill + RTX 4090 D 连续有声实机验证
+- [ ] **v1.1**：内置 `f5_tts` / `qwen3_tts` 声音克隆插件、浏览器端双工语音打断（VAD）、高清局部口型清晰度与推理加速（TensorRT / CUDA Graph 探索）
+- [ ] **v2.0（白模驱动与多形态架构升级）**：
+  - [ ] **Blender Agent Skill + 3D 白模/灰模流水线**：支持固定机位、IK 脚底约束、面部 BlendShape 与统一时间轴 `Enter / Loop / Exit / Interrupt` 连续状态编排
+  - [ ] **离线动作迁移工作流接入**：提供 `Wan-Animate-2` / `Wan2.2-Animate` 可复用 ComfyUI 离线迁移与后处理脚本（抠像、超分、色彩校准、质检门禁）
+  - [ ] **全息展示舱 & 多形态显示适配**：支持透明/圆柱全息设备纯黑消隐背景（`#000000`）、暗部提亮与原地安全边界动作库（含 `Idle / Listening / Speaking / Happy / Thinking / Dance` 等）
+  - [ ] **单卡多模型异步资源调度**：在保障 25fps 实时对话与打断优先级的前提下，探索通过 Function Call 异步调度生图模型（如 `Z-Image-Turbo`）等扩展工具
+- [ ] **生态发布**：更多免版权多风格官方样例人物包 & PyPI 一键安装发布
+
+---
+
+## 🤝 社区交流与共建
+
+**TalkAlive 还处于快速演进期，非常欢迎各位开发者、AI 工程师、3D/数字人玩家一起参与优化与共建！**
+
+无论是以下任何方向，都欢迎直接提 **Issue / PR** 或扫码加作者微信深入交流：
+- 🎬 **实时口型与画质优化**：MuseTalk / Wav2Lip / 新一代轻量口型模型适配、TensorRT 加速、边缘融合优化
+- 🦴 **v2.0 3D 白模与动作迁移**：Blender Skills、动捕动作库、Wan-Animate-2 / ComfyUI 工作流与自动化质检
+- 🧊 **全息屏 / 展厅 / 硬件落地**：全息展示舱显示适配、端侧解码、低延迟 WebRTC 与语音打断调优
+- 🔌 **生态插件扩展**：更多 ASR / LLM / TTS（如 F5-TTS、Qwen3-TTS）与多模态 Function Call 工具插件
+
+<div align="center">
+
+<img src="assets/community/wechat-qr.jpg" alt="作者微信二维码（备注 TalkAlive）" width="220" />
+
+<br/>
+<sub><strong>扫码添加作者微信交流 / 加入技术讨论</strong>（加好友请备注 <code>TalkAlive</code>）</sub>
+
+</div>
+
+---
+
+## ⭐ Star History
+
+<div align="center">
+  <a href="https://www.star-history.com/#dingguoliang8-eng/TalkAlive&Date">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=dingguoliang8-eng/talkalive&type=Date&theme=dark" />
+      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=dingguoliang8-eng/talkalive&type=Date" />
+      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=dingguoliang8-eng/talkalive&type=Date" />
+    </picture>
+  </a>
+</div>
 
 ---
 
