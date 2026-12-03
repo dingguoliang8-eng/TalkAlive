@@ -102,6 +102,9 @@ def _mask_iou(mask_a: np.ndarray, mask_b: np.ndarray) -> float:
     return float(inter / union)
 
 
+FACE_EMBEDDING_DIM = 896  # 16 cells * 8 HOG bins (128) + 16*16*3 Lab (768)
+
+
 def _face_identity_embedding(bgr: np.ndarray, bbox: tuple[int, int, int, int]) -> np.ndarray:
     """Lightweight deterministic face identity descriptor (HOG + normalized Lab appearance).
 
@@ -114,7 +117,7 @@ def _face_identity_embedding(bgr: np.ndarray, bbox: tuple[int, int, int, int]) -
     x2, y2 = min(w, x2), min(h, y2)
     crop = bgr[y1:y2, x1:x2]
     if crop.size == 0:
-        return np.zeros((1,), dtype=np.float32)
+        return np.zeros((FACE_EMBEDDING_DIM,), dtype=np.float32)
 
     roi = cv2.resize(crop, (64, 64), interpolation=cv2.INTER_AREA)
     gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY).astype(np.float32)

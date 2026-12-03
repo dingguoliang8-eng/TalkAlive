@@ -32,7 +32,12 @@ from avatar_pack.providers import (
 from avatar_pack.restyle import render_restyle_command, run_restyle_command
 from avatar_pack.seamlock import DEFAULT_BLEND_FRAMES, seamlock_frames
 from avatar_pack.spec import ACTION_STATES, ProjectSpec, STATE_ORDER, load_spec
-from avatar_pack.verify import consistency_metrics, splice_boundaries_are_keyframes
+from avatar_pack.verify import (
+    FACE_EMBEDDING_DIM,
+    _face_identity_embedding,
+    consistency_metrics,
+    splice_boundaries_are_keyframes,
+)
 from runtime.emotions import load_emotion_profile
 
 
@@ -671,3 +676,55 @@ def test_restyle_command_hook_dry_run_exec_and_validation(tmp_path: Path):
         force=False,
     )
     assert cached["states"]["welcome"]["status"] == "CACHED"
+
+
+def test_restyle_rejects_traversal_prefix_and_inplace_overwrite(tmp_path: Path):
+    """restyle must reject path-traversal prefixes and in-place overwrites when input_dir == output_dir."""
+    in_dir = tmp_path / "clips"
+    out_dir = tmp_path / "out"
+    in_dir.mkdir()
+    (in_dir / "welcome.mp4").write_bytes(b"src-welcome")
+
+    for bad_prefix in ("../escape", "a/b", "bad prefix", "demo.v1"):
+        with pytest.raises(InputError, match="invalid --prefix"):
+            run_restyle_command(
+                in_dir,
+                out_dir,
+                "cp {input} {output}",
+                prefix=bad_prefix,
+                states=["welcome"],
+                dry_run=True,
+            )
+
+    with pytest.raises(InputError, match="in place"):
+        run_restyle_command(
+            in_dir,
+            in_dir,
+            "cp {input} {output}",
+            states=["welcome"],
+            force=True,
+        )
+
+
+def test_restyle_placeholder_substitution_preserves_shell_braces(tmp_path: Path):
+    """Targeted placeholder replacement must not crash on shell braces like awk '{print $1}' or ${VAR}."""
+    rendered = render_restyle_command(
+        "echo ${TAG} && awk '{print $1}' {input} > {output} # {state}",
+        input_path=tmp_path / "welcome.mp4",
+        output_path=tmp_path / "out.mp4",
+        state="welcome",
+    )
+    assert "${TAG}" in rendered
+    assert "awk '{print $1}'" in rendered
+    assert str(tmp_path / "welcome.mp4") in rendered
+    assert str(tmp_path / "out.mp4") in rendered
+
+
+def test_face_identity_embedding_empty_crop_returns_fixed_896_dim_zero_vector():
+    """Empty/out-of-bounds face crop must return an 896-dim zero vector compatible with np.dot."""
+    img = _make_base_canvas(270, 480)
+    normal = _face_identity_embedding(img, (20, 20, 120, 120))
+    empty = _face_identity_embedding(img, (100, 100, 100, 100))
+    assert normal.shape == (FACE_EMBEDDING_DIM,) == (896,)
+    assert empty.shape == (FACE_EMBEDDING_DIM,) == (896,)
+    assert float(np.dot(normal, empty)) == 0.0

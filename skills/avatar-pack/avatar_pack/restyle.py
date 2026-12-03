@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import shlex
 import subprocess
 from pathlib import Path
@@ -7,6 +8,17 @@ from typing import Any
 
 from .errors import InputError, RuntimeFailure
 from .spec import STATE_ORDER
+
+_PREFIX_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+_PLACEHOLDER_RE = re.compile(r"\{(input|output|state|anchor)\}")
+
+
+def _validate_prefix(prefix: str | None) -> str | None:
+    if prefix is None:
+        return None
+    if not _PREFIX_RE.fullmatch(prefix):
+        raise InputError(f"invalid --prefix {prefix!r}: only [A-Za-z0-9_-]+ is allowed")
+    return prefix
 
 
 def _find_input_clip(input_dir: Path, state: str, prefix: str | None = None) -> Path | None:
@@ -28,19 +40,24 @@ def render_restyle_command(
     state: str,
     anchor_path: Path | None = None,
 ) -> str:
-    """Format a neutral external restyle shell template with safe POSIX quoting."""
+    """Format a neutral external restyle shell template with safe POSIX quoting.
+
+    Replaces only `{input}`, `{output}`, `{state}`, and `{anchor}` so shell syntax
+    like `awk '{print $1}'` or `${VAR}` never raises KeyError.
+    """
     if not cmd_template or not cmd_template.strip():
         raise InputError("--cmd template must not be empty")
     if "{input}" not in cmd_template or "{output}" not in cmd_template:
         raise InputError("--cmd template must contain both {input} and {output} placeholders")
     if "{anchor}" in cmd_template and anchor_path is None:
         raise InputError("--cmd template references {anchor} but --anchor was not provided")
-    return cmd_template.format(
-        input=shlex.quote(str(input_path)),
-        output=shlex.quote(str(output_path)),
-        state=shlex.quote(state),
-        anchor=shlex.quote(str(anchor_path)) if anchor_path is not None else "",
-    )
+    replacements = {
+        "input": shlex.quote(str(input_path)),
+        "output": shlex.quote(str(output_path)),
+        "state": shlex.quote(state),
+        "anchor": shlex.quote(str(anchor_path)) if anchor_path is not None else "",
+    }
+    return _PLACEHOLDER_RE.sub(lambda match: replacements[match.group(1)], cmd_template)
 
 
 def run_restyle_command(
@@ -65,6 +82,7 @@ def run_restyle_command(
     out_dir = Path(output_dir).expanduser().resolve()
     if not in_dir.is_dir():
         raise InputError(f"input_dir does not exist: {in_dir}")
+    prefix = _validate_prefix(prefix)
     anchor = Path(anchor_path).expanduser().resolve() if anchor_path else None
     if anchor is not None and not anchor.is_file():
         raise InputError(f"anchor file not found: {anchor}")
@@ -86,7 +104,13 @@ def run_restyle_command(
             continue
         matched += 1
         dst_name = f"{prefix}_{state}.mp4" if prefix else f"{state}.mp4"
-        dst = out_dir / dst_name
+        dst = (out_dir / dst_name).resolve()
+        if not dst.is_relative_to(out_dir):
+            raise InputError(f"output path escapes output_dir: {dst}")
+        if src.resolve() == dst:
+            raise InputError(
+                f"refusing to overwrite source clip in place ({dst}); choose a separate --output-dir"
+            )
         cmd = render_restyle_command(
             cmd_template,
             input_path=src,
