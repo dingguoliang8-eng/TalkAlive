@@ -9,6 +9,12 @@ import numpy as np
 
 from .align import detect_face_bbox
 from .errors import InputError
+from .face_id import (
+    analyze_primary_face,
+    cosine_similarity,
+    extract_face_square_crop,
+    get_face_analyzer,
+)
 from .media import (
     concat_copy,
     keyframe_indices,
@@ -41,10 +47,17 @@ ROLL_LIMIT = 35.0
 SSIM_THRESHOLD = 0.993
 MAD_THRESHOLD = 0.45
 PRE_OVERWRITE_SSIM_THRESHOLD = 0.90
-FACE_ID_COSINE_THRESHOLD = 0.72
+FACE_ID_COSINE_THRESHOLD = 0.80
+HEURISTIC_FACE_ID_COSINE_THRESHOLD = 0.72
+FACE_LAB_DELTA_L_LIMIT = 4.5
+FACE_HIGHLIGHT_DELTA_L_LIMIT = 4.0
+FACE_LAB_DELTA_E_LIMIT = 6.0
+FACE_ASPECT_DIFF_PCT_LIMIT = 8.0
 BOUNDARY_FACE_SCALE_DIFF_PCT_LIMIT = 4.0
 BOUNDARY_FACE_CENTER_SHIFT_PCT_LIMIT = 2.5
-BG_LAB_DELTA_E_LIMIT = 6.0
+BG_LAB_DELTA_L_LIMIT = 4.0
+BG_LAB_DELTA_E_LIMIT = 5.0
+BG_P95_DELTA_E_LIMIT = 5.5
 TORSO_LAB_DELTA_E_LIMIT = 12.0
 SILHOUETTE_IOU_BOUNDARY_THRESHOLD = 0.85
 SILHOUETTE_IOU_MIN_THRESHOLD = 0.65
@@ -149,26 +162,85 @@ def _face_identity_embedding(bgr: np.ndarray, bbox: tuple[int, int, int, int]) -
     return feat / norm if norm > 1e-6 else feat
 
 
+def _face_skin_lab_stats(
+    bgr: np.ndarray, bbox: tuple[int, int, int, int]
+) -> tuple[np.ndarray, float]:
+    """Return (mean CIE Lab, p90 L highlight) inside the central face skin ROI."""
+    h, w = bgr.shape[:2]
+    x1, y1, x2, y2 = bbox
+    bw = max(4, x2 - x1)
+    bh = max(4, y2 - y1)
+    ix1 = max(0, int(round(x1 + bw * 0.18)))
+    ix2 = min(w, int(round(x2 - bw * 0.18)))
+    iy1 = max(0, int(round(y1 + bh * 0.20)))
+    iy2 = min(h, int(round(y2 - bh * 0.15)))
+    crop = bgr[iy1:iy2, ix1:ix2]
+    if crop.size == 0:
+        return np.zeros((3,), dtype=np.float32), 0.0
+    lab = _bgr_to_cie_lab(crop)
+    return lab.mean(axis=(0, 1)), float(np.percentile(lab[..., 0], 90))
+
+
+def _bg_pixel_p95_delta_e(
+    frame_lab: np.ndarray,
+    ref_lab: np.ndarray,
+    joint_bg_mask: np.ndarray,
+) -> float:
+    """95th-percentile per-pixel CIELAB Delta-E over static background pixels."""
+    if int(joint_bg_mask.sum()) >= 64:
+        diff = np.linalg.norm(frame_lab[joint_bg_mask] - ref_lab[joint_bg_mask], axis=-1)
+        return float(np.percentile(diff, 95))
+    h, w = frame_lab.shape[:2]
+    bh, bw = max(8, h // 6), max(8, w // 6)
+    patches = [
+        np.linalg.norm(frame_lab[:bh, :bw] - ref_lab[:bh, :bw], axis=-1).ravel(),
+        np.linalg.norm(frame_lab[:bh, w - bw :] - ref_lab[:bh, w - bw :], axis=-1).ravel(),
+    ]
+    return float(np.percentile(np.concatenate(patches, axis=0), 95))
+
+
+def _dense_sample_indices(n: int, *, include_endpoints: bool = False) -> list[int]:
+    """Dense interior + boundary sampling (covers head, middle, and tail)."""
+    step = max(1, n // 12)
+    indices = set(range(1, max(2, n - 1), step))
+    indices.update({1, n // 4, n // 2, (3 * n) // 4, max(1, n - 2)})
+    if include_endpoints:
+        indices.update({0, n - 1})
+    return sorted(i for i in indices if 0 <= i < n)
+
+
 def consistency_metrics(
     frames: list[np.ndarray],
     anchor_ref: np.ndarray,
     *,
+    allow_heuristic_face: bool = False,
+    face_id_model_root: str | Path | None = None,
+    sample_indices: list[int] | None = None,
     pre_overwrite_ssim_threshold: float = PRE_OVERWRITE_SSIM_THRESHOLD,
-    face_id_cosine_threshold: float = FACE_ID_COSINE_THRESHOLD,
+    face_id_cosine_threshold: float | None = None,
+    face_lab_delta_l_limit: float = FACE_LAB_DELTA_L_LIMIT,
+    face_highlight_delta_l_limit: float = FACE_HIGHLIGHT_DELTA_L_LIMIT,
+    face_lab_delta_e_limit: float = FACE_LAB_DELTA_E_LIMIT,
+    face_aspect_diff_pct_limit: float = FACE_ASPECT_DIFF_PCT_LIMIT,
     boundary_scale_diff_pct_limit: float = BOUNDARY_FACE_SCALE_DIFF_PCT_LIMIT,
     boundary_center_shift_pct_limit: float = BOUNDARY_FACE_CENTER_SHIFT_PCT_LIMIT,
+    bg_delta_l_limit: float = BG_LAB_DELTA_L_LIMIT,
     bg_delta_e_limit: float = BG_LAB_DELTA_E_LIMIT,
+    bg_p95_delta_e_limit: float = BG_P95_DELTA_E_LIMIT,
     torso_delta_e_limit: float = TORSO_LAB_DELTA_E_LIMIT,
     silhouette_iou_boundary_threshold: float = SILHOUETTE_IOU_BOUNDARY_THRESHOLD,
     silhouette_iou_min_threshold: float = SILHOUETTE_IOU_MIN_THRESHOLD,
+    analyzer: Any | None = None,
 ) -> dict[str, Any]:
-    """Anti-cheat character consistency gate across boundary and interior frames.
+    """Anti-cheat character consistency gate across boundary and dense interior frames.
 
     Checks:
-    1. Pre-overwrite boundary frames (f[1], f[-2]) vs anchor SSIM (blocks f[0]/f[-1] hard-overwrite cheating).
-    2. Full-clip face identity cosine similarity + boundary scale/center alignment.
-    3. Full-clip background & garment/torso CIELAB Delta-E drift.
-    4. Foreground silhouette IoU at boundaries and interior frames.
+    1. Pre-overwrite boundary frames (f[1], f[-2]) vs anchor SSIM.
+    2. Real Face-ID (InsightFace ArcFace by default; never silently degrades when weights
+       are missing unless allow_heuristic_face=True) + face geometry/aspect ratio drift.
+    3. Per-frame face skin/exposure drift (mean dL, p90 highlight dL, mean dE).
+    4. Per-frame background luminance, color, and p95 spatial gradient drift + torso dE.
+    5. Foreground silhouette IoU at boundaries and interior frames.
     """
     n = len(frames)
     if n < 3:
@@ -180,6 +252,25 @@ def consistency_metrics(
             interpolation=cv2.INTER_LANCZOS4,
         )
 
+    # Strictly enforce real Face-ID model availability unless caller explicitly opts in to heuristic fallback
+    face_analyzer = analyzer
+    if not allow_heuristic_face:
+        if face_analyzer is None:
+            face_analyzer = get_face_analyzer(model_root=face_id_model_root)
+        face_backend = "insightface_arcface"
+        effective_face_threshold = (
+            FACE_ID_COSINE_THRESHOLD
+            if face_id_cosine_threshold is None
+            else float(face_id_cosine_threshold)
+        )
+    else:
+        face_backend = "heuristic_hog_lab"
+        effective_face_threshold = (
+            HEURISTIC_FACE_ID_COSINE_THRESHOLD
+            if face_id_cosine_threshold is None
+            else float(face_id_cosine_threshold)
+        )
+
     h, w = anchor_ref.shape[:2]
     pre_ssim_head = round(ssim_rgb(frames[1], anchor_ref), 6)
     pre_ssim_tail = round(ssim_rgb(frames[-2], anchor_ref), 6)
@@ -188,107 +279,264 @@ def consistency_metrics(
         and pre_ssim_tail >= pre_overwrite_ssim_threshold
     )
 
-    sample_indices = sorted({1, n // 4, n // 2, (3 * n) // 4, n - 2})
+    indices = (
+        sorted({i for i in sample_indices if 0 <= i < n})
+        if sample_indices is not None
+        else _dense_sample_indices(n)
+    )
+    if not indices:
+        indices = _dense_sample_indices(n)
+
     ref_lab = _bgr_to_cie_lab(anchor_ref)
     ref_bg_lab = _bg_region_mean_lab(ref_lab)
     ref_torso_lab = _torso_region_mean_lab(ref_lab)
     ref_mask = _foreground_mask(anchor_ref, ref_bg_lab)
     ref_has_foreground = bool(ref_mask.any())
 
-    bg_deltas: list[float] = []
+    bg_deltas_l: list[float] = []
+    bg_deltas_e: list[float] = []
+    bg_p95_deltas_e: list[float] = []
     torso_deltas: list[float] = []
     ious: dict[int, float] = {}
-    for idx in sample_indices:
+    per_frame_bg: dict[int, tuple[float, float, float]] = {}
+
+    for idx in indices:
         frame = frames[idx]
         f_lab = _bgr_to_cie_lab(frame)
-        bg_deltas.append(float(np.linalg.norm(_bg_region_mean_lab(f_lab) - ref_bg_lab)))
+        cur_bg_lab = _bg_region_mean_lab(f_lab)
+        bdl = abs(float(cur_bg_lab[0] - ref_bg_lab[0]))
+        bde = float(np.linalg.norm(cur_bg_lab - ref_bg_lab))
+        cur_mask = _foreground_mask(frame, ref_bg_lab)
+        joint_bg = (~ref_mask) & (~cur_mask)
+        bp95 = _bg_pixel_p95_delta_e(f_lab, ref_lab, joint_bg)
+        bg_deltas_l.append(bdl)
+        bg_deltas_e.append(bde)
+        bg_p95_deltas_e.append(bp95)
+        per_frame_bg[idx] = (bdl, bde, bp95)
         torso_deltas.append(float(np.linalg.norm(_torso_region_mean_lab(f_lab) - ref_torso_lab)))
         if ref_has_foreground:
-            ious[idx] = _mask_iou(_foreground_mask(frame, ref_bg_lab), ref_mask)
+            ious[idx] = _mask_iou(cur_mask, ref_mask)
         else:
             ious[idx] = 1.0
 
-    bg_delta_e_max = round(max(bg_deltas, default=0.0), 3)
+    bg_delta_l_max = round(max(bg_deltas_l, default=0.0), 3)
+    bg_delta_e_max = round(max(bg_deltas_e, default=0.0), 3)
+    bg_p95_delta_e_max = round(max(bg_p95_deltas_e, default=0.0), 3)
     torso_delta_e_max = round(max(torso_deltas, default=0.0), 3)
-    color_ok = bg_delta_e_max <= bg_delta_e_limit and torso_delta_e_max <= torso_delta_e_limit
+    bg_ok = (
+        bg_delta_l_max <= bg_delta_l_limit
+        and bg_delta_e_max <= bg_delta_e_limit
+        and bg_p95_delta_e_max <= bg_p95_delta_e_limit
+    )
+    color_ok = bg_ok and torso_delta_e_max <= torso_delta_e_limit
 
-    silhouette_iou_boundary = round(min(ious[1], ious[n - 2]), 4)
+    boundary_iou_keys = [k for k in (1, n - 2) if k in ious]
+    if not boundary_iou_keys:
+        boundary_iou_keys = [indices[0], indices[-1]]
+    silhouette_iou_boundary = round(min(ious[k] for k in boundary_iou_keys), 4)
     silhouette_iou_min = round(min(ious.values()), 4)
     silhouette_ok = (
         silhouette_iou_boundary >= silhouette_iou_boundary_threshold
         and silhouette_iou_min >= silhouette_iou_min_threshold
     )
 
-    ref_face = detect_face_bbox(anchor_ref)
-    if ref_face is not None:
-        ref_emb = _face_identity_embedding(anchor_ref, ref_face)
+    if not allow_heuristic_face:
+        ref_det = analyze_primary_face(anchor_ref, analyzer=face_analyzer)
+        ref_face = ref_det.bbox if ref_det is not None else None
+        ref_emb = ref_det.embedding if ref_det is not None else None
+    else:
+        ref_face = detect_face_bbox(anchor_ref)
+        ref_emb = _face_identity_embedding(anchor_ref, ref_face) if ref_face is not None else None
+
+    per_frame_records: list[dict[str, Any]] = []
+    if ref_face is not None and ref_emb is not None:
         rcx = (ref_face[0] + ref_face[2]) / 2.0
         rcy = (ref_face[1] + ref_face[3]) / 2.0
         rw = max(1.0, float(ref_face[2] - ref_face[0]))
         rh = max(1.0, float(ref_face[3] - ref_face[1]))
+        ref_aspect = rw / rh
+        ref_face_lab, ref_face_p90_l = _face_skin_lab_stats(anchor_ref, ref_face)
 
         cosines: list[float] = []
+        face_dls: list[float] = []
+        face_p90_dls: list[float] = []
+        face_des: list[float] = []
+        aspect_diffs: list[float] = []
         boundary_scale_diffs: list[float] = []
         boundary_center_shifts: list[float] = []
         all_scale_diffs: list[float] = []
         all_center_shifts: list[float] = []
         face_miss = 0
 
-        for idx in sample_indices:
-            fbox = detect_face_bbox(frames[idx])
-            if fbox is None:
+        for idx in indices:
+            bdl, bde, bp95 = per_frame_bg[idx]
+            if not allow_heuristic_face:
+                det = analyze_primary_face(frames[idx], analyzer=face_analyzer)
+                fbox = det.bbox if det is not None else None
+                emb = det.embedding if det is not None else None
+            else:
+                fbox = detect_face_bbox(frames[idx])
+                emb = _face_identity_embedding(frames[idx], fbox) if fbox is not None else None
+
+            if fbox is None or emb is None:
                 face_miss += 1
+                per_frame_records.append(
+                    {
+                        "frame": idx,
+                        "bbox": None,
+                        "face_id_cosine": None,
+                        "face_lab_delta_l": None,
+                        "face_highlight_delta_l": None,
+                        "face_lab_delta_e": None,
+                        "face_aspect_diff_pct": None,
+                        "bg_lab_delta_l": round(bdl, 3),
+                        "bg_lab_delta_e": round(bde, 3),
+                        "bg_p95_delta_e": round(bp95, 3),
+                        "frame_ok": False,
+                    }
+                )
                 continue
-            emb = _face_identity_embedding(frames[idx], fbox)
-            cosines.append(float(np.dot(ref_emb, emb)))
+
+            sim = cosine_similarity(ref_emb, emb)
+            cosines.append(sim)
             fcx = (fbox[0] + fbox[2]) / 2.0
             fcy = (fbox[1] + fbox[3]) / 2.0
-            fw = float(fbox[2] - fbox[0])
-            fh = float(fbox[3] - fbox[1])
+            fw = max(1.0, float(fbox[2] - fbox[0]))
+            fh = max(1.0, float(fbox[3] - fbox[1]))
             scale_diff = abs(0.5 * (fw / rw + fh / rh) - 1.0) * 100.0
             center_shift = float(np.hypot(fcx - rcx, fcy - rcy)) / max(1.0, float(min(w, h))) * 100.0
+            aspect_diff = ((fw / fh) / ref_aspect - 1.0) * 100.0
             all_scale_diffs.append(scale_diff)
             all_center_shifts.append(center_shift)
+            aspect_diffs.append(abs(aspect_diff))
             if idx in (1, n - 2):
                 boundary_scale_diffs.append(scale_diff)
                 boundary_center_shifts.append(center_shift)
 
+            f_lab, f_p90_l = _face_skin_lab_stats(frames[idx], fbox)
+            fdl_signed = float(f_lab[0] - ref_face_lab[0])
+            fp90_signed = float(f_p90_l - ref_face_p90_l)
+            fde = float(np.linalg.norm(f_lab - ref_face_lab))
+            face_dls.append(abs(fdl_signed))
+            face_p90_dls.append(abs(fp90_signed))
+            face_des.append(fde)
+
+            frame_ok = (
+                sim >= effective_face_threshold
+                and abs(fdl_signed) <= face_lab_delta_l_limit
+                and abs(fp90_signed) <= face_highlight_delta_l_limit
+                and fde <= face_lab_delta_e_limit
+                and abs(aspect_diff) <= face_aspect_diff_pct_limit
+                and bdl <= bg_delta_l_limit
+                and bde <= bg_delta_e_limit
+                and bp95 <= bg_p95_delta_e_limit
+            )
+            per_frame_records.append(
+                {
+                    "frame": idx,
+                    "bbox": list(fbox),
+                    "face_id_cosine": round(sim, 4),
+                    "face_lab_delta_l": round(fdl_signed, 3),
+                    "face_highlight_delta_l": round(fp90_signed, 3),
+                    "face_lab_delta_e": round(fde, 3),
+                    "face_aspect_diff_pct": round(aspect_diff, 3),
+                    "bg_lab_delta_l": round(bdl, 3),
+                    "bg_lab_delta_e": round(bde, 3),
+                    "bg_p95_delta_e": round(bp95, 3),
+                    "frame_ok": frame_ok,
+                }
+            )
+
         face_id_min = round(min(cosines), 4) if cosines else 0.0
         face_id_mean = round(float(np.mean(cosines)), 4) if cosines else 0.0
+        face_dl_max = round(max(face_dls, default=0.0), 3)
+        face_p90_dl_max = round(max(face_p90_dls, default=0.0), 3)
+        face_de_max = round(max(face_des, default=0.0), 3)
+        face_aspect_max = round(max(aspect_diffs, default=0.0), 3)
         max_b_scale = round(max(boundary_scale_diffs, default=0.0), 3)
         max_b_shift = round(max(boundary_center_shifts, default=0.0), 3)
         max_all_scale = round(max(all_scale_diffs, default=0.0), 3)
         max_all_shift = round(max(all_center_shifts, default=0.0), 3)
-        face_ok = (
-            len(cosines) > 0
-            and face_miss <= 1
-            and face_id_min >= face_id_cosine_threshold
+
+        face_exposure_ok = (
+            face_dl_max <= face_lab_delta_l_limit
+            and face_p90_dl_max <= face_highlight_delta_l_limit
+            and face_de_max <= face_lab_delta_e_limit
+        )
+        face_geometry_ok = (
+            face_aspect_max <= face_aspect_diff_pct_limit
             and max_b_scale <= boundary_scale_diff_pct_limit
             and max_b_shift <= boundary_center_shift_pct_limit
         )
+        face_ok = (
+            len(cosines) > 0
+            and face_miss <= 1
+            and face_id_min >= effective_face_threshold
+            and face_exposure_ok
+            and face_geometry_ok
+        )
         face_report: dict[str, Any] = {
+            "backend": face_backend,
+            "face_id_cosine_threshold": effective_face_threshold,
             "face_detected": True,
-            "sampled_frames": sample_indices,
+            "ref_bbox": list(ref_face),
+            "sampled_frames": indices,
             "face_miss": face_miss,
             "face_id_cosine_min": face_id_min,
             "face_id_cosine_mean": face_id_mean,
+            "face_lab_delta_l_max": face_dl_max,
+            "face_highlight_delta_l_max": face_p90_dl_max,
+            "face_lab_delta_e_max": face_de_max,
+            "face_aspect_diff_pct_max": face_aspect_max,
             "boundary_face_scale_diff_pct": max_b_scale,
             "boundary_face_center_shift_pct": max_b_shift,
             "max_face_scale_diff_pct": max_all_scale,
             "max_face_center_shift_pct": max_all_shift,
+            "face_exposure_ok": face_exposure_ok,
+            "face_geometry_ok": face_geometry_ok,
             "face_ok": face_ok,
         }
     else:
+        for idx in indices:
+            bdl, bde, bp95 = per_frame_bg[idx]
+            per_frame_records.append(
+                {
+                    "frame": idx,
+                    "bbox": None,
+                    "face_id_cosine": None,
+                    "face_lab_delta_l": None,
+                    "face_highlight_delta_l": None,
+                    "face_lab_delta_e": None,
+                    "face_aspect_diff_pct": None,
+                    "bg_lab_delta_l": round(bdl, 3),
+                    "bg_lab_delta_e": round(bde, 3),
+                    "bg_p95_delta_e": round(bp95, 3),
+                    "frame_ok": (
+                        bdl <= bg_delta_l_limit
+                        and bde <= bg_delta_e_limit
+                        and bp95 <= bg_p95_delta_e_limit
+                    ),
+                }
+            )
         face_report = {
+            "backend": face_backend,
+            "face_id_cosine_threshold": effective_face_threshold,
             "face_detected": False,
-            "sampled_frames": sample_indices,
+            "ref_bbox": None,
+            "sampled_frames": indices,
             "face_miss": 0,
             "face_id_cosine_min": None,
             "face_id_cosine_mean": None,
+            "face_lab_delta_l_max": 0.0,
+            "face_highlight_delta_l_max": 0.0,
+            "face_lab_delta_e_max": 0.0,
+            "face_aspect_diff_pct_max": 0.0,
             "boundary_face_scale_diff_pct": 0.0,
             "boundary_face_center_shift_pct": 0.0,
             "max_face_scale_diff_pct": 0.0,
             "max_face_center_shift_pct": 0.0,
+            "face_exposure_ok": True,
+            "face_geometry_ok": True,
             "face_ok": True,
         }
 
@@ -297,14 +545,185 @@ def consistency_metrics(
         "pre_overwrite_ssim_head": pre_ssim_head,
         "pre_overwrite_ssim_tail": pre_ssim_tail,
         "pre_overwrite_ok": pre_overwrite_ok,
+        "bg_lab_delta_l_max": bg_delta_l_max,
         "bg_lab_delta_e_max": bg_delta_e_max,
+        "bg_p95_delta_e_max": bg_p95_delta_e_max,
+        "bg_ok": bg_ok,
         "torso_lab_delta_e_max": torso_delta_e_max,
         "color_ok": color_ok,
         "silhouette_iou_boundary": silhouette_iou_boundary,
         "silhouette_iou_min": silhouette_iou_min,
         "silhouette_ok": silhouette_ok,
         "face": face_report,
+        "per_frame": per_frame_records,
         "consistency_ok": consistency_ok,
+    }
+
+
+def render_face_audit_sheet(
+    anchor: np.ndarray,
+    anchor_bbox: tuple[int, int, int, int] | None,
+    tiles: list[dict[str, Any]],
+    out_path: str | Path,
+    *,
+    tile_size: int = 256,
+    cols: int = 6,
+) -> Path:
+    """Render a 1:1 face close-up audit contact sheet with per-frame ID/dL/dE/BG overlays."""
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    footer_h = 44
+    cell_w = tile_size
+    cell_h = tile_size + footer_h
+    pad = 8
+
+    all_entries: list[dict[str, Any]] = [
+        {
+            "label": "ANCHOR",
+            "frame": anchor,
+            "bbox": anchor_bbox,
+            "is_anchor": True,
+            "ok": True,
+        }
+    ] + list(tiles)
+
+    n = len(all_entries)
+    cols = max(1, min(cols, n))
+    rows = (n + cols - 1) // cols
+    canvas = np.full(
+        (rows * (cell_h + pad) + pad, cols * (cell_w + pad) + pad, 3),
+        (18, 20, 24),
+        dtype=np.uint8,
+    )
+
+    for idx, entry in enumerate(all_entries):
+        r, c = divmod(idx, cols)
+        y0 = pad + r * (cell_h + pad)
+        x0 = pad + c * (cell_w + pad)
+
+        crop = extract_face_square_crop(
+            entry["frame"],
+            tuple(entry["bbox"]) if entry.get("bbox") else anchor_bbox,
+            size=tile_size,
+        )
+        tile = np.full((cell_h, cell_w, 3), (26, 28, 34), dtype=np.uint8)
+        tile[:tile_size, :tile_size] = crop
+
+        is_anchor = bool(entry.get("is_anchor"))
+        ok = bool(entry.get("ok", True))
+        border_color = (220, 175, 40) if is_anchor else ((46, 196, 80) if ok else (46, 46, 232))
+        cv2.rectangle(tile, (0, 0), (cell_w - 1, cell_h - 1), border_color, 3)
+
+        label = str(entry.get("label", ""))
+        if is_anchor:
+            line1 = f"{label} (canonical ref)"
+            line2 = "ID:1.000  dL:0.0  dE:0.0"
+        else:
+            sim = entry.get("face_id_cosine")
+            ar = entry.get("face_aspect_diff_pct")
+            dl = entry.get("face_lab_delta_l")
+            p90 = entry.get("face_highlight_delta_l")
+            de = entry.get("face_lab_delta_e")
+            bg = entry.get("bg_p95_delta_e")
+            sim_s = f"{sim:.3f}" if sim is not None else "MISS"
+            ar_s = f"{ar:+.1f}%" if ar is not None else "-"
+            dl_s = f"{dl:+.1f}" if dl is not None else "-"
+            p90_s = f"{p90:+.1f}" if p90 is not None else "-"
+            de_s = f"{de:.1f}" if de is not None else "-"
+            bg_s = f"{bg:.1f}" if bg is not None else "-"
+            tag = "OK" if ok else "FAIL"
+            line1 = f"{label} [{tag}] ID:{sim_s} AR:{ar_s}"
+            line2 = f"dL:{dl_s} p90:{p90_s} dE:{de_s} BG:{bg_s}"
+
+        cv2.putText(
+            tile,
+            line1[:34],
+            (6, tile_size + 16),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.39,
+            (240, 244, 248) if ok or is_anchor else (120, 140, 255),
+            1,
+            cv2.LINE_AA,
+        )
+        cv2.putText(
+            tile,
+            line2[:36],
+            (6, tile_size + 34),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.37,
+            (190, 200, 210),
+            1,
+            cv2.LINE_AA,
+        )
+        canvas[y0 : y0 + cell_h, x0 : x0 + cell_w] = tile
+
+    cv2.imwrite(str(out), canvas)
+    return out
+
+
+def audit_video_consistency(
+    video_path: str | Path,
+    anchor_path: str | Path | None,
+    audit_sheet_out: str | Path,
+    *,
+    sample_indices: list[int] | None = None,
+    allow_heuristic_face: bool = False,
+    face_id_model_root: str | Path | None = None,
+) -> dict[str, Any]:
+    """Run real Face-ID + exposure/BG consistency gate on any video and write 1:1 audit sheet."""
+    frames = read_frames(video_path)
+    if len(frames) < 3:
+        raise InputError(f"video has fewer than 3 frames: {video_path}")
+    if anchor_path is not None:
+        anchor = cv2.imread(str(anchor_path), cv2.IMREAD_COLOR)
+        if anchor is None:
+            raise InputError(f"cannot read anchor: {anchor_path}")
+    else:
+        anchor = frames[0].copy()
+
+    indices = (
+        sorted({i for i in sample_indices if 0 <= i < len(frames)})
+        if sample_indices is not None
+        else _dense_sample_indices(len(frames), include_endpoints=True)
+    )
+    cons = consistency_metrics(
+        frames,
+        anchor,
+        allow_heuristic_face=allow_heuristic_face,
+        face_id_model_root=face_id_model_root,
+        sample_indices=indices,
+    )
+    ref_bbox = cons["face"].get("ref_bbox")
+    tiles = []
+    for rec in cons["per_frame"]:
+        fidx = int(rec["frame"])
+        tiles.append(
+            {
+                "label": f"f{fidx}",
+                "frame": frames[fidx],
+                "bbox": rec.get("bbox"),
+                "face_id_cosine": rec.get("face_id_cosine"),
+                "face_lab_delta_l": rec.get("face_lab_delta_l"),
+                "face_highlight_delta_l": rec.get("face_highlight_delta_l"),
+                "face_lab_delta_e": rec.get("face_lab_delta_e"),
+                "face_aspect_diff_pct": rec.get("face_aspect_diff_pct"),
+                "bg_p95_delta_e": rec.get("bg_p95_delta_e"),
+                "ok": bool(rec.get("frame_ok")),
+            }
+        )
+    sheet = render_face_audit_sheet(
+        anchor,
+        tuple(ref_bbox) if ref_bbox else None,
+        tiles,
+        audit_sheet_out,
+    )
+    return {
+        "status": "PASS" if cons["consistency_ok"] else "FAIL",
+        "video": str(Path(video_path).resolve()),
+        "anchor": str(Path(anchor_path).resolve()) if anchor_path else "frame_0",
+        "frame_count": len(frames),
+        "face_audit_sheet": str(sheet.resolve()),
+        "consistency": cons,
     }
 
 
@@ -448,6 +867,8 @@ def verify_pack(
     height: int = 1920,
     skip_lipsync_cv: bool = False,
     skip_consistency: bool = False,
+    allow_heuristic_face: bool = False,
+    face_id_model_root: str | Path | None = None,
     make_demo: bool = False,
     preset: str = "medium",
 ) -> dict[str, Any]:
@@ -460,9 +881,15 @@ def verify_pack(
         raise InputError(f"cannot read common anchor: {anchor_path}")
     anchor_ref = _codec_reference(anchor, qa_dir, preset=preset)
 
+    face_analyzer = None
+    if not skip_consistency and not allow_heuristic_face:
+        face_analyzer = get_face_analyzer(model_root=face_id_model_root)
+
     clips: dict[str, Path] = {}
     per_state: dict[str, dict[str, Any]] = {}
     failed_states: list[str] = []
+    audit_tiles: list[dict[str, Any]] = []
+    anchor_ref_bbox: tuple[int, int, int, int] | None = None
     run_cv = (not skip_lipsync_cv) and is_mediapipe_available()
 
     for state in STATE_ORDER:
@@ -503,8 +930,59 @@ def verify_pack(
             }
         if skip_consistency:
             consistency = {"skipped": True, "consistency_ok": True}
+            mid_idx = len(decoded) // 2
+            audit_tiles.append(
+                {
+                    "label": f"{state}:f{mid_idx}",
+                    "frame": decoded[mid_idx],
+                    "bbox": None,
+                    "ok": True,
+                }
+            )
         else:
-            consistency = consistency_metrics(decoded, anchor_ref)
+            consistency = consistency_metrics(
+                decoded,
+                anchor_ref,
+                allow_heuristic_face=allow_heuristic_face,
+                face_id_model_root=face_id_model_root,
+                analyzer=face_analyzer,
+            )
+            if anchor_ref_bbox is None and consistency["face"].get("ref_bbox"):
+                anchor_ref_bbox = tuple(consistency["face"]["ref_bbox"])
+            pf = consistency.get("per_frame", [])
+            if pf:
+                # Pick head, worst/mid, and tail sampled frames for 1:1 visual audit
+                pick_indices = [0, len(pf) // 2, len(pf) - 1]
+                # Also include worst ArcFace frame if different from mid
+                scored = [
+                    (i, rec["face_id_cosine"])
+                    for i, rec in enumerate(pf)
+                    if rec.get("face_id_cosine") is not None
+                ]
+                if scored:
+                    worst_i = min(scored, key=lambda item: item[1])[0]
+                    pick_indices[1] = worst_i
+                seen_pf: set[int] = set()
+                for pi in pick_indices:
+                    if pi in seen_pf:
+                        continue
+                    seen_pf.add(pi)
+                    rec = pf[pi]
+                    fidx = int(rec["frame"])
+                    audit_tiles.append(
+                        {
+                            "label": f"{state}:f{fidx}",
+                            "frame": decoded[fidx],
+                            "bbox": rec.get("bbox"),
+                            "face_id_cosine": rec.get("face_id_cosine"),
+                            "face_lab_delta_l": rec.get("face_lab_delta_l"),
+                            "face_highlight_delta_l": rec.get("face_highlight_delta_l"),
+                            "face_lab_delta_e": rec.get("face_lab_delta_e"),
+                            "face_aspect_diff_pct": rec.get("face_aspect_diff_pct"),
+                            "bg_p95_delta_e": rec.get("bg_p95_delta_e"),
+                            "ok": bool(rec.get("frame_ok")),
+                        }
+                    )
         passed = (
             all(codec.values())
             and seam_ok
@@ -574,6 +1052,12 @@ def verify_pack(
 
     items = [(state, read_frames(clips[state])[frames // 2]) for state in STATE_ORDER]
     sheet_path = contact_sheet(items, qa_dir / "seam_contact_sheet.png")
+    face_audit_path = render_face_audit_sheet(
+        anchor_ref,
+        anchor_ref_bbox,
+        audit_tiles,
+        qa_dir / "face_audit_sheet.png",
+    )
 
     all_ok = (
         not failed_states
@@ -581,7 +1065,7 @@ def verify_pack(
         and bool(splice_report.get("cut_gate_ok"))
     )
     report: dict[str, Any] = {
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "status": "PASS" if all_ok else "FAIL",
         "pack_dir": str(pack_dir),
         "anchor": {"path": str(anchor_path), "sha256": sha256_file(anchor_path)},
@@ -602,6 +1086,7 @@ def verify_pack(
         "failed_states": failed_states,
         "splice": splice_report,
         "contact_sheet": str(sheet_path),
+        "face_audit_sheet": str(face_audit_path),
         "transition_demo": str(splice_path) if make_demo and splice_path.is_file() else None,
         "summary": {
             "min_anchor_ssim": min(
@@ -618,6 +1103,18 @@ def verify_pack(
                     for v in per_state.values()
                 )
             ),
+            "face_id_backend": (
+                None
+                if skip_consistency
+                else next(
+                    (
+                        v["consistency"]["face"].get("backend")
+                        for v in per_state.values()
+                        if isinstance(v["consistency"].get("face"), dict)
+                    ),
+                    None,
+                )
+            ),
             "min_face_id_cosine": (
                 None
                 if skip_consistency
@@ -630,10 +1127,47 @@ def verify_pack(
                     default=None,
                 )
             ),
+            "max_face_lab_delta_l": (
+                None
+                if skip_consistency
+                else max(
+                    v["consistency"]["face"]["face_lab_delta_l_max"]
+                    for v in per_state.values()
+                )
+            ),
+            "max_face_highlight_delta_l": (
+                None
+                if skip_consistency
+                else max(
+                    v["consistency"]["face"]["face_highlight_delta_l_max"]
+                    for v in per_state.values()
+                )
+            ),
+            "max_face_lab_delta_e": (
+                None
+                if skip_consistency
+                else max(
+                    v["consistency"]["face"]["face_lab_delta_e_max"]
+                    for v in per_state.values()
+                )
+            ),
+            "max_face_aspect_diff_pct": (
+                None
+                if skip_consistency
+                else max(
+                    v["consistency"]["face"]["face_aspect_diff_pct_max"]
+                    for v in per_state.values()
+                )
+            ),
             "max_bg_lab_delta_e": (
                 None
                 if skip_consistency
                 else max(v["consistency"]["bg_lab_delta_e_max"] for v in per_state.values())
+            ),
+            "max_bg_p95_delta_e": (
+                None
+                if skip_consistency
+                else max(v["consistency"]["bg_p95_delta_e_max"] for v in per_state.values())
             ),
             "min_silhouette_iou": (
                 None

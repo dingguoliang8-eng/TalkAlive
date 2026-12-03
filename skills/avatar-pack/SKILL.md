@@ -15,13 +15,16 @@ description: Build, seam-lock, verify, and prepare seamless 9-state digital huma
 ```text
 同域公共锚点 (canonical_anchor)
   → 几何仿射对齐 (align: scale + translate)
-  → 全片 Lab 色彩/背景归一化
+  → 逐帧人脸身份锁定 (face-lock: InsightFace + inswapper_128, 可选强一致模式)
+  → 逐帧时间平滑肤色/曝光对齐 (per-frame Gaussian-smoothed Lab)
+  → 逐帧静态背景锁定 (lock-bg: MediaPipe portrait matting + 静态锚点背景合成)
   → 余弦锁边 + 首尾 I 帧 (seamlock)
-  → 角色一致性防作弊门禁 (verify)
+  → 真 Face-ID + 逐帧肤色/背景/几何门禁 + 1:1 脸部特写审计拼图 (verify)
 ```
 
 - **同域公共锚点（推荐默认 `canonical_ref`）**：从同域参考视频（优先 `idle.mp4`，无动态待机片时取首条动作片）抽取静止首帧作为 `common_anchor.png`，取代拿不同色域的外部静态 I2I PNG 直接覆写 V2V 视频首尾帧（仍保留 `--reuse-anchor` / `anchor_image` 兼容旧参数）。
-- **几何仿射对齐 + 全片 Lab 归一化**：在 `seamlock` 前对整段视频施加统一的人脸框（或头部 ECC 兜底）仿射缩放/平移矩阵，将跨态人脸尺度差压至 `< 1.5%`、中心偏移 `< 1%`；再执行全片级 CIELAB 亮度与背景色温对齐，消除跨态明暗/偏绿跳变与片内呼吸感。
+- **逐帧人脸身份锁定（`--face-lock` / `avatar-pack face-lock`）**：基于 `InsightFace`（`buffalo_l` 检测与 ArcFace 特征）+ `inswapper_128.onnx`，结合 ROI 轻锐化与内脸肤色 Lab 无缝融合，将全片五官与脸型强锁定至 `common_anchor.png`，根治 V2V 中段变脸。
+- **逐帧时间平滑肤色/曝光对齐 + 静态背景锁定（`--lock-bg`）**：逐帧跟踪人脸肤色与前景相对锚点的亮度/对比度/色温偏差并经时间域高斯滤波平滑校正，压平中段发白过曝；再通过人像前景分割（`selfie_segmenter.tflite`，Apache-2.0，带时间域平滑与羽化）将背景逐帧锁定回 `common_anchor.png` 的纯净静态背景，消除背景明暗渐变与闪烁。
 
 | 状态 ID | 语义 | 情绪分组 | 关键拍摄/生成约束 |
 | :--- | :--- | :--- | :--- |
@@ -46,7 +49,8 @@ description: Build, seam-lock, verify, and prepare seamless 9-state digital huma
 | 关键帧 | 仅首尾双 I 帧 (`[0, N-1]`) | 仅首尾双 I 帧 (`[0, N-1]`) |
 | 锚点与切点锁边 | `SSIM >= 0.993`, `MAD <= 0.45` | `SSIM >= 0.993`, `MAD <= 0.45` |
 | **防作弊真实切点门禁** | 未硬覆写邻帧 `f[1]` / `f[-2]` vs 锚点 `SSIM >= 0.90`（堵死仅覆写首尾帧假通过） | — |
-| **角色一致性门禁** | 全片抽帧人脸身份余弦相似度 `>= 0.72`、边界人脸尺度差 `<= 4%` / 中心偏移 `<= 2.5%`；背景 Lab `ΔE <= 6.0`、服装/躯干 Lab `ΔE <= 12.0`；前景轮廓边界 `IoU >= 0.85` / 全片最小 `IoU >= 0.65` | — |
+| **真 Face-ID 与逐帧一致性门禁** | 默认使用真实 `InsightFace` ArcFace（`buffalo_l`）逐帧密集抽检，余弦相似度 `>= 0.80`（**权重缺失时直接报错，绝不静默降级**，仅显式传 `--allow-heuristic-face` 才允许离线单测兜底）；人脸均亮 `\|ΔL\| <= 4.5`、高光 `p90 \|ΔL\| <= 4.0`、肤色 `ΔE <= 6.0`、长宽比漂移 `<= 8%`；边界人脸尺度差 `<= 4%` / 中心偏移 `<= 2.5%`；背景 `\|ΔL\| <= 4.0` / `ΔE <= 5.0` / 空间 `p95 ΔE <= 5.5`；躯干 `ΔE <= 12.0`；前景轮廓边界 `IoU >= 0.85` / 全片 `>= 0.65` | — |
+| **1:1 脸部特写审计拼图** | `verify` 与 `audit-video` 强制输出 `qa/face_audit_sheet.png`（含 `ANCHOR` 与各态首/最差中段/尾帧 1:1 特写，直接叠加真实 Face-ID、`dL`/`p90`/`dE`/`BG` 与红绿 PASS/FAIL 边框） | — |
 | 12 段无损直拼 | `ffmpeg -c copy` 帧数与关键帧数精确匹配 | `ffmpeg -c copy` 帧数精确匹配 |
 | 口型安全 CV（可选 `[cv]`） | `MAR <= 0.08`（硬上限 `0.12`）、手不遮嘴、`\|yaw\| <= 16°` | 路由覆盖全 9 态且 `worker_model` 与目标引擎一致 |
 | **烘焙硬闸门 (`bake`)** | 强制校验两份报告均为 `PASS` + 引擎路由一致 + **所有母片与 25fps 片段 `sha256` 未篡改**；任一项不满足立即拒绝（退出码 `2`） | 同左 |
@@ -78,7 +82,12 @@ avatar-pack restyle \
   --dry-run
 ```
 
-> **色域、对齐与锁边说明**：编码与归一化链路统一强制执行准确的 BT.709（`tv` range）色彩矩阵转换与精确舍入（`CRF=8`），消除多代重编导致的色偏/闪亮；`build` 默认依次执行 **同域锚点提取 (`canonical_ref`) → 几何仿射对齐 (`align`) → 全片 Lab 色彩/背景归一化 → 余弦锁边 (`blend_frames=10`) → 角色一致性防作弊门禁 (`verify`)**，同时提供独立子命令 `avatar-pack canonical-anchor` 与 `avatar-pack align` 便于单条调试。
+> **色域、对齐、强一致与模型合规说明**：
+> - 编码与归一化链路统一强制执行准确的 BT.709（`tv` range）色彩矩阵转换与精确舍入（`CRF=8`），消除多代重编导致的色偏/闪亮；`build` 支持组合开启 `--face-lock` 与 `--lock-bg` 完成端到端强一致处理，同时提供独立子命令 `avatar-pack canonical-anchor`、`avatar-pack align`、`avatar-pack face-lock` 与 `avatar-pack audit-video` 便于单条调试与实片审计。
+> - **第三方模型权重合规边界**：本仓库**不提交任何大体积第三方模型权重**，所有模型均通过 CLI 参数、环境变量或本机缓存目录按需加载：
+>   - 真 Face-ID（`buffalo_l`，默认 `~/.insightface/models/buffalo_l/`，环境变量 `TALKALIVE_INSIGHTFACE_ROOT`）：InsightFace 预训练模型（**仅限非商用研究许可**，请遵守上游 InsightFace 许可证）。
+>   - 逐帧人脸身份锁定（`inswapper_128.onnx`，默认 `~/.insightface/models/inswapper_128.onnx`，环境变量 `TALKALIVE_INSWAPPER_MODEL`）：InsightFace 模型（**仅限非商用研究许可**）。
+>   - 逐帧静态背景锁定（`selfie_segmenter.tflite`，默认 `~/.cache/talkalive/models/selfie_segmenter.tflite`，环境变量 `TALKALIVE_MATTING_MODEL`）：Google MediaPipe 官方模型（**Apache-2.0**）。
 
 ## 四、`local_import` 实操步骤（默认样例前缀 `demo`）
 
@@ -171,7 +180,8 @@ demo_v1/
 │   ├── qa_report.json                    # 母带编码/锁边/12段直拼质检报告
 │   ├── adapter_report.json               # 25fps/100f 适配器与路由质检报告
 │   ├── splice_verify.mp4                 # 12 段无损直拼验证片
-│   └── seam_contact_sheet.png            # 9 态中帧总览图
+│   ├── seam_contact_sheet.png            # 9 态中帧总览图
+│   └── face_audit_sheet.png              # 1:1 脸部特写审计拼图（含真 Face-ID/dL/dE/BG 标注）
 └── adapters/livetalking/
     ├── clips_25fps/demo_<state>.mp4      # 9 条 25fps/100f 烘焙输入片段
     ├── avatar_emotions.fragment.json     # TalkAlive 情绪路由片段

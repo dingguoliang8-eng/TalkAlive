@@ -69,6 +69,12 @@ def seamlock_frames(
     max_color_shift: float = DEFAULT_MAX_COLOR_SHIFT,
     align_geometry: bool = False,
     normalize_color: bool = False,
+    per_frame_exposure: bool = True,
+    lock_background: bool = False,
+    matting_model: str | Path | None = None,
+    face_lock: bool = False,
+    face_id_model_root: str | Path | None = None,
+    swapper_model: str | Path | None = None,
 ) -> list[np.ndarray]:
     if not frames:
         raise InputError("cannot seamlock zero frames")
@@ -77,12 +83,18 @@ def seamlock_frames(
             anchor, (frames[0].shape[1], frames[0].shape[0]), interpolation=cv2.INTER_LANCZOS4
         )
     working = frames
-    if align_geometry or normalize_color:
+    if align_geometry or normalize_color or lock_background or face_lock:
         working, _ = align_and_normalize_frames(
             frames,
             anchor,
             align_geometry=align_geometry,
             normalize_color=normalize_color,
+            per_frame_exposure=per_frame_exposure,
+            lock_background=lock_background,
+            matting_model=matting_model,
+            face_lock=face_lock,
+            face_id_model_root=face_id_model_root,
+            swapper_model=swapper_model,
         )
     n = len(working)
     k = min(blend_frames, n // 2)
@@ -120,6 +132,12 @@ def seamlock_clip(
     max_color_shift: float = DEFAULT_MAX_COLOR_SHIFT,
     align_geometry: bool = False,
     normalize_color: bool = False,
+    per_frame_exposure: bool = True,
+    lock_background: bool = False,
+    matting_model: str | Path | None = None,
+    face_lock: bool = False,
+    face_id_model_root: str | Path | None = None,
+    swapper_model: str | Path | None = None,
     preset: str = "medium",
     fps: int = 24,
     crf: int = DEFAULT_CRF,
@@ -130,12 +148,18 @@ def seamlock_clip(
     frames = read_frames(src)
     align_metrics: dict = {}
     working = frames
-    if align_geometry or normalize_color:
+    if align_geometry or normalize_color or lock_background or face_lock:
         working, align_metrics = align_and_normalize_frames(
             frames,
             anchor,
             align_geometry=align_geometry,
             normalize_color=normalize_color,
+            per_frame_exposure=per_frame_exposure,
+            lock_background=lock_background,
+            matting_model=matting_model,
+            face_lock=face_lock,
+            face_id_model_root=face_id_model_root,
+            swapper_model=swapper_model,
         )
     locked = seamlock_frames(
         working,
@@ -144,6 +168,8 @@ def seamlock_clip(
         max_color_shift=max_color_shift,
         align_geometry=False,
         normalize_color=False,
+        lock_background=False,
+        face_lock=False,
     )
     path = write_frames(locked, out, fps=fps, preset=preset, crf=crf)
     return {
@@ -153,5 +179,7 @@ def seamlock_clip(
         "crf": crf,
         "align_geometry": align_geometry,
         "normalize_color": normalize_color,
+        "lock_background": lock_background,
+        "face_lock": face_lock,
         "alignment": align_metrics,
     }

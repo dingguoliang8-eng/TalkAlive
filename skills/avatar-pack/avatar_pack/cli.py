@@ -13,11 +13,12 @@ from .align import align_clip
 from .anchor import extract_canonical_anchor
 from .bake import bake_pack
 from .errors import AvatarPackError
+from .face_lock import lock_face_identity_clip
 from .pipeline import Pipeline
 from .precheck import precheck_anchor, precheck_photo, precheck_state_image
 from .restyle import run_restyle_command
 from .spec import ProjectSpec, SUPPORTED_ENGINES, load_spec
-from .verify import verify_pack
+from .verify import audit_video_consistency, verify_pack
 
 
 def _emit(payload: dict, exit_code: int = 0) -> None:
@@ -128,10 +129,16 @@ def videos(spec_path: str, output_dir: str | None, force: bool, only_states: str
 )
 @click.option("--anchor-ref-state", default=None, help="state clip used for canonical_ref anchor")
 @click.option("--no-align", is_flag=True, help="disable geometric affine alignment before seamlock")
-@click.option("--no-color-norm", is_flag=True, help="disable clip-wide Lab color/background normalization")
+@click.option("--no-color-norm", is_flag=True, help="disable temporally smoothed Lab exposure/skin alignment")
+@click.option("--lock-bg", is_flag=True, help="enable per-frame static background lock via portrait matting")
+@click.option("--matting-model", default=None, type=click.Path(exists=True, dir_okay=False), help="path to selfie_segmenter.tflite")
+@click.option("--face-lock", is_flag=True, help="enable per-frame Face-ID lock via InsightFace inswapper_128")
+@click.option("--face-id-model-root", default=None, type=click.Path(file_okay=False), help="InsightFace cache root containing models/buffalo_l")
+@click.option("--swapper-model", default=None, type=click.Path(exists=True, dir_okay=False), help="path to inswapper_128.onnx")
 @click.option("--engine", type=click.Choice(SUPPORTED_ENGINES), default=None)
 @click.option("--skip-lipsync-cv", is_flag=True)
 @click.option("--skip-consistency", is_flag=True, help="skip anti-cheat character consistency checks")
+@click.option("--allow-heuristic-face", is_flag=True, help="allow legacy HOG+Lab fallback when real Face-ID weights are absent")
 @click.option("--no-demo", is_flag=True)
 def build(
     spec_path: str,
@@ -141,12 +148,18 @@ def build(
     anchor_ref_state: str | None,
     no_align: bool,
     no_color_norm: bool,
+    lock_bg: bool,
+    matting_model: str | None,
+    face_lock: bool,
+    face_id_model_root: str | None,
+    swapper_model: str | None,
     engine: str | None,
     skip_lipsync_cv: bool,
     skip_consistency: bool,
+    allow_heuristic_face: bool,
     no_demo: bool,
 ) -> None:
-    """Normalize, freeze canonical anchor, align, color-normalize, seam-lock, verify, and export 25fps adapter."""
+    """Normalize, freeze canonical anchor, align, Face-ID/BG lock, seam-lock, verify, and export 25fps adapter."""
 
     @_guard
     def _run():
@@ -157,8 +170,14 @@ def build(
             anchor_ref_state=anchor_ref_state,
             align_geometry=not no_align,
             normalize_color=not no_color_norm,
+            lock_background=lock_bg,
+            matting_model=matting_model,
+            face_lock=face_lock,
+            face_id_model_root=face_id_model_root,
+            swapper_model=swapper_model,
             skip_lipsync_cv=skip_lipsync_cv,
             skip_consistency=skip_consistency,
+            allow_heuristic_face=allow_heuristic_face,
             make_demo=not no_demo,
             engine=engine,
         )
@@ -173,18 +192,30 @@ def build(
 @click.option("--only-states", required=True, help="comma-separated states to rebuild")
 @click.option("--no-align", is_flag=True)
 @click.option("--no-color-norm", is_flag=True)
+@click.option("--lock-bg", is_flag=True)
+@click.option("--matting-model", default=None, type=click.Path(exists=True, dir_okay=False))
+@click.option("--face-lock", is_flag=True)
+@click.option("--face-id-model-root", default=None, type=click.Path(file_okay=False))
+@click.option("--swapper-model", default=None, type=click.Path(exists=True, dir_okay=False))
 @click.option("--engine", type=click.Choice(SUPPORTED_ENGINES), default=None)
 @click.option("--skip-lipsync-cv", is_flag=True)
 @click.option("--skip-consistency", is_flag=True)
+@click.option("--allow-heuristic-face", is_flag=True)
 def rebuild(
     spec_path: str,
     output_dir: str | None,
     only_states: str,
     no_align: bool,
     no_color_norm: bool,
+    lock_bg: bool,
+    matting_model: str | None,
+    face_lock: bool,
+    face_id_model_root: str | None,
+    swapper_model: str | None,
     engine: str | None,
     skip_lipsync_cv: bool,
     skip_consistency: bool,
+    allow_heuristic_face: bool,
 ) -> None:
     """Rebuild selected states while reusing the frozen common_anchor.png."""
 
@@ -196,8 +227,14 @@ def rebuild(
             only_states=states,
             align_geometry=not no_align,
             normalize_color=not no_color_norm,
+            lock_background=lock_bg,
+            matting_model=matting_model,
+            face_lock=face_lock,
+            face_id_model_root=face_id_model_root,
+            swapper_model=swapper_model,
             skip_lipsync_cv=skip_lipsync_cv,
             skip_consistency=skip_consistency,
+            allow_heuristic_face=allow_heuristic_face,
             engine=engine,
         )
         _emit(report, 0 if report.get("status") == "PASS" else 3)
@@ -212,6 +249,8 @@ def rebuild(
 @click.option("--frames", default=96, type=int)
 @click.option("--skip-lipsync-cv", is_flag=True)
 @click.option("--skip-consistency", is_flag=True)
+@click.option("--allow-heuristic-face", is_flag=True, help="allow legacy HOG+Lab fallback when real Face-ID weights are absent")
+@click.option("--face-id-model-root", default=None, type=click.Path(file_okay=False))
 @click.option("--no-demo", is_flag=True)
 def verify(
     pack_dir: str,
@@ -220,9 +259,11 @@ def verify(
     frames: int,
     skip_lipsync_cv: bool,
     skip_consistency: bool,
+    allow_heuristic_face: bool,
+    face_id_model_root: str | None,
     no_demo: bool,
 ) -> None:
-    """Run codec, seam SSIM/MAD, anti-cheat consistency, lossless splice, and optional CV checks."""
+    """Run codec, seam SSIM/MAD, real Face-ID consistency + 1:1 audit sheet, lossless splice, and CV checks."""
 
     @_guard
     def _run():
@@ -233,6 +274,8 @@ def verify(
             frames=frames,
             skip_lipsync_cv=skip_lipsync_cv,
             skip_consistency=skip_consistency,
+            allow_heuristic_face=allow_heuristic_face,
+            face_id_model_root=face_id_model_root,
             make_demo=not no_demo,
         )
         _emit(report, 0 if report.get("status") == "PASS" else 3)
@@ -245,7 +288,12 @@ def verify(
 @click.option("--anchor", "anchor_path", required=True, type=click.Path(exists=True, dir_okay=False))
 @click.option("--output", "out_path", required=True, type=click.Path(dir_okay=False))
 @click.option("--no-align", is_flag=True, help="skip geometric affine alignment")
-@click.option("--no-color-norm", is_flag=True, help="skip clip-wide Lab color normalization")
+@click.option("--no-color-norm", is_flag=True, help="skip per-frame smoothed Lab exposure/skin alignment")
+@click.option("--lock-bg", is_flag=True, help="enable per-frame static background lock")
+@click.option("--matting-model", default=None, type=click.Path(exists=True, dir_okay=False))
+@click.option("--face-lock", is_flag=True, help="enable per-frame Face-ID lock")
+@click.option("--face-id-model-root", default=None, type=click.Path(file_okay=False))
+@click.option("--swapper-model", default=None, type=click.Path(exists=True, dir_okay=False))
 @click.option("--fps", default=24, type=int)
 def align(
     src_path: str,
@@ -253,9 +301,14 @@ def align(
     out_path: str,
     no_align: bool,
     no_color_norm: bool,
+    lock_bg: bool,
+    matting_model: str | None,
+    face_lock: bool,
+    face_id_model_root: str | None,
+    swapper_model: str | None,
     fps: int,
 ) -> None:
-    """Geometrically align and Lab-color-normalize a single clip to a canonical anchor."""
+    """Run geometry, Face-ID lock, per-frame exposure/skin alignment, and static BG lock on a single clip."""
 
     @_guard
     def _run():
@@ -265,9 +318,86 @@ def align(
             out_path,
             align_geometry=not no_align,
             normalize_color=not no_color_norm,
+            lock_background=lock_bg,
+            matting_model=matting_model,
+            face_lock=face_lock,
+            face_id_model_root=face_id_model_root,
+            swapper_model=swapper_model,
             fps=fps,
         )
         _emit({"status": "PASS", **report}, 0)
+
+    _run()
+
+
+@main.command("face-lock")
+@click.option("--input", "src_path", required=True, type=click.Path(exists=True, dir_okay=False))
+@click.option("--anchor", "anchor_path", required=True, type=click.Path(exists=True, dir_okay=False))
+@click.option("--output", "out_path", required=True, type=click.Path(dir_okay=False))
+@click.option("--face-id-model-root", default=None, type=click.Path(file_okay=False))
+@click.option("--swapper-model", default=None, type=click.Path(exists=True, dir_okay=False))
+@click.option("--blend-ratio", default=1.0, type=float)
+@click.option("--fps", default=24, type=int)
+def face_lock_cmd(
+    src_path: str,
+    anchor_path: str,
+    out_path: str,
+    face_id_model_root: str | None,
+    swapper_model: str | None,
+    blend_ratio: float,
+    fps: int,
+) -> None:
+    """Lock per-frame facial identity to a canonical anchor PNG using InsightFace + inswapper_128."""
+
+    @_guard
+    def _run():
+        report = lock_face_identity_clip(
+            src_path,
+            anchor_path,
+            out_path,
+            model_root=face_id_model_root,
+            swapper_model=swapper_model,
+            blend_ratio=blend_ratio,
+            fps=fps,
+        )
+        _emit({"status": "PASS", **report}, 0)
+
+    _run()
+
+
+@main.command("audit-video")
+@click.option("--video", "video_path", required=True, type=click.Path(exists=True, dir_okay=False))
+@click.option("--anchor", "anchor_path", default=None, type=click.Path(exists=True, dir_okay=False))
+@click.option("--output-sheet", "sheet_path", required=True, type=click.Path(dir_okay=False))
+@click.option("--frames", "frames_csv", default=None, help="comma-separated frame indices (e.g. 0,20,45,70,95,96,115,140,165,190)")
+@click.option("--allow-heuristic-face", is_flag=True)
+@click.option("--face-id-model-root", default=None, type=click.Path(file_okay=False))
+def audit_video_cmd(
+    video_path: str,
+    anchor_path: str | None,
+    sheet_path: str,
+    frames_csv: str | None,
+    allow_heuristic_face: bool,
+    face_id_model_root: str | None,
+) -> None:
+    """Run real Face-ID + exposure/BG consistency gate on any video and render a 1:1 face audit sheet."""
+
+    @_guard
+    def _run():
+        sample_indices = (
+            [int(tok.strip()) for tok in frames_csv.split(",") if tok.strip()]
+            if frames_csv
+            else None
+        )
+        report = audit_video_consistency(
+            video_path,
+            anchor_path,
+            sheet_path,
+            sample_indices=sample_indices,
+            allow_heuristic_face=allow_heuristic_face,
+            face_id_model_root=face_id_model_root,
+        )
+        _emit(report, 0 if report.get("status") == "PASS" else 3)
 
     _run()
 

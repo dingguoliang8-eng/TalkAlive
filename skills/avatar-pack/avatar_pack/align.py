@@ -1,15 +1,20 @@
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import cv2
 import numpy as np
+from scipy.ndimage import gaussian_filter1d
 
 from .errors import InputError
 from .media import DEFAULT_CRF, read_frames, write_frames
 from .vision import detect_faces, is_mediapipe_available
+
+MATTING_MODEL_ENV = "TALKALIVE_MATTING_MODEL"
+_SEGMENTER_CACHE: dict[str, Any] = {}
 
 _HAAR_ALT2: cv2.CascadeClassifier | None = None
 _HAAR_DEFAULT: cv2.CascadeClassifier | None = None
@@ -46,13 +51,25 @@ def detect_face_bbox(bgr: np.ndarray) -> tuple[int, int, int, int] | None:
 
     gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
     h, w = gray.shape[:2]
-    min_side = max(32, int(min(h, w) * 0.08))
+    scale = 1.0
+    if max(h, w) > 480:
+        scale = 480.0 / float(max(h, w))
+        gray_small = cv2.resize(
+            gray,
+            (max(1, int(round(w * scale))), max(1, int(round(h * scale)))),
+            interpolation=cv2.INTER_AREA,
+        )
+    else:
+        gray_small = gray
+    sh, sw = gray_small.shape[:2]
+    min_side = max(24, int(min(sh, sw) * 0.08))
     alt2, default = _get_haar_cascades()
+    inv_scale = 1.0 / scale
     for cascade in (alt2, default):
         if cascade.empty():
             continue
         boxes = cascade.detectMultiScale(
-            gray,
+            gray_small,
             scaleFactor=1.08,
             minNeighbors=3,
             minSize=(min_side, min_side),
@@ -61,9 +78,13 @@ def detect_face_bbox(bgr: np.ndarray) -> tuple[int, int, int, int] | None:
             # Prefer largest face in upper 65% of the portrait frame
             candidates = []
             for x, y, bw, bh in boxes:
-                cy = y + bh / 2.0
-                weight = (bw * bh) * (1.2 if cy < h * 0.65 else 0.7)
-                candidates.append((weight, (int(x), int(y), int(x + bw), int(y + bh))))
+                ox1 = max(0, int(round(x * inv_scale)))
+                oy1 = max(0, int(round(y * inv_scale)))
+                ox2 = min(w, int(round((x + bw) * inv_scale)))
+                oy2 = min(h, int(round((y + bh) * inv_scale)))
+                cy = 0.5 * (oy1 + oy2)
+                weight = max(1, (ox2 - ox1) * (oy2 - oy1)) * (1.2 if cy < h * 0.65 else 0.7)
+                candidates.append((weight, (ox1, oy1, ox2, oy2)))
             candidates.sort(key=lambda item: item[0], reverse=True)
             return candidates[0][1]
     return None
@@ -361,14 +382,287 @@ def normalize_clip_color_lab(
     }
 
 
+def resolve_matting_model_path(matting_model: str | Path | None = None) -> Path:
+    """Resolve local portrait segmentation model (MediaPipe selfie_segmenter.tflite)."""
+    if matting_model is not None:
+        return Path(matting_model).expanduser().resolve()
+    env_val = os.environ.get(MATTING_MODEL_ENV, "").strip()
+    if env_val:
+        return Path(env_val).expanduser().resolve()
+    return (Path.home() / ".cache" / "talkalive" / "models" / "selfie_segmenter.tflite").resolve()
+
+
+def _get_portrait_segmenter(matting_model: str | Path | None = None) -> Any:
+    model_path = resolve_matting_model_path(matting_model)
+    if not model_path.is_file():
+        raise InputError(
+            f"Portrait matting model not found at {model_path}. "
+            f"Download selfie_segmenter.tflite (Apache-2.0) to {model_path} or set {MATTING_MODEL_ENV}.",
+            details={"expected_path": str(model_path)},
+        )
+    key = str(model_path)
+    if key in _SEGMENTER_CACHE:
+        return _SEGMENTER_CACHE[key]
+    try:
+        import mediapipe as mp
+        from mediapipe.tasks import python as mp_python
+        from mediapipe.tasks.python import vision as mp_vision
+    except Exception as exc:
+        raise InputError(
+            "mediapipe is required for per-frame static background locking.",
+            details={"import_error": f"{type(exc).__name__}: {exc}"},
+        ) from exc
+
+    base_opts = mp_python.BaseOptions(model_asset_path=key)
+    seg_opts = mp_vision.ImageSegmenterOptions(
+        base_options=base_opts,
+        output_confidence_masks=True,
+    )
+    seg = mp_vision.ImageSegmenter.create_from_options(seg_opts)
+    _SEGMENTER_CACHE[key] = (mp, seg)
+    return _SEGMENTER_CACHE[key]
+
+
+def _segment_foreground_alpha(bgr: np.ndarray, segmenter_bundle: Any) -> np.ndarray:
+    mp, seg = segmenter_bundle
+    rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+    res = seg.segment(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb))
+    masks = res.confidence_masks
+    fg = (masks[1].numpy_view() if len(masks) > 1 else masks[0].numpy_view()).squeeze()
+    return np.clip(np.asarray(fg, dtype=np.float32), 0.0, 1.0)
+
+
+def _fallback_lab_foreground_alpha(bgr: np.ndarray, bg_ref_lab: np.ndarray) -> np.ndarray:
+    lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB).astype(np.float32)
+    dist = np.linalg.norm(lab - bg_ref_lab[None, None, :], axis=-1)
+    alpha = np.clip((dist - 8.0) / 14.0, 0.0, 1.0).astype(np.float32)
+    return cv2.GaussianBlur(alpha, (5, 5), 0)
+
+
+def _smoothstep(x: np.ndarray, lo: float, hi: float) -> np.ndarray:
+    t = np.clip((x - lo) / max(1e-6, hi - lo), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def _build_clean_static_background(anchor: np.ndarray, anchor_alpha: np.ndarray) -> np.ndarray:
+    """Create a clean static studio background from anchor by inpainting behind the subject."""
+    fg_mask = (anchor_alpha > 0.15).astype(np.uint8) * 255
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (37, 37))
+    fg_dilated = cv2.dilate(fg_mask, kernel, iterations=1)
+    inpainted = cv2.inpaint(anchor, fg_dilated, 11, cv2.INPAINT_TELEA)
+    # Keep exact anchor pixels wherever anchor is pure background outside the dilated halo
+    keep_anchor = (fg_dilated == 0).astype(np.float32)
+    keep_anchor = cv2.GaussianBlur(keep_anchor, (11, 11), 0)[..., None]
+    bg = keep_anchor * anchor.astype(np.float32) + (1.0 - keep_anchor) * inpainted.astype(np.float32)
+    return np.clip(bg, 0.0, 255.0).astype(np.uint8)
+
+
+def lock_static_background_frames(
+    frames: list[np.ndarray],
+    anchor: np.ndarray,
+    *,
+    matting_model: str | Path | None = None,
+    temporal_sigma: float = 1.2,
+    feather_ksize: int = 5,
+    allow_fallback_matte: bool = False,
+) -> tuple[list[np.ndarray], dict[str, Any]]:
+    """Lock non-foreground background pixels to canonical_anchor with temporally smoothed matting."""
+    if not frames:
+        raise InputError("cannot lock static background on zero frames")
+    if anchor.shape[:2] != frames[0].shape[:2]:
+        anchor = cv2.resize(
+            anchor, (frames[0].shape[1], frames[0].shape[0]), interpolation=cv2.INTER_LANCZOS4
+        )
+
+    use_fallback = False
+    seg_bundle = None
+    try:
+        seg_bundle = _get_portrait_segmenter(matting_model)
+    except InputError:
+        if not allow_fallback_matte:
+            raise
+        use_fallback = True
+
+    if use_fallback:
+        ref_lab = cv2.cvtColor(anchor, cv2.COLOR_BGR2LAB).astype(np.float32)
+        bg_ref_lab = _background_pixels_lab(ref_lab).mean(axis=0)
+        anchor_alpha = _fallback_lab_foreground_alpha(anchor, bg_ref_lab)
+        raw_alphas = np.stack(
+            [_fallback_lab_foreground_alpha(f, bg_ref_lab) for f in frames], axis=0
+        )
+        backend = "fallback_lab_matte"
+    else:
+        anchor_alpha = _segment_foreground_alpha(anchor, seg_bundle)
+        raw_alphas = np.stack(
+            [_segment_foreground_alpha(f, seg_bundle) for f in frames], axis=0
+        )
+        backend = "mediapipe_selfie_segmenter"
+
+    # Temporal smoothing along frame axis suppresses per-frame matte flicker
+    if len(frames) > 2 and temporal_sigma > 0.0:
+        smoothed = gaussian_filter1d(raw_alphas, sigma=temporal_sigma, axis=0, mode="nearest")
+    else:
+        smoothed = raw_alphas
+
+    static_bg = _build_clean_static_background(anchor, anchor_alpha).astype(np.float32)
+    fk = max(3, int(feather_ksize) | 1)
+    out: list[np.ndarray] = []
+    fg_coverages: list[float] = []
+    for frame, raw_a in zip(frames, smoothed):
+        alpha = _smoothstep(raw_a, 0.22, 0.78)
+        alpha = cv2.GaussianBlur(alpha, (fk, fk), 0)
+        fg_coverages.append(float(alpha.mean()))
+        a3 = alpha[..., None]
+        comp = a3 * frame.astype(np.float32) + (1.0 - a3) * static_bg
+        out.append(np.clip(comp, 0.0, 255.0).astype(np.uint8))
+
+    return out, {
+        "applied": True,
+        "backend": backend,
+        "temporal_sigma": round(float(temporal_sigma), 3),
+        "feather_ksize": fk,
+        "mean_fg_coverage": round(float(np.mean(fg_coverages)), 4),
+    }
+
+
+def _face_skin_roi_stats(
+    lab: np.ndarray, bbox: tuple[int, int, int, int]
+) -> tuple[np.ndarray, float]:
+    h, w = lab.shape[:2]
+    x1, y1, x2, y2 = bbox
+    bw, bh = max(4, x2 - x1), max(4, y2 - y1)
+    ix1 = max(0, int(round(x1 + bw * 0.18)))
+    ix2 = min(w, int(round(x2 - bw * 0.18)))
+    iy1 = max(0, int(round(y1 + bh * 0.20)))
+    iy2 = min(h, int(round(y2 - bh * 0.15)))
+    crop = lab[iy1:iy2, ix1:ix2]
+    if crop.size == 0:
+        return lab.mean(axis=(0, 1)), float(lab[..., 0].std())
+    return crop.mean(axis=(0, 1)), float(crop[..., 0].std())
+
+
+def normalize_per_frame_exposure_lab(
+    frames: list[np.ndarray],
+    anchor: np.ndarray,
+    *,
+    smooth_sigma: float = 3.0,
+    max_l_shift: float = 28.0,
+    max_ab_shift: float = 14.0,
+    gain_clip: tuple[float, float] = (0.72, 1.22),
+    face_weight: float = 0.75,
+) -> tuple[list[np.ndarray], dict[str, Any]]:
+    """Temporally smoothed per-frame skin/exposure alignment toward canonical anchor.
+
+    Tracks per-frame face skin & foreground Lab mean/contrast relative to anchor,
+    smooths the correction curves with a 1D Gaussian filter to prevent flicker, and
+    applies both exposure shift and highlight-contrast matching so mid-clip overexposure
+    and color-temperature drift are flattened smoothly.
+    """
+    if not frames:
+        raise InputError("cannot exposure-normalize zero frames")
+    if anchor.shape[:2] != frames[0].shape[:2]:
+        anchor = cv2.resize(
+            anchor, (frames[0].shape[1], frames[0].shape[0]), interpolation=cv2.INTER_LANCZOS4
+        )
+
+    ref_lab = cv2.cvtColor(anchor, cv2.COLOR_BGR2LAB).astype(np.float32)
+    ref_global_mean = ref_lab.mean(axis=(0, 1))
+    ref_global_std = float(ref_lab[..., 0].std())
+    ref_bg_mean = _background_pixels_lab(ref_lab).mean(axis=0)
+    ref_face_box = detect_face_bbox(anchor)
+    if ref_face_box is not None:
+        ref_face_mean, ref_face_std = _face_skin_roi_stats(ref_lab, ref_face_box)
+    else:
+        ref_face_mean, ref_face_std = ref_global_mean, ref_global_std
+
+    n = len(frames)
+    deltas = np.zeros((n, 3), dtype=np.float32)
+    gains = np.ones((n,), dtype=np.float32)
+    pivots = np.full((n,), float(ref_global_mean[0]), dtype=np.float32)
+    bg_deltas_before: list[float] = []
+
+    last_box = ref_face_box
+    for i, frame in enumerate(frames):
+        lab = cv2.cvtColor(frame, cv2.COLOR_BGR2LAB).astype(np.float32)
+        cur_bg_mean = _background_pixels_lab(lab).mean(axis=0)
+        bg_deltas_before.append(float(np.linalg.norm(ref_bg_mean - cur_bg_mean)))
+
+        if ref_face_box is not None:
+            box = detect_face_bbox(frame) if (i % 2 == 0 or last_box is None) else last_box
+            if box is not None:
+                last_box = box
+            use_box = last_box or ref_face_box
+            cur_face_mean, cur_face_std = _face_skin_roi_stats(lab, use_box)
+            d_face = ref_face_mean - cur_face_mean
+            d_bg = ref_bg_mean - cur_bg_mean
+            d = face_weight * d_face + (1.0 - face_weight) * d_bg
+            pivots[i] = float(cur_face_mean[0])
+            if cur_face_std > 4.0 and ref_face_std > 4.0:
+                gains[i] = float(np.clip(ref_face_std / cur_face_std, gain_clip[0], gain_clip[1]))
+        else:
+            cur_global_mean = lab.mean(axis=(0, 1))
+            cur_global_std = float(lab[..., 0].std())
+            d = 0.65 * (ref_bg_mean - cur_bg_mean) + 0.35 * (ref_global_mean - cur_global_mean)
+            pivots[i] = float(cur_global_mean[0])
+            if cur_global_std > 4.0 and ref_global_std > 4.0:
+                gains[i] = float(np.clip(ref_global_std / cur_global_std, gain_clip[0], gain_clip[1]))
+
+        deltas[i, 0] = float(np.clip(d[0], -max_l_shift, max_l_shift))
+        deltas[i, 1] = float(np.clip(d[1], -max_ab_shift, max_ab_shift))
+        deltas[i, 2] = float(np.clip(d[2], -max_ab_shift, max_ab_shift))
+
+    if n > 2 and smooth_sigma > 0.0:
+        deltas = gaussian_filter1d(deltas, sigma=smooth_sigma, axis=0, mode="nearest")
+        gains = gaussian_filter1d(gains, sigma=smooth_sigma, axis=0, mode="nearest")
+        pivots = gaussian_filter1d(pivots, sigma=smooth_sigma, axis=0, mode="nearest")
+
+    max_delta = float(np.max(np.abs(deltas)))
+    max_gain_dev = float(np.max(np.abs(gains - 1.0)))
+    if max_delta < 0.25 and max_gain_dev < 0.01:
+        return [f.copy() for f in frames], {
+            "applied": False,
+            "mode": "per_frame_smoothed_lab",
+            "max_delta_lab": [round(float(x), 3) for x in np.max(np.abs(deltas), axis=0)],
+            "gain_range": [round(float(gains.min()), 4), round(float(gains.max()), 4)],
+            "bg_delta_e_before": round(max(bg_deltas_before, default=0.0), 3),
+        }
+
+    out: list[np.ndarray] = []
+    for i, frame in enumerate(frames):
+        lab = cv2.cvtColor(frame, cv2.COLOR_BGR2LAB).astype(np.float32)
+        p = float(pivots[i])
+        g = float(gains[i])
+        d = deltas[i]
+        lab[..., 0] = np.clip((lab[..., 0] - p) * g + p + d[0], 0.0, 255.0)
+        lab[..., 1] = np.clip(lab[..., 1] + d[1], 0.0, 255.0)
+        lab[..., 2] = np.clip(lab[..., 2] + d[2], 0.0, 255.0)
+        out.append(cv2.cvtColor(lab.astype(np.uint8), cv2.COLOR_LAB2BGR))
+
+    return out, {
+        "applied": True,
+        "mode": "per_frame_smoothed_lab",
+        "smooth_sigma": round(float(smooth_sigma), 2),
+        "max_delta_lab": [round(float(x), 3) for x in np.max(np.abs(deltas), axis=0)],
+        "gain_range": [round(float(gains.min()), 4), round(float(gains.max()), 4)],
+        "bg_delta_e_before": round(max(bg_deltas_before, default=0.0), 3),
+    }
+
+
 def align_and_normalize_frames(
     frames: list[np.ndarray],
     anchor: np.ndarray,
     *,
     align_geometry: bool = True,
     normalize_color: bool = True,
+    per_frame_exposure: bool = True,
+    lock_background: bool = False,
+    matting_model: str | Path | None = None,
+    allow_fallback_matte: bool = False,
+    face_lock: bool = False,
+    face_id_model_root: str | Path | None = None,
+    swapper_model: str | Path | None = None,
 ) -> tuple[list[np.ndarray], dict[str, Any]]:
-    """Run clip-wide geometric affine alignment and Lab color/background normalization."""
+    """Run Plan B consistency post-processing: geometry -> Face-ID lock -> exposure -> static BG lock."""
     if not frames:
         raise InputError("cannot align zero frames")
     if anchor.shape[:2] != frames[0].shape[:2]:
@@ -386,11 +680,38 @@ def align_and_normalize_frames(
     else:
         metrics["geometry"] = {"method": "skipped"}
 
+    if face_lock:
+        from .face_lock import lock_face_identity_frames
+
+        out, face_lock_meta = lock_face_identity_frames(
+            out,
+            anchor,
+            model_root=face_id_model_root,
+            swapper_model=swapper_model,
+        )
+        metrics["face_lock"] = face_lock_meta
+    else:
+        metrics["face_lock"] = {"applied": False, "method": "skipped"}
+
     if normalize_color:
-        out, color_meta = normalize_clip_color_lab(out, anchor)
+        if per_frame_exposure:
+            out, color_meta = normalize_per_frame_exposure_lab(out, anchor)
+        else:
+            out, color_meta = normalize_clip_color_lab(out, anchor)
         metrics["color"] = color_meta
     else:
         metrics["color"] = {"applied": False, "method": "skipped"}
+
+    if lock_background:
+        out, bg_meta = lock_static_background_frames(
+            out,
+            anchor,
+            matting_model=matting_model,
+            allow_fallback_matte=allow_fallback_matte,
+        )
+        metrics["background_lock"] = bg_meta
+    else:
+        metrics["background_lock"] = {"applied": False, "method": "skipped"}
 
     return out, metrics
 
@@ -402,11 +723,17 @@ def align_clip(
     *,
     align_geometry: bool = True,
     normalize_color: bool = True,
+    per_frame_exposure: bool = True,
+    lock_background: bool = False,
+    matting_model: str | Path | None = None,
+    face_lock: bool = False,
+    face_id_model_root: str | Path | None = None,
+    swapper_model: str | Path | None = None,
     preset: str = "medium",
     fps: int = 24,
     crf: int = DEFAULT_CRF,
 ) -> dict[str, Any]:
-    """Align a clip's geometry and Lab color to a canonical anchor and encode to out."""
+    """Align a clip's geometry, Face-ID, exposure/skin, and static BG to canonical anchor."""
     anchor = cv2.imread(str(anchor_path), cv2.IMREAD_COLOR)
     if anchor is None:
         raise InputError(f"cannot read anchor: {anchor_path}")
@@ -416,6 +743,12 @@ def align_clip(
         anchor,
         align_geometry=align_geometry,
         normalize_color=normalize_color,
+        per_frame_exposure=per_frame_exposure,
+        lock_background=lock_background,
+        matting_model=matting_model,
+        face_lock=face_lock,
+        face_id_model_root=face_id_model_root,
+        swapper_model=swapper_model,
     )
     path = write_frames(aligned, out, fps=fps, preset=preset, crf=crf)
     return {

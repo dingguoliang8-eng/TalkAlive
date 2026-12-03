@@ -16,11 +16,17 @@ import pytest
 import yaml
 
 from avatar_pack.adapter import DEFAULT_ENDPOINT_BLEND, export_adapter, verify_adapter
-from avatar_pack.align import align_and_normalize_frames
+from avatar_pack.align import (
+    align_and_normalize_frames,
+    lock_static_background_frames,
+    normalize_per_frame_exposure_lab,
+)
 from avatar_pack.anchor import extract_canonical_anchor
 from avatar_pack.bake import bake_pack, verify_baked_avatar
 from avatar_pack.cli import main as cli_main
 from avatar_pack.errors import InputError, RuntimeFailure
+from avatar_pack.face_id import FaceDetection
+from avatar_pack.face_lock import lock_face_identity_frames
 from avatar_pack.media import DEFAULT_CRF, encoding_args, keyframe_indices, read_frames, write_frames
 from avatar_pack.pipeline import Pipeline
 from avatar_pack.providers import (
@@ -35,7 +41,9 @@ from avatar_pack.spec import ACTION_STATES, ProjectSpec, STATE_ORDER, load_spec
 from avatar_pack.verify import (
     FACE_EMBEDDING_DIM,
     _face_identity_embedding,
+    audit_video_consistency,
     consistency_metrics,
+    render_face_audit_sheet,
     splice_boundaries_are_keyframes,
 )
 from runtime.emotions import load_emotion_profile
@@ -170,6 +178,7 @@ def test_local_import_build_verify_adapter_rebuild_and_bake_gates(monkeypatch: p
         # 2. Full build: normalize -> freeze anchor -> synth_idle -> seamlock -> verify -> 25fps adapter -> verify-adapter
         build_res = pipeline.stage_build(
             skip_lipsync_cv=True,
+            allow_heuristic_face=True,
             make_demo=False,
             engine="musetalk",
             adapter_frames=100,
@@ -185,6 +194,7 @@ def test_local_import_build_verify_adapter_rebuild_and_bake_gates(monkeypatch: p
         assert qa_report["status"] == "PASS"
         assert qa_report["summary"]["min_anchor_ssim"] >= 0.993
         assert qa_report["splice"]["lossless_concat_ok"] is True
+        assert (pack_dir / "qa" / "face_audit_sheet.png").is_file()
         assert adapter_report["status"] == "PASS"
         assert adapter_report["media_spec"]["fps"] == "25/1"
         assert adapter_report["media_spec"]["frame_count"] == 100
@@ -240,6 +250,7 @@ def test_local_import_build_verify_adapter_rebuild_and_bake_gates(monkeypatch: p
         rebuild_res = pipeline.stage_rebuild(
             only_states=["happy"],
             skip_lipsync_cv=True,
+            allow_heuristic_face=True,
             engine="musetalk",
             adapter_frames=100,
             preset="veryfast",
@@ -593,7 +604,7 @@ def test_canonical_anchor_and_align_reduce_color_and_geometry_drift(tmp_path: Pa
     assert meta["color"]["bg_delta_e_before"] > 5.0
 
     locked = seamlock_frames(aligned, anchor, blend_frames=8)
-    cons = consistency_metrics(locked, anchor)
+    cons = consistency_metrics(locked, anchor, allow_heuristic_face=True)
     assert cons["consistency_ok"] is True, cons
     assert cons["bg_lab_delta_e_max"] <= 2.5
     assert cons["pre_overwrite_ok"] is True
@@ -615,7 +626,7 @@ def test_consistency_gate_blocks_hard_overwrite_cheat_and_color_drift():
     cheated[0] = anchor.copy()
     cheated[-1] = anchor.copy()
 
-    report = consistency_metrics(cheated, anchor)
+    report = consistency_metrics(cheated, anchor, allow_heuristic_face=True)
     assert report["consistency_ok"] is False
     assert report["pre_overwrite_ok"] is False
     assert report["color_ok"] is False
@@ -728,3 +739,167 @@ def test_face_identity_embedding_empty_crop_returns_fixed_896_dim_zero_vector():
     assert normal.shape == (FACE_EMBEDDING_DIM,) == (896,)
     assert empty.shape == (FACE_EMBEDDING_DIM,) == (896,)
     assert float(np.dot(normal, empty)) == 0.0
+
+
+def test_consistency_gate_refuses_silent_fallback_when_face_id_weights_missing(tmp_path: Path):
+    """Default consistency_metrics must raise InputError when real Face-ID weights are absent."""
+    anchor = _make_base_canvas(270, 480)
+    frames = [anchor.copy() for _ in range(12)]
+    empty_model_root = tmp_path / "empty_insightface"
+    empty_model_root.mkdir()
+    with pytest.raises(InputError, match="InsightFace model"):
+        consistency_metrics(frames, anchor, face_id_model_root=empty_model_root)
+
+
+def test_consistency_gate_blocks_mid_clip_identity_exposure_and_aspect_drift(tmp_path: Path):
+    """Real Face-ID gate must catch mid-clip identity drop, highlight overexposure, and aspect drift."""
+    anchor = _make_base_canvas(270, 480)
+    frames = [anchor.copy() for _ in range(12)]
+    # Blow out highlight inside face ROI on frame 6
+    frames[6][100:220, 85:185] = 245
+
+    class _FakeFace:
+        def __init__(self, bbox, emb):
+            self.bbox = np.array(bbox, dtype=np.float32)
+            self.normed_embedding = np.asarray(emb, dtype=np.float32)
+            self.det_score = 0.99
+            self.kps = np.zeros((5, 2), dtype=np.float32)
+
+    ref_emb = np.zeros((512,), dtype=np.float32)
+    ref_emb[0] = 1.0
+    drifted_emb = np.zeros((512,), dtype=np.float32)
+    drifted_emb[0] = 0.70
+    drifted_emb[1] = float(np.sqrt(1.0 - 0.70**2))
+
+    class _FakeAnalyzer:
+        def get(self, img):
+            # Detect overexposed mid-frame by brightness in face ROI
+            if float(img[130:190, 100:170].mean()) > 200.0:
+                # Elongated/narrowed bbox + drifted identity
+                return [_FakeFace([95, 80, 175, 230], drifted_emb)]
+            return [_FakeFace([80, 90, 190, 220], ref_emb)]
+
+    rep = consistency_metrics(frames, anchor, analyzer=_FakeAnalyzer())
+    assert rep["consistency_ok"] is False
+    assert rep["face"]["backend"] == "insightface_arcface"
+    assert rep["face"]["face_id_cosine_min"] < 0.75
+    assert rep["face"]["face_exposure_ok"] is False
+    assert rep["face"]["face_geometry_ok"] is False
+    assert rep["face"]["face_ok"] is False
+
+    sheet = render_face_audit_sheet(
+        anchor,
+        tuple(rep["face"]["ref_bbox"]),
+        [
+            {
+                "label": f"f{r['frame']}",
+                "frame": frames[r["frame"]],
+                "bbox": r["bbox"],
+                "face_id_cosine": r["face_id_cosine"],
+                "face_lab_delta_l": r["face_lab_delta_l"],
+                "face_highlight_delta_l": r["face_highlight_delta_l"],
+                "face_lab_delta_e": r["face_lab_delta_e"],
+                "face_aspect_diff_pct": r["face_aspect_diff_pct"],
+                "bg_p95_delta_e": r["bg_p95_delta_e"],
+                "ok": r["frame_ok"],
+            }
+            for r in rep["per_frame"][:4]
+        ],
+        tmp_path / "face_audit_sheet.png",
+    )
+    assert sheet.is_file()
+    img = cv2.imread(str(sheet))
+    assert img is not None and img.shape[0] > 200 and img.shape[1] > 400
+
+
+def test_per_frame_exposure_and_static_bg_lock_flatten_mid_clip_drift():
+    """Temporally smoothed per-frame exposure + static BG lock eliminate mid-clip brightness/BG spikes."""
+    anchor = _make_base_canvas(270, 480)
+    frames: list[np.ndarray] = []
+    for i in range(24):
+        f = anchor.copy().astype(np.float32)
+        # Mid-clip exposure & background brightness spike around frames 8..15
+        spike = float(np.exp(-0.5 * ((i - 12.0) / 3.0) ** 2))
+        f += spike * np.array([22.0, 20.0, 24.0], dtype=np.float32)
+        frames.append(np.clip(f, 0, 255).astype(np.uint8))
+
+    before = consistency_metrics(frames, anchor, allow_heuristic_face=True)
+    assert before["bg_ok"] is False
+
+    exp_fixed, exp_meta = normalize_per_frame_exposure_lab(frames, anchor)
+    assert exp_meta["applied"] is True
+    bg_fixed, bg_meta = lock_static_background_frames(
+        exp_fixed,
+        anchor,
+        matting_model=Path("/nonexistent/selfie_segmenter.tflite"),
+        allow_fallback_matte=True,
+    )
+    assert bg_meta["applied"] is True
+    locked = seamlock_frames(bg_fixed, anchor, blend_frames=6)
+    after = consistency_metrics(locked, anchor, allow_heuristic_face=True)
+    assert after["bg_p95_delta_e_max"] < before["bg_p95_delta_e_max"]
+    assert after["bg_ok"] is True
+
+
+def test_face_lock_requires_model_and_runs_with_mocked_swapper(tmp_path: Path):
+    """lock_face_identity_frames fails clearly when weights are absent and runs cleanly when provided."""
+    anchor = _make_base_canvas(270, 480)
+    frames = [anchor.copy() for _ in range(4)]
+
+    with pytest.raises(InputError, match="InsightFace model|Face-ID lock model"):
+        lock_face_identity_frames(
+            frames,
+            anchor,
+            model_root=tmp_path / "missing_root",
+            swapper_model=tmp_path / "missing.onnx",
+        )
+
+    class _FakeFace:
+        bbox = np.array([80, 90, 190, 220], dtype=np.float32)
+        normed_embedding = np.ones((512,), dtype=np.float32)
+        det_score = 0.99
+        kps = np.zeros((5, 2), dtype=np.float32)
+
+    class _FakeAnalyzer:
+        def get(self, _img):
+            return [_FakeFace()]
+
+    class _FakeSwapper:
+        def get(self, img, _target, _source, paste_back=True):
+            assert paste_back is True
+            return img
+
+    out, meta = lock_face_identity_frames(
+        frames,
+        anchor,
+        analyzer=_FakeAnalyzer(),
+        swapper=_FakeSwapper(),
+    )
+    assert len(out) == 4
+    assert meta["applied"] is True
+    assert meta["frames_swapped"] == 4
+
+
+def test_audit_video_cli_generates_sheet(tmp_path: Path):
+    """avatar-pack audit-video runs end-to-end and outputs a 1:1 face audit sheet."""
+    anchor = _make_base_canvas(270, 480)
+    clip = _synthesize_test_clip(tmp_path / "clip.mp4", anchor, 0, frames=12, fps=24)
+    sheet_out = tmp_path / "audit.png"
+    runner = CliRunner()
+    res = runner.invoke(
+        cli_main,
+        [
+            "audit-video",
+            "--video",
+            str(clip),
+            "--output-sheet",
+            str(sheet_out),
+            "--frames",
+            "0,4,8,11",
+            "--allow-heuristic-face",
+        ],
+    )
+    assert res.exit_code == 0, res.output
+    payload = json.loads(res.output)
+    assert payload["status"] == "PASS"
+    assert Path(payload["face_audit_sheet"]).is_file()

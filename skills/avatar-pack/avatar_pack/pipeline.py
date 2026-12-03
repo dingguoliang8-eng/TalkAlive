@@ -201,8 +201,15 @@ class Pipeline:
         anchor_ref_state: str | None = None,
         align_geometry: bool = True,
         normalize_color: bool = True,
+        per_frame_exposure: bool = True,
+        lock_background: bool = False,
+        matting_model: str | Path | None = None,
+        face_lock: bool = False,
+        face_id_model_root: str | Path | None = None,
+        swapper_model: str | Path | None = None,
         skip_lipsync_cv: bool = False,
         skip_consistency: bool = False,
+        allow_heuristic_face: bool = False,
         make_demo: bool = False,
         engine: str | None = None,
         width: int = 1080,
@@ -306,6 +313,12 @@ class Pipeline:
                 blend_frames=blend_frames,
                 align_geometry=align_geometry,
                 normalize_color=normalize_color,
+                per_frame_exposure=per_frame_exposure,
+                lock_background=lock_background,
+                matting_model=matting_model,
+                face_lock=face_lock,
+                face_id_model_root=face_id_model_root,
+                swapper_model=swapper_model,
                 preset=preset,
                 fps=24,
             )
@@ -319,7 +332,7 @@ class Pipeline:
                 skip_face_check=skip_lipsync_cv,
             )
 
-        # 4. Geometric align + clip-wide Lab color norm + cosine seam-lock + forced I-frames for all 8 action clips
+        # 4. Plan B post-process: geometry -> Face-ID lock -> per-frame exposure -> static BG lock -> seam-lock
         for state in ACTION_STATES:
             seamlock_clip(
                 self.normalized_dir / f"{state}.mp4",
@@ -328,11 +341,17 @@ class Pipeline:
                 blend_frames=blend_frames,
                 align_geometry=align_geometry,
                 normalize_color=normalize_color,
+                per_frame_exposure=per_frame_exposure,
+                lock_background=lock_background,
+                matting_model=matting_model,
+                face_lock=face_lock,
+                face_id_model_root=face_id_model_root,
+                swapper_model=swapper_model,
                 preset=preset,
                 fps=24,
             )
 
-        # 5. Master pack QA verification (with anti-cheat character consistency gate)
+        # 5. Master pack QA verification (with real Face-ID & 1:1 audit sheet)
         qa_report = verify_pack(
             self.pack_dir,
             anchor_path=common_anchor,
@@ -342,6 +361,8 @@ class Pipeline:
             height=height,
             skip_lipsync_cv=skip_lipsync_cv,
             skip_consistency=skip_consistency,
+            allow_heuristic_face=allow_heuristic_face,
+            face_id_model_root=face_id_model_root,
             make_demo=make_demo,
             preset=preset,
         )
@@ -411,8 +432,15 @@ class Pipeline:
         only_states: list[str],
         align_geometry: bool = True,
         normalize_color: bool = True,
+        per_frame_exposure: bool = True,
+        lock_background: bool = False,
+        matting_model: str | Path | None = None,
+        face_lock: bool = False,
+        face_id_model_root: str | Path | None = None,
+        swapper_model: str | Path | None = None,
         skip_lipsync_cv: bool = False,
         skip_consistency: bool = False,
+        allow_heuristic_face: bool = False,
         engine: str | None = None,
         width: int = 1080,
         height: int = 1920,
@@ -463,6 +491,12 @@ class Pipeline:
                     blend_frames=blend_frames,
                     align_geometry=align_geometry,
                     normalize_color=normalize_color,
+                    per_frame_exposure=per_frame_exposure,
+                    lock_background=lock_background,
+                    matting_model=matting_model,
+                    face_lock=face_lock,
+                    face_id_model_root=face_id_model_root,
+                    swapper_model=swapper_model,
                     preset=preset,
                     fps=24,
                 )
@@ -477,6 +511,8 @@ class Pipeline:
             height=height,
             skip_lipsync_cv=skip_lipsync_cv,
             skip_consistency=skip_consistency,
+            allow_heuristic_face=allow_heuristic_face,
+            face_id_model_root=face_id_model_root,
             preset=preset,
         )
         adapter_manifest = export_adapter(
@@ -520,11 +556,31 @@ class Pipeline:
         }
 
     def doctor(self) -> dict[str, Any]:
+        from .align import resolve_matting_model_path
+        from .face_id import check_face_id_models
+        from .face_lock import resolve_swapper_model_path
+
+        face_id_ok, face_id_dir, face_id_msg = check_face_id_models()
+        swapper_path = resolve_swapper_model_path()
+        matting_path = resolve_matting_model_path()
         checks: dict[str, Any] = {
             "ffmpeg": shutil.which("ffmpeg"),
             "ffprobe": shutil.which("ffprobe"),
             "provider": self.provider.doctor(),
             "mediapipe_optional": {"available": is_mediapipe_available()},
+            "face_id_model": {
+                "available": face_id_ok,
+                "path": str(face_id_dir),
+                "message": face_id_msg,
+            },
+            "face_lock_model": {
+                "available": swapper_path.is_file(),
+                "path": str(swapper_path),
+            },
+            "matting_model": {
+                "available": matting_path.is_file(),
+                "path": str(matting_path),
+            },
             "spec": {
                 "character_id": self.spec.character_id,
                 "provider_kind": self.spec.provider.kind,
