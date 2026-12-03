@@ -903,3 +903,41 @@ def test_audit_video_cli_generates_sheet(tmp_path: Path):
     payload = json.loads(res.output)
     assert payload["status"] == "PASS"
     assert Path(payload["face_audit_sheet"]).is_file()
+
+
+def test_exposure_norm_preserves_dark_torso_and_sharpness_restores_soft_face():
+    """Highlight compression must not lift dark suit/hair shadows, and sharpness restores soft swaps."""
+    from avatar_pack.face_lock import _face_laplacian_var, _restore_face_sharpness
+
+    anchor = np.full((480, 270, 3), (205, 205, 205), dtype=np.uint8)
+    # Deep navy/charcoal suit torso (L* ~ 22)
+    anchor[220:440, 60:210] = (48, 38, 34)
+    # Bright skin face with texture
+    anchor[70:190, 90:180] = (170, 185, 215)
+    cv2.circle(anchor, (118, 120), 6, (50, 50, 50), -1)
+    cv2.circle(anchor, (152, 120), 6, (50, 50, 50), -1)
+    cv2.line(anchor, (120, 155), (150, 155), (90, 95, 130), 2)
+
+    frames = []
+    for i in range(12):
+        f = anchor.copy().astype(np.float32)
+        if 3 <= i <= 8:
+            # Strong highlight spike on face/BG while suit stays dark
+            mask_bright = cv2.cvtColor(anchor, cv2.COLOR_BGR2LAB)[..., 0] > 140
+            f[mask_bright] += np.array([18.0, 18.0, 20.0], dtype=np.float32)
+        frames.append(np.clip(f, 0, 255).astype(np.uint8))
+
+    fixed, _ = normalize_per_frame_exposure_lab(frames, anchor)
+    rep = consistency_metrics(fixed, anchor, allow_heuristic_face=True)
+    assert rep["torso_lab_delta_e_max"] <= 4.0
+
+    # Adaptive sharpness restoration recovers Laplacian variance on blurred face ROI
+    bbox = (90, 70, 180, 190)
+    target_lap = _face_laplacian_var(anchor, bbox)
+    soft = anchor.copy()
+    soft[70:190, 90:180] = cv2.GaussianBlur(soft[70:190, 90:180], (5, 5), 1.4)
+    soft_lap = _face_laplacian_var(soft, bbox)
+    restored = _restore_face_sharpness(soft, bbox, target_lap_var=target_lap, base_amount=0.35)
+    restored_lap = _face_laplacian_var(restored, bbox)
+    assert restored_lap > soft_lap * 1.4
+

@@ -78,27 +78,79 @@ def get_face_swapper(
     return swapper
 
 
-def _unsharp_mask_roi(
-    img: np.ndarray,
-    bbox: tuple[int, int, int, int],
-    *,
-    sigma: float = 0.8,
-    amount: float = 0.18,
-) -> np.ndarray:
-    """Apply subtle unsharp masking only inside the swapped face bbox (B3-calibrated)."""
-    if amount <= 0.0:
-        return img
+def _face_laplacian_var(img: np.ndarray, bbox: tuple[int, int, int, int]) -> float:
+    """Measure grayscale Laplacian variance inside the face bbox."""
     h, w = img.shape[:2]
     x1, y1, x2, y2 = bbox
     x1, y1 = max(0, x1), max(0, y1)
     x2, y2 = min(w, x2), min(h, y2)
     if x2 <= x1 + 4 or y2 <= y1 + 4:
+        return 0.0
+    gray = cv2.cvtColor(img[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
+    return float(cv2.Laplacian(gray, cv2.CV_64F).var())
+
+
+def _restore_face_sharpness(
+    img: np.ndarray,
+    bbox: tuple[int, int, int, int],
+    *,
+    target_lap_var: float | None = None,
+    sigma: float = 0.95,
+    base_amount: float = 0.35,
+    max_amount: float = 1.45,
+    max_l_delta: float = 18.0,
+) -> np.ndarray:
+    """Adaptive Lab L-channel unsharp masking inside a feathered inner-face ellipse.
+
+    Compensates for 128x128 swapper softness on mid-clip frames without adding color
+    grit, rectangular seams, or clipped white halos.
+    """
+    if base_amount <= 0.0 and not target_lap_var:
         return img
+    h, w = img.shape[:2]
+    x1, y1, x2, y2 = bbox
+    x1, y1 = max(0, x1), max(0, y1)
+    x2, y2 = min(w, x2), min(h, y2)
+    bw, bh = x2 - x1, y2 - y1
+    if bw <= 8 or bh <= 8:
+        return img
+
+    amount = float(base_amount)
+    if target_lap_var is not None and target_lap_var > 10.0:
+        cur_lap = _face_laplacian_var(img, (x1, y1, x2, y2))
+        if cur_lap > 1.0 and cur_lap < target_lap_var * 0.92:
+            # Laplacian variance scales roughly quadratically with high-freq gain (1 + amount)
+            ratio = float(np.sqrt(target_lap_var / cur_lap))
+            adaptive = (ratio - 1.0) * 1.15
+            amount = float(np.clip(max(base_amount, adaptive), base_amount, max_amount))
+
+    if amount <= 0.0:
+        return img
+
     out = img.copy()
-    roi = out[y1:y2, x1:x2].astype(np.float32)
-    blurred = cv2.GaussianBlur(roi, (0, 0), sigmaX=sigma, sigmaY=sigma)
-    sharpened = np.clip(roi + amount * (roi - blurred), 0.0, 255.0).astype(np.uint8)
-    out[y1:y2, x1:x2] = sharpened
+    roi_bgr = out[y1:y2, x1:x2]
+    lab = cv2.cvtColor(roi_bgr, cv2.COLOR_BGR2LAB).astype(np.float32)
+    l_ch = lab[..., 0]
+    blurred = cv2.GaussianBlur(l_ch, (0, 0), sigmaX=sigma, sigmaY=sigma)
+    detail = np.clip(amount * (l_ch - blurred), -max_l_delta, max_l_delta)
+
+    # Feathered inner-face ellipse keeps jaw/hair boundaries completely free of halos
+    mask = np.zeros((bh, bw), dtype=np.float32)
+    cv2.ellipse(
+        mask,
+        (bw // 2, bh // 2),
+        (max(4, int(bw * 0.46)), max(4, int(bh * 0.48))),
+        0.0,
+        0.0,
+        360.0,
+        1.0,
+        -1,
+    )
+    k = max(5, (min(bw, bh) // 7) | 1)
+    mask = cv2.GaussianBlur(mask, (k, k), 0)
+
+    lab[..., 0] = np.clip(l_ch + detail * mask, 0.0, 255.0)
+    out[y1:y2, x1:x2] = cv2.cvtColor(lab.astype(np.uint8), cv2.COLOR_LAB2BGR)
     return out
 
 
@@ -190,6 +242,7 @@ def lock_face_identity_frames(
     anchor_det = analyze_primary_face(anchor, analyzer=app)
     if anchor_det is None or anchor_det.raw_face is None:
         raise InputError("canonical anchor has no detectable face for Face-ID lock")
+    anchor_lap_var = _face_laplacian_var(anchor, anchor_det.bbox)
 
     blend = float(np.clip(blend_ratio, 0.0, 1.0))
     out: list[np.ndarray] = []
@@ -204,8 +257,6 @@ def lock_face_identity_frames(
             continue
 
         res = swap.get(frame.copy(), det.raw_face, anchor_det.raw_face, paste_back=True)
-        if sharpen_amount > 0.0:
-            res = _unsharp_mask_roi(res, det.bbox, sigma=0.8, amount=sharpen_amount)
         if color_match_strength > 0.0:
             res = _match_face_skin_lab(
                 res,
@@ -213,6 +264,13 @@ def lock_face_identity_frames(
                 det.bbox,
                 anchor_det.bbox,
                 strength=color_match_strength,
+            )
+        if sharpen_amount > 0.0:
+            res = _restore_face_sharpness(
+                res,
+                det.bbox,
+                target_lap_var=anchor_lap_var,
+                base_amount=sharpen_amount,
             )
         if blend < 0.999:
             res = np.clip(

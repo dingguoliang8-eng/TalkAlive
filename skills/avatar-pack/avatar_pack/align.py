@@ -627,15 +627,28 @@ def normalize_per_frame_exposure_lab(
             "bg_delta_e_before": round(max(bg_deltas_before, default=0.0), 3),
         }
 
+    is_dark_bg = float(ref_bg_mean[0]) < 110.0
     out: list[np.ndarray] = []
     for i, frame in enumerate(frames):
         lab = cv2.cvtColor(frame, cv2.COLOR_BGR2LAB).astype(np.float32)
         p = float(pivots[i])
         g = float(gains[i])
         d = deltas[i]
-        lab[..., 0] = np.clip((lab[..., 0] - p) * g + p + d[0], 0.0, 255.0)
-        lab[..., 1] = np.clip(lab[..., 1] + d[1], 0.0, 255.0)
-        lab[..., 2] = np.clip(lab[..., 2] + d[2], 0.0, 255.0)
+        l_ch = lab[..., 0]
+        # Shadow-preserving luminance weight: protect dark suits/hair (L<=95) from
+        # highlight-pivot gain lift/compression (and from bright-BG exposure shifts).
+        w_lum = _smoothstep(l_ch, 95.0, 145.0)
+        w_shift = 1.0 if is_dark_bg else w_lum
+        if g < 1.0:
+            # Soft-knee highlight-only compression: pull down highlights above skin pivot
+            # without lifting dark clothing or flattening dark eye/brow contrast.
+            excess = np.maximum(l_ch - p, 0.0)
+            l_new = l_ch - (1.0 - g) * excess * w_lum + d[0] * w_shift
+        else:
+            l_new = l_ch + (l_ch - p) * (g - 1.0) * w_lum + d[0] * w_shift
+        lab[..., 0] = np.clip(l_new, 0.0, 255.0)
+        lab[..., 1] = np.clip(lab[..., 1] + d[1] * w_shift, 0.0, 255.0)
+        lab[..., 2] = np.clip(lab[..., 2] + d[2] * w_shift, 0.0, 255.0)
         out.append(cv2.cvtColor(lab.astype(np.uint8), cv2.COLOR_LAB2BGR))
 
     return out, {
