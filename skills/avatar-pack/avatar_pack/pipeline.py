@@ -9,7 +9,12 @@ from pathlib import Path
 from typing import Any
 
 from .adapter import export_adapter, verify_adapter
-from .anchor import extract_common_anchor, normalize_anchor_image, synth_idle
+from .anchor import (
+    extract_canonical_anchor,
+    extract_common_anchor,
+    normalize_anchor_image,
+    synth_idle,
+)
 from .errors import InputError, QAFailure
 from .manifest import build_manifest
 from .media import normalize_video
@@ -192,7 +197,12 @@ class Pipeline:
         self,
         *,
         reuse_anchor: str | Path | None = None,
+        anchor_mode: str | None = None,
+        anchor_ref_state: str | None = None,
+        align_geometry: bool = True,
+        normalize_color: bool = True,
         skip_lipsync_cv: bool = False,
+        skip_consistency: bool = False,
         make_demo: bool = False,
         engine: str | None = None,
         width: int = 1080,
@@ -236,23 +246,52 @@ class Pipeline:
                 preset=preset,
             )
 
-        # 2. Freeze common_anchor.png
+        # 2. Freeze common_anchor.png (prefer in-domain canonical_ref unless explicit/reused anchor requested)
         common_anchor = self.anchors / "common_anchor.png"
-        explicit_anchor = reuse_anchor or self.spec.provider.anchor_image
-        if explicit_anchor:
-            normalize_anchor_image(explicit_anchor, common_anchor, width=width, height=height)
-            anchor_method = "reused" if reuse_anchor else "explicit_anchor"
+        effective_mode = anchor_mode or self.spec.provider.anchor_mode
+        ref_state = anchor_ref_state or self.spec.provider.anchor_ref_state
+        if reuse_anchor:
+            normalize_anchor_image(reuse_anchor, common_anchor, width=width, height=height)
+            anchor_method = "reused"
             anchor_report: dict[str, Any] = {
                 "status": "PASS",
                 "method": anchor_method,
                 "anchor": str(common_anchor),
             }
-        else:
+        elif effective_mode == "explicit_anchor" or (
+            effective_mode == "auto" and self.spec.provider.anchor_image is not None
+        ):
+            if self.spec.provider.anchor_image is None:
+                raise InputError("anchor_mode='explicit_anchor' requires provider.anchor_image")
+            normalize_anchor_image(
+                self.spec.provider.anchor_image, common_anchor, width=width, height=height
+            )
+            anchor_method = "explicit_anchor"
+            anchor_report = {
+                "status": "PASS",
+                "method": anchor_method,
+                "anchor": str(common_anchor),
+            }
+        elif effective_mode == "median_composite":
             anchor_method = "median_composite"
             anchor_report = extract_common_anchor(
                 self.normalized_dir,
                 common_anchor,
                 states=ACTION_STATES,
+                report_out=self.qa_dir / "anchor_report.json",
+                skip_face_check=skip_lipsync_cv,
+            )
+        else:
+            # Default in-domain canonical anchor: extract frame 0 from idle (if dynamic) or first action clip
+            chosen_state = ref_state or ("idle" if use_dynamic_idle else ACTION_STATES[0])
+            ref_clip = self.normalized_dir / f"{chosen_state}.mp4"
+            if not ref_clip.is_file():
+                raise InputError(f"canonical anchor reference clip not found for state={chosen_state}: {ref_clip}")
+            anchor_method = "canonical_ref"
+            anchor_report = extract_canonical_anchor(
+                ref_clip,
+                common_anchor,
+                frame_index=0,
                 report_out=self.qa_dir / "anchor_report.json",
                 skip_face_check=skip_lipsync_cv,
             )
@@ -265,6 +304,8 @@ class Pipeline:
                 common_anchor,
                 idle_out,
                 blend_frames=blend_frames,
+                align_geometry=align_geometry,
+                normalize_color=normalize_color,
                 preset=preset,
                 fps=24,
             )
@@ -278,18 +319,20 @@ class Pipeline:
                 skip_face_check=skip_lipsync_cv,
             )
 
-        # 4. Cosine seam-lock + forced I-frames for all 8 action clips
+        # 4. Geometric align + clip-wide Lab color norm + cosine seam-lock + forced I-frames for all 8 action clips
         for state in ACTION_STATES:
             seamlock_clip(
                 self.normalized_dir / f"{state}.mp4",
                 common_anchor,
                 self.clips_dir / f"{char_id}_{state}.mp4",
                 blend_frames=blend_frames,
+                align_geometry=align_geometry,
+                normalize_color=normalize_color,
                 preset=preset,
                 fps=24,
             )
 
-        # 5. Master pack QA verification
+        # 5. Master pack QA verification (with anti-cheat character consistency gate)
         qa_report = verify_pack(
             self.pack_dir,
             anchor_path=common_anchor,
@@ -298,6 +341,7 @@ class Pipeline:
             width=width,
             height=height,
             skip_lipsync_cv=skip_lipsync_cv,
+            skip_consistency=skip_consistency,
             make_demo=make_demo,
             preset=preset,
         )
@@ -365,7 +409,10 @@ class Pipeline:
         self,
         *,
         only_states: list[str],
+        align_geometry: bool = True,
+        normalize_color: bool = True,
         skip_lipsync_cv: bool = False,
+        skip_consistency: bool = False,
         engine: str | None = None,
         width: int = 1080,
         height: int = 1920,
@@ -414,6 +461,8 @@ class Pipeline:
                     common_anchor,
                     self.clips_dir / f"{char_id}_{state}.mp4",
                     blend_frames=blend_frames,
+                    align_geometry=align_geometry,
+                    normalize_color=normalize_color,
                     preset=preset,
                     fps=24,
                 )
@@ -427,6 +476,7 @@ class Pipeline:
             width=width,
             height=height,
             skip_lipsync_cv=skip_lipsync_cv,
+            skip_consistency=skip_consistency,
             preset=preset,
         )
         adapter_manifest = export_adapter(

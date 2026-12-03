@@ -9,7 +9,19 @@ description: Build, seam-lock, verify, and prepare seamless 9-state digital huma
 
 ## 一、核心契约与 9 态动作规范
 
-**统一锚点契约**：所有 9 条动作视频的首帧（frame `0`）与末帧（frame `N-1`）都锁死在同一张冻结锚点 `anchors/common_anchor.png`，并强制闭合 GOP 与首尾双 I 帧，确保运行期在 `N-1 → 0` 帧锚点无缝切态。
+**统一同域锚点与一致性流水线**：
+所有 9 条动作视频的首帧（frame `0`）与末帧（frame `N-1`）都锁死在同一张冻结锚点 `anchors/common_anchor.png`，并强制闭合 GOP 与首尾双 I 帧，确保运行期在 `N-1 → 0` 帧锚点无缝切态。为杜绝跨色域硬覆写引起的「4 秒周期变脸 / 变色 / 轮廓重影」，标准处理链路为：
+
+```text
+同域公共锚点 (canonical_anchor)
+  → 几何仿射对齐 (align: scale + translate)
+  → 全片 Lab 色彩/背景归一化
+  → 余弦锁边 + 首尾 I 帧 (seamlock)
+  → 角色一致性防作弊门禁 (verify)
+```
+
+- **同域公共锚点（推荐默认 `canonical_ref`）**：从同域参考视频（优先 `idle.mp4`，无动态待机片时取首条动作片）抽取静止首帧作为 `common_anchor.png`，取代拿不同色域的外部静态 I2I PNG 直接覆写 V2V 视频首尾帧（仍保留 `--reuse-anchor` / `anchor_image` 兼容旧参数）。
+- **几何仿射对齐 + 全片 Lab 归一化**：在 `seamlock` 前对整段视频施加统一的人脸框（或头部 ECC 兜底）仿射缩放/平移矩阵，将跨态人脸尺度差压至 `< 1.5%`、中心偏移 `< 1%`；再执行全片级 CIELAB 亮度与背景色温对齐，消除跨态明暗/偏绿跳变与片内呼吸感。
 
 | 状态 ID | 语义 | 情绪分组 | 关键拍摄/生成约束 |
 | :--- | :--- | :--- | :--- |
@@ -33,6 +45,8 @@ description: Build, seam-lock, verify, and prepare seamless 9-state digital huma
 | 编码规范 | H.264 High, `yuv420p`, `bt709`, `-bf 0`, 无音轨 | H.264, `yuv420p`, `-bf 0`, 无音轨 |
 | 关键帧 | 仅首尾双 I 帧 (`[0, N-1]`) | 仅首尾双 I 帧 (`[0, N-1]`) |
 | 锚点与切点锁边 | `SSIM >= 0.993`, `MAD <= 0.45` | `SSIM >= 0.993`, `MAD <= 0.45` |
+| **防作弊真实切点门禁** | 未硬覆写邻帧 `f[1]` / `f[-2]` vs 锚点 `SSIM >= 0.90`（堵死仅覆写首尾帧假通过） | — |
+| **角色一致性门禁** | 全片抽帧人脸身份余弦相似度 `>= 0.72`、边界人脸尺度差 `<= 4%` / 中心偏移 `<= 2.5%`；背景 Lab `ΔE <= 6.0`、服装/躯干 Lab `ΔE <= 12.0`；前景轮廓边界 `IoU >= 0.85` / 全片最小 `IoU >= 0.65` | — |
 | 12 段无损直拼 | `ffmpeg -c copy` 帧数与关键帧数精确匹配 | `ffmpeg -c copy` 帧数精确匹配 |
 | 口型安全 CV（可选 `[cv]`） | `MAR <= 0.08`（硬上限 `0.12`）、手不遮嘴、`\|yaw\| <= 16°` | 路由覆盖全 9 态且 `worker_model` 与目标引擎一致 |
 | **烘焙硬闸门 (`bake`)** | 强制校验两份报告均为 `PASS` + 引擎路由一致 + **所有母片与 25fps 片段 `sha256` 未篡改**；任一项不满足立即拒绝（退出码 `2`） | 同左 |
@@ -49,11 +63,22 @@ class VideoGenProvider(Protocol):
     def doctor(self) -> dict: ...
 ```
 
-内置两种 Provider：
+内置两种 Provider + 一个极简中立外部换皮命令钩子：
 1. **`local_import`（默认，零成本本地闭环）**：直接导入用户自带的 9 段本地视频（`demo_<state>.mp4` 或 `<state>.mp4`，**推荐提供真实动态待机片 `demo_idle.mp4` / `idle.mp4` 获得活人质感**），也可只提供 8 段动作视频 + 1 张锚点图（无原始待机片时由本地 `synth_idle` 零成本兜底）。
 2. **`http_template`（社区扩展模板）**：标准 HTTP JSON 适配器，只需在 YAML 中配置 `endpoint_url`、`api_key_env` 与请求路径，即可对接 Kling / Veo / Wan / Runway 或自建 ComfyUI 网关。
+3. **`avatar-pack restyle --cmd`（极简中立外部命令钩子）**：不绑定任何特定厂商或私有 SDK，允许直接把任意本地脚本或第三方 V2V CLI 接入 9 态批处理（支持 `{input}`、`{output}`、`{state}`、`{anchor}` 占位符与 `--dry-run` / 断点缓存）：
 
-> **色域与锁边说明**：编码与归一化链路统一强制执行准确的 BT.709（`tv` range）色彩矩阵转换与精确舍入（`CRF=8`），消除多代重编导致的色偏/闪亮；`seamlock` 在首尾融合前对源片做温和的色彩/亮度对齐，默认 `blend_frames=10`（25fps 适配器端点过渡默认 `endpoint_blend=6`，均支持参数配置），同时严格锁死首尾帧与 `common_anchor.png` 通过 QA 门禁。
+```bash
+# 干跑预览外部换皮命令（不执行）
+avatar-pack restyle \
+  --input-dir ./motion_pack \
+  --output-dir ./restyled_raw \
+  --anchor ./ref_character.png \
+  --cmd "my-v2v-cli --in {input} --out {output} --ref {anchor}" \
+  --dry-run
+```
+
+> **色域、对齐与锁边说明**：编码与归一化链路统一强制执行准确的 BT.709（`tv` range）色彩矩阵转换与精确舍入（`CRF=8`），消除多代重编导致的色偏/闪亮；`build` 默认依次执行 **同域锚点提取 (`canonical_ref`) → 几何仿射对齐 (`align`) → 全片 Lab 色彩/背景归一化 → 余弦锁边 (`blend_frames=10`) → 角色一致性防作弊门禁 (`verify`)**，同时提供独立子命令 `avatar-pack canonical-anchor` 与 `avatar-pack align` 便于单条调试。
 
 ## 四、`local_import` 实操步骤（默认样例前缀 `demo`）
 
@@ -79,7 +104,9 @@ fps: 24
 provider:
   kind: local_import
   import_dir: ./my_videos
-  # 可选：指定已有锚点图；不填则从 8 段动作首尾帧自动计算中位数公共锚点
+  # 推荐默认不填 anchor_image（或设 anchor_mode: canonical_ref），自动从同域参考视频（优先 idle）抽帧作为公共锚点
+  # anchor_mode: canonical_ref
+  # 如需兼容外部静态图锚点可显式设置：
   # anchor_image: ./my_videos/anchor.png
 bake:
   engine: musetalk

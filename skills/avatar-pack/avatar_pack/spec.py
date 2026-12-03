@@ -49,6 +49,8 @@ class ProviderConfig(BaseModel):
     # local_import options
     import_dir: Path | None = None
     anchor_image: Path | None = None
+    anchor_mode: Literal["auto", "canonical_ref", "median_composite", "explicit_anchor"] = "auto"
+    anchor_ref_state: str | None = None
     video_map: dict[str, Path] = Field(default_factory=dict)
     image_map: dict[str, Path] = Field(default_factory=dict)
     use_imported_idle: bool = True

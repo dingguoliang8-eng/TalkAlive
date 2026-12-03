@@ -16,6 +16,8 @@ import pytest
 import yaml
 
 from avatar_pack.adapter import DEFAULT_ENDPOINT_BLEND, export_adapter, verify_adapter
+from avatar_pack.align import align_and_normalize_frames
+from avatar_pack.anchor import extract_canonical_anchor
 from avatar_pack.bake import bake_pack, verify_baked_avatar
 from avatar_pack.cli import main as cli_main
 from avatar_pack.errors import InputError, RuntimeFailure
@@ -27,9 +29,10 @@ from avatar_pack.providers import (
     VideoGenProvider,
     create_provider,
 )
+from avatar_pack.restyle import render_restyle_command, run_restyle_command
 from avatar_pack.seamlock import DEFAULT_BLEND_FRAMES, seamlock_frames
 from avatar_pack.spec import ACTION_STATES, ProjectSpec, STATE_ORDER, load_spec
-from avatar_pack.verify import splice_boundaries_are_keyframes
+from avatar_pack.verify import consistency_metrics, splice_boundaries_are_keyframes
 from runtime.emotions import load_emotion_profile
 
 
@@ -550,3 +553,121 @@ def test_splice_keyframe_gate_checks_boundaries_not_ffmpeg_gop_count():
     # Extra in-GOP keyframes are harmless; the missing cut at frame 48 must fail.
     assert splice_boundaries_are_keyframes([0, 12, 24, 36, 72], 24, 4) is False
     assert splice_boundaries_are_keyframes([0, 12, 24, 36, 48, 60, 72], 24, 4) is True
+
+
+def test_canonical_anchor_and_align_reduce_color_and_geometry_drift(tmp_path: Path):
+    """In-domain canonical anchor + clip-wide Lab normalization and geometry alignment remove drift."""
+    ref_canvas = _make_base_canvas(270, 480)
+    ref_clip = _synthesize_test_clip(tmp_path / "welcome.mp4", ref_canvas, 1, frames=24, fps=24)
+    anchor_out = tmp_path / "canonical_anchor.png"
+
+    anchor_report = extract_canonical_anchor(ref_clip, anchor_out, frame_index=0, skip_face_check=True)
+    assert anchor_report["status"] == "PASS"
+    assert anchor_report["method"] == "canonical_ref"
+    assert anchor_out.is_file()
+    anchor = cv2.imread(str(anchor_out), cv2.IMREAD_COLOR)
+    assert anchor is not None
+
+    # Create a drifted clip: shifted by (6, -5) px and darkened/green-tinted in BGR
+    M = np.array([[1.0, 0.0, 6.0], [0.0, 1.0, -5.0]], dtype=np.float32)
+    drifted_base = cv2.warpAffine(anchor, M, (270, 480), borderMode=cv2.BORDER_REPLICATE)
+    drifted_base = np.clip(
+        drifted_base.astype(np.float32) + np.array([-14.0, -4.0, -16.0], dtype=np.float32),
+        0,
+        255,
+    ).astype(np.uint8)
+    drifted_frames = [drifted_base.copy() for _ in range(24)]
+
+    aligned, meta = align_and_normalize_frames(
+        drifted_frames,
+        anchor,
+        align_geometry=True,
+        normalize_color=True,
+    )
+    assert meta["color"]["applied"] is True
+    assert meta["color"]["bg_delta_e_before"] > 5.0
+
+    locked = seamlock_frames(aligned, anchor, blend_frames=8)
+    cons = consistency_metrics(locked, anchor)
+    assert cons["consistency_ok"] is True, cons
+    assert cons["bg_lab_delta_e_max"] <= 2.5
+    assert cons["pre_overwrite_ok"] is True
+    assert cons["silhouette_ok"] is True
+
+
+def test_consistency_gate_blocks_hard_overwrite_cheat_and_color_drift():
+    """Hard-overwriting only f[0]/f[-1] over a drifted clip must be caught by consistency_metrics."""
+    anchor = _make_base_canvas(270, 480)
+    # Interior frames are severely darkened/tinted and shifted -> mimics domain-mismatch V2V clip
+    M = np.array([[1.0, 0.0, 28.0], [0.0, 1.0, -24.0]], dtype=np.float32)
+    shifted = cv2.warpAffine(anchor, M, (270, 480), borderMode=cv2.BORDER_REPLICATE)
+    bad_interior = np.clip(
+        shifted.astype(np.float32) + np.array([-22.0, 18.0, -24.0], dtype=np.float32),
+        0,
+        255,
+    ).astype(np.uint8)
+    cheated = [bad_interior.copy() for _ in range(24)]
+    cheated[0] = anchor.copy()
+    cheated[-1] = anchor.copy()
+
+    report = consistency_metrics(cheated, anchor)
+    assert report["consistency_ok"] is False
+    assert report["pre_overwrite_ok"] is False
+    assert report["color_ok"] is False
+
+
+def test_restyle_command_hook_dry_run_exec_and_validation(tmp_path: Path):
+    """Neutral external restyle hook supports dry-run, execution, caching, and placeholder checks."""
+    in_dir = tmp_path / "in"
+    out_dir = tmp_path / "out"
+    in_dir.mkdir()
+    (in_dir / "welcome.mp4").write_bytes(b"src-welcome")
+    (in_dir / "explain_base.mp4").write_bytes(b"src-explain")
+    anchor = tmp_path / "ref.png"
+    anchor.write_bytes(b"png")
+
+    with pytest.raises(InputError, match="placeholders"):
+        render_restyle_command("echo {input}", input_path=in_dir / "welcome.mp4", output_path=out_dir / "welcome.mp4", state="welcome")
+
+    dry = run_restyle_command(
+        in_dir,
+        out_dir,
+        "cp {input} {output}",
+        anchor_path=anchor,
+        states=["welcome", "explain_base"],
+        dry_run=True,
+    )
+    assert dry["status"] == "DRY_RUN"
+    assert dry["matched_states"] == 2
+    assert not (out_dir / "welcome.mp4").exists()
+
+    runner = CliRunner()
+    res = runner.invoke(
+        cli_main,
+        [
+            "restyle",
+            "--input-dir",
+            str(in_dir),
+            "--output-dir",
+            str(out_dir),
+            "--cmd",
+            "cp {input} {output}",
+            "--only-states",
+            "welcome,explain_base",
+        ],
+    )
+    assert res.exit_code == 0, res.output
+    payload = json.loads(res.output)
+    assert payload["status"] == "PASS"
+    assert (out_dir / "welcome.mp4").read_bytes() == b"src-welcome"
+    assert (out_dir / "explain_base.mp4").read_bytes() == b"src-explain"
+
+    # Second run without --force uses cache
+    cached = run_restyle_command(
+        in_dir,
+        out_dir,
+        "cp {input} {output}",
+        states=["welcome"],
+        force=False,
+    )
+    assert cached["states"]["welcome"]["status"] == "CACHED"

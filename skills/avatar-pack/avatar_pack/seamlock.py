@@ -5,6 +5,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from .align import align_and_normalize_frames
 from .errors import InputError
 from .media import DEFAULT_CRF, read_frames, write_frames
 
@@ -66,6 +67,8 @@ def seamlock_frames(
     *,
     blend_frames: int = DEFAULT_BLEND_FRAMES,
     max_color_shift: float = DEFAULT_MAX_COLOR_SHIFT,
+    align_geometry: bool = False,
+    normalize_color: bool = False,
 ) -> list[np.ndarray]:
     if not frames:
         raise InputError("cannot seamlock zero frames")
@@ -73,11 +76,19 @@ def seamlock_frames(
         anchor = cv2.resize(
             anchor, (frames[0].shape[1], frames[0].shape[0]), interpolation=cv2.INTER_LANCZOS4
         )
-    n = len(frames)
+    working = frames
+    if align_geometry or normalize_color:
+        working, _ = align_and_normalize_frames(
+            frames,
+            anchor,
+            align_geometry=align_geometry,
+            normalize_color=normalize_color,
+        )
+    n = len(working)
     k = min(blend_frames, n // 2)
     weights = cosine_weights(k)
     out = _align_endpoint_color(
-        frames,
+        working,
         anchor,
         blend_frames=blend_frames,
         max_color_shift=max_color_shift,
@@ -107,6 +118,8 @@ def seamlock_clip(
     *,
     blend_frames: int = DEFAULT_BLEND_FRAMES,
     max_color_shift: float = DEFAULT_MAX_COLOR_SHIFT,
+    align_geometry: bool = False,
+    normalize_color: bool = False,
     preset: str = "medium",
     fps: int = 24,
     crf: int = DEFAULT_CRF,
@@ -115,11 +128,30 @@ def seamlock_clip(
     if anchor is None:
         raise InputError(f"cannot read anchor: {anchor_path}")
     frames = read_frames(src)
+    align_metrics: dict = {}
+    working = frames
+    if align_geometry or normalize_color:
+        working, align_metrics = align_and_normalize_frames(
+            frames,
+            anchor,
+            align_geometry=align_geometry,
+            normalize_color=normalize_color,
+        )
     locked = seamlock_frames(
-        frames,
+        working,
         anchor,
         blend_frames=blend_frames,
         max_color_shift=max_color_shift,
+        align_geometry=False,
+        normalize_color=False,
     )
     path = write_frames(locked, out, fps=fps, preset=preset, crf=crf)
-    return {"path": str(path), "frames": len(locked), "blend_frames": blend_frames, "crf": crf}
+    return {
+        "path": str(path),
+        "frames": len(locked),
+        "blend_frames": blend_frames,
+        "crf": crf,
+        "align_geometry": align_geometry,
+        "normalize_color": normalize_color,
+        "alignment": align_metrics,
+    }
