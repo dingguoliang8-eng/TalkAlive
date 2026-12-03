@@ -63,7 +63,7 @@ node --test tests/test_emotion_controller.mjs
    - `manifest.json` 必须准确记录 `source_kind`、`seam_lock_frames` 与 `anchor.derivation_method`。
    - `avatar-pack bake` 必须强制校验 QA/Adapter 状态为 `PASS`、引擎路由一致及全量文件 SHA-256。
 4. **双语默认策略**：
-   - 主文档（`README.md`）、默认语音（`zh-CN-XiaoxiaoNeural`）、默认界面语言（`zh`）均以中文为主，同时保持 `README_EN.md`、Web `EN` 切换、英文 `rehearsal?lang=en` 及英文音色文档与中文版完全对齐。
+   - 主文档（`README.md`）默认使用英文并配套简体中文切换页（`README_ZH.md`）；运行态默认语音（`zh-CN-XiaoxiaoNeural`）与默认界面语言（`zh`）保持中文默认，同时保持 `README_ZH.md`、Web `EN` 切换、英文 `rehearsal?lang=en` 及英文音色文档与中文版完全对齐。
 
 ---
 
