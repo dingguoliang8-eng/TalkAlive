@@ -7,58 +7,10 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from .align import detect_face_bbox
 from .errors import InputError, RuntimeFailure
 from .media import read_frames, sha256_file, write_frames
 from .spec import ACTION_STATES
 from .vision import detect_faces, is_mediapipe_available
-
-
-def extract_canonical_anchor(
-    reference_clip: str | Path,
-    out: str | Path,
-    *,
-    frame_index: int = 0,
-    report_out: str | Path | None = None,
-    skip_face_check: bool = False,
-) -> dict:
-    """Extract an in-domain canonical anchor frame from a reference video (e.g. idle or first V2V clip).
-
-    Keeping the anchor in the same visual domain (color temperature, lighting, contour,
-    and framing) as the generated V2V clips prevents head/garment breathing and ghosting
-    at seam-locked clip boundaries.
-    """
-    reference_clip, out = Path(reference_clip), Path(out)
-    frames = read_frames(reference_clip)
-    if not frames:
-        raise InputError(f"reference clip decoded zero frames: {reference_clip}")
-    idx = frame_index if frame_index >= 0 else len(frames) + frame_index
-    if idx < 0 or idx >= len(frames):
-        raise InputError(
-            f"frame_index {frame_index} out of range for {reference_clip} ({len(frames)} frames)"
-        )
-    canonical = frames[idx]
-    face_bbox = None if skip_face_check else detect_face_bbox(canonical)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    if not cv2.imwrite(str(out), canonical, [cv2.IMWRITE_PNG_COMPRESSION, 3]):
-        raise RuntimeFailure(f"cannot write canonical anchor: {out}")
-
-    h, w = canonical.shape[:2]
-    report = {
-        "status": "PASS",
-        "method": "canonical_ref",
-        "reference_clip": str(reference_clip),
-        "frame_index": idx,
-        "resolution": [w, h],
-        "face_bbox": list(face_bbox) if face_bbox else None,
-        "anchor": str(out),
-        "anchor_sha256": sha256_file(out),
-    }
-    if report_out:
-        report_out = Path(report_out)
-        report_out.parent.mkdir(parents=True, exist_ok=True)
-        report_out.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
-    return report
 
 
 def normalize_anchor_image(src: str | Path, out: str | Path, *, width: int = 1080, height: int = 1920) -> Path:

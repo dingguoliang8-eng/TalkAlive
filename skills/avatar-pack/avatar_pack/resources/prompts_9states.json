@@ -1,5 +1,7 @@
 {
-  "schema_version": "1.1",
+  "schema_version": "2.0",
+  "route": "native_1080p_start_end_locked_i2v",
+  "recommended_model": "vertex/gemini-omni-1.2-flash",
   "motion_policy": "lipsync_safe_visibility",
   "state_order": [
     "idle",
@@ -12,136 +14,151 @@
     "happy",
     "nod"
   ],
+  "appearance_whitelist": [
+    "Exact same facial identity, hairstyle, skin tone, and natural skin texture as common_anchor.png throughout all frames",
+    "Fixed garment fabric, color, collar/neckline, sleeve length, and silhouette matching common_anchor.png with zero wardrobe drift",
+    "Fixed standing/framing position, shoulder height, camera distance, and static studio background matching common_anchor.png",
+    "Direct eye contact straight into the camera lens throughout the entire clip (no looking away)",
+    "Bare wrists and clean hands matching common_anchor.png",
+    "Lips gently closed throughout with zero teeth and zero talking"
+  ],
+  "accessory_blacklist": [
+    "no wristwatch, smartwatch, fitness band, bracelet, bangle, or cufflink on either wrist",
+    "no rings, extra necklaces, brooches, pins, badges, lanyards, or sunglasses",
+    "no added props, microphones, phones, pens, or floating artifacts",
+    "no wardrobe fabric change, collar reshape, or sleeve roll-up across clips"
+  ],
   "anchor": {
-    "image_prompt": "Using image-to-image (i2i) with the supplied source photo as the identity reference, create a clean vertical 9:16 (1080x1920) studio portrait anchor facing straight into the camera at eye level. Prefer a half-body or medium close-up framing so native face width is >= 384 px (avoiding upsampling blur during lip-sync). Keep lips gently closed in a calm neutral expression with no teeth and no speaking, hands relaxed away from the face, soft neutral lighting, and a clean static background.",
+    "image_prompt": "Native 9:16 (1080x1920) vertical studio portrait anchor facing straight into the camera at eye level with direct eye contact into the lens. Half-body or medium close-up framing so native face width is >= 384 px (ideal >= 512 px). Fixed outfit fabric, collar, and standing position; bare wrists with zero watches, bracelets, rings, or extra accessories. Lips gently closed in a calm neutral expression with zero teeth, relaxed shoulders and hands well away from the face, soft even lighting, and a clean static background.",
     "negative_constraints": [
-      "multiple people, cartoon, CGI, face reshaping, identity drift",
+      "wristwatch, smartwatch, bracelet, ring, extra jewelry, brooch, sunglasses",
+      "multiple people, cartoon, CGI, face reshaping, identity drift, mid-clip blur",
       "open mouth, parted lips, teeth, talking, tongue",
       "hand covering mouth, chin, jaw, nose, or eyes",
-      "camera movement, background text, UI overlay"
+      "looking away from camera, camera movement, background text, UI overlay"
     ],
     "retry_prompts": {
-      "face_too_small": "Move the camera closer (chest/half-body framing) so native face width reaches >= 384 px in 1080x1920 while preserving exact identity and background.",
-      "mouth_open": "Keep the lips gently sealed in one closed neutral line with zero teeth or oral cavity."
+      "face_too_small": "Move camera closer (chest/half-body framing) so native face width reaches >= 384 px in 1080x1920 while preserving exact identity, outfit, bare wrists, and static background.",
+      "mouth_open": "Keep lips gently sealed in one closed neutral line with zero teeth or oral cavity."
     }
   },
   "states": [
     {
       "id": "idle",
       "label": "Breathing Idle",
-      "image_prompt": "Neutral resting anchor pose facing camera, lips gently closed, calm attentive eyes, arms relaxed.",
+      "image_prompt": "Exact common_anchor.png identity, fixed garment fabric/collar, bare wrists (zero watch/jewelry), fixed standing position, direct eye contact into camera, lips gently closed, arms relaxed.",
       "video_prompt_5seg": {
-        "camera_lock": "Static locked-off 9:16 (1080x1920) camera, 4.00s at 24fps. Zero zoom/pan/tilt.",
-        "identity_environment_lock": "Keep exact identity, outfit, lighting, and static background.",
-        "start_end_loop_constraint": "Start and end on the exact common_anchor frame.",
-        "core_action": "Subtle natural torso breathing only; synthesized locally via synth_idle by default.",
-        "strict_negative_constraints": "No talking, no open mouth, no teeth, no head nod, no hand raise."
+        "camera_lock": "Native 1080x1920 (9:16) static locked-off camera, 4.00s at 24fps. Zero zoom, pan, tilt, or focus breathing.",
+        "identity_environment_lock": "Appearance whitelist: exact face, hairstyle, fixed outfit fabric/collar, fixed standing position, bare wrists, direct eye contact into camera throughout, and clean static background. Accessory blacklist: no wristwatch, bracelet, ring, or added accessories.",
+        "start_end_loop_constraint": "Hard start-end frame lock: frame 0 and final frame are identically common_anchor.png; head, shoulders, and hands naturally return to the exact anchor pose before the final frames without cross-fade.",
+        "core_action": "Subtle natural breathing and gentle blinking only while maintaining steady direct eye contact into the lens and sharp facial detail on every frame.",
+        "strict_negative_constraints": "No talking, no open mouth, no teeth, no mid-clip blur, no wristwatch or jewelry, no looking away, no head bob."
       },
-      "negative_prompt": "talking, open mouth, teeth, head bob, camera motion"
+      "negative_prompt": "talking, open mouth, teeth, mid-clip blur, wristwatch, bracelet, ring, outfit change, looking away, camera motion"
     },
     {
       "id": "welcome",
       "label": "Warm Welcome Wave",
-      "image_prompt": "Same person and background as anchor. Friendly closed-lip greeting smile; raise the character's right hand (viewer's left) in an open welcoming wave clearly outside the face/mouth area.",
+      "image_prompt": "Exact common_anchor.png identity, fixed garment fabric/collar, bare wrists (zero watch/jewelry), direct eye contact into camera, friendly closed-lip smile; raise character's right hand (viewer's left) in an open welcoming wave clearly outside face/mouth.",
       "video_prompt_5seg": {
-        "camera_lock": "Static locked-off 9:16 (1080x1920) camera, 4.00s at 24fps.",
-        "identity_environment_lock": "Preserve exact face, hairstyle, outfit, lighting, and static background.",
-        "start_end_loop_constraint": "Start at 0.00s on common_anchor and smoothly return to common_anchor by 3.65s-4.00s.",
-        "core_action": "Raise character's right hand (viewer's left) for a warm open-palm wave, subtle shoulder turn, then relax cleanly back to neutral anchor. Keep lips sealed throughout.",
-        "strict_negative_constraints": "No open mouth, no teeth, no talking, no hand crossing mouth/chin/eyes, no camera movement."
+        "camera_lock": "Native 1080x1920 (9:16) static locked-off camera, 4.00s at 24fps. Maintain crisp facial sharpness across all frames.",
+        "identity_environment_lock": "Appearance whitelist: exact face, hairstyle, fixed outfit fabric/collar, fixed standing position, bare wrists, direct eye contact into camera throughout, and static background. Accessory blacklist: zero wristwatch, bracelet, ring, or added accessories.",
+        "start_end_loop_constraint": "Hard start-end frame lock on common_anchor.png: begin from anchor at 0.00s and naturally lower the hand, shoulders, and head back to the exact anchor pose by 3.50s-4.00s.",
+        "core_action": "Raise character's right hand (viewer's left) with bare wrist for a warm open-palm wave, then lower cleanly back to resting anchor posture while keeping direct eye contact and sealed lips.",
+        "strict_negative_constraints": "No wristwatch or bracelet on raised wrist, no open mouth, no teeth, no talking, no hand crossing mouth/chin/eyes, no mid-clip blur, no looking away."
       },
-      "negative_prompt": "talking, open mouth, teeth, hand covering mouth, mirrored arm, camera motion"
+      "negative_prompt": "wristwatch, smartwatch, bracelet, ring, talking, open mouth, teeth, hand covering mouth, mirrored arm, mid-clip blur, looking away, camera motion"
     },
     {
       "id": "thinking",
       "label": "Attentive Thinking",
-      "image_prompt": "Same person and background as anchor. Gentle attentive head tilt with eyes glancing briefly up-sideways, relaxed thinking gesture at chest height well clear of mouth and chin, lips gently closed.",
+      "image_prompt": "Exact common_anchor.png identity, fixed garment fabric/collar, bare wrists (zero watch/jewelry), direct eye contact into camera, slight attentive head tilt, relaxed chest-level thinking gesture well below chin, lips gently closed.",
       "video_prompt_5seg": {
-        "camera_lock": "Static locked-off 9:16 (1080x1920) camera, 4.00s at 24fps.",
-        "identity_environment_lock": "Preserve exact face, hairstyle, outfit, lighting, and static background.",
-        "start_end_loop_constraint": "Start and end cleanly on common_anchor.",
-        "core_action": "Slight thoughtful head tilt and chest-level open hand gesture, then settle back to eye-level neutral anchor. Keep lips sealed throughout.",
-        "strict_negative_constraints": "No hand touching chin/mouth/face, no open mouth, no teeth, no heavy profile turn (|yaw| <= 16 deg)."
+        "camera_lock": "Native 1080x1920 (9:16) static locked-off camera, 4.00s at 24fps. Maintain crisp facial sharpness across all frames.",
+        "identity_environment_lock": "Appearance whitelist: exact face, hairstyle, fixed outfit fabric/collar, fixed standing position, bare wrists, direct eye contact into camera throughout, and static background. Accessory blacklist: zero wristwatch, bracelet, ring, or added accessories.",
+        "start_end_loop_constraint": "Hard start-end frame lock on common_anchor.png: naturally settle head, shoulders, and hands back to exact anchor pose before the final frames.",
+        "core_action": "Gentle attentive head tilt (|yaw| <= 16 deg) with chest-level bare-wrist open hand gesture well clear of chin and mouth, then return smoothly to neutral anchor with steady direct eye contact.",
+        "strict_negative_constraints": "No hand touching chin/mouth/face, no wristwatch or jewelry, no open mouth, no teeth, no mid-clip blur, no looking away, |yaw| <= 16 deg."
       },
-      "negative_prompt": "hand on chin, hand covering mouth, open mouth, teeth, full profile"
+      "negative_prompt": "wristwatch, bracelet, ring, hand on chin, hand covering mouth, open mouth, teeth, full profile, mid-clip blur, looking away"
     },
     {
       "id": "explain_base",
       "label": "Steady Base Explain",
-      "image_prompt": "Same person and background as anchor. Calm conversational posture, both hands resting loosely near lower chest/waist in an open presenting gesture, lips gently closed.",
+      "image_prompt": "Exact common_anchor.png identity, fixed garment fabric/collar, bare wrists (zero watch/jewelry), direct eye contact into camera, calm conversational posture with both hands near lower chest/waist, lips gently closed.",
       "video_prompt_5seg": {
-        "camera_lock": "Static locked-off 9:16 (1080x1920) camera, 4.00s at 24fps.",
-        "identity_environment_lock": "Preserve exact face, hairstyle, outfit, lighting, and static background.",
-        "start_end_loop_constraint": "Start and end cleanly on common_anchor.",
-        "core_action": "Gentle open-palm conversational hand motion at lower chest level with subtle natural posture shift, returning smoothly to neutral anchor. Keep lips sealed.",
-        "strict_negative_constraints": "No talking, no open mouth, no teeth, no hand near face."
+        "camera_lock": "Native 1080x1920 (9:16) static locked-off camera, 4.00s at 24fps. Maintain crisp facial sharpness across all frames.",
+        "identity_environment_lock": "Appearance whitelist: exact face, hairstyle, fixed outfit fabric/collar, fixed standing position, bare wrists, direct eye contact into camera throughout, and static background. Accessory blacklist: zero wristwatch, bracelet, ring, or added accessories.",
+        "start_end_loop_constraint": "Hard start-end frame lock on common_anchor.png: naturally return shoulders, head, and both hands to exact anchor pose by 3.50s-4.00s.",
+        "core_action": "Gentle open-palm conversational hand motion at lower chest level with bare wrists and subtle posture shift, returning cleanly to neutral anchor with direct eye contact and sealed lips.",
+        "strict_negative_constraints": "No wristwatch or bracelet, no talking, no open mouth, no teeth, no hand near face, no mid-clip blur, no looking away."
       },
-      "negative_prompt": "talking, open mouth, teeth, hand near face, camera motion"
+      "negative_prompt": "wristwatch, smartwatch, bracelet, ring, talking, open mouth, teeth, hand near face, mid-clip blur, looking away, camera motion"
     },
     {
       "id": "explain_left",
       "label": "Guide Viewer Left",
-      "image_prompt": "Same person and background as anchor. Open presenting gesture toward viewer's left using the character's right hand (viewer's left side of frame), hand well below chin, lips gently closed.",
+      "image_prompt": "Exact common_anchor.png identity, fixed garment fabric/collar, bare wrists (zero watch/jewelry), direct eye contact into camera, open presenting gesture toward viewer's left using character's right hand well below chin, lips gently closed.",
       "video_prompt_5seg": {
-        "camera_lock": "Static locked-off 9:16 (1080x1920) camera, 4.00s at 24fps.",
-        "identity_environment_lock": "Preserve exact face, hairstyle, outfit, lighting, and static background.",
-        "start_end_loop_constraint": "Start and end cleanly on common_anchor.",
-        "core_action": "Extend character's right hand toward viewer's left in an open guiding gesture with slight gaze glance, then smoothly return to neutral anchor. Lips remain sealed.",
-        "strict_negative_constraints": "Do not mirror (must be viewer's left); no open mouth, no teeth, no hand crossing mouth/eyes, |yaw| <= 16 deg."
+        "camera_lock": "Native 1080x1920 (9:16) static locked-off camera, 4.00s at 24fps. Maintain crisp facial sharpness across all frames.",
+        "identity_environment_lock": "Appearance whitelist: exact face, hairstyle, fixed outfit fabric/collar, fixed standing position, bare wrists, direct eye contact into camera throughout, and static background. Accessory blacklist: zero wristwatch, bracelet, ring, or added accessories.",
+        "start_end_loop_constraint": "Hard start-end frame lock on common_anchor.png: naturally bring arm, shoulders, and head back to exact anchor pose before the final frames.",
+        "core_action": "Extend character's right hand (viewer's left) with bare wrist in an open guiding gesture while maintaining direct eye contact into the lens, then smoothly return to neutral anchor. Lips remain sealed.",
+        "strict_negative_constraints": "Do not mirror (must be viewer's left); no wristwatch or bracelet, no open mouth, no teeth, no hand crossing mouth/eyes, no mid-clip blur, no looking away, |yaw| <= 16 deg."
       },
-      "negative_prompt": "mirrored direction, open mouth, teeth, hand covering mouth, camera motion"
+      "negative_prompt": "wristwatch, bracelet, ring, mirrored direction, open mouth, teeth, hand covering mouth, mid-clip blur, looking away, camera motion"
     },
     {
       "id": "explain_right",
       "label": "Guide Viewer Right",
-      "image_prompt": "Same person and background as anchor. Open presenting gesture toward viewer's right using the character's left hand (viewer's right side of frame), hand well below chin, lips gently closed.",
+      "image_prompt": "Exact common_anchor.png identity, fixed garment fabric/collar, bare wrists (zero watch/jewelry), direct eye contact into camera, open presenting gesture toward viewer's right using character's left hand well below chin, lips gently closed.",
       "video_prompt_5seg": {
-        "camera_lock": "Static locked-off 9:16 (1080x1920) camera, 4.00s at 24fps.",
-        "identity_environment_lock": "Preserve exact face, hairstyle, outfit, lighting, and static background.",
-        "start_end_loop_constraint": "Start and end cleanly on common_anchor.",
-        "core_action": "Extend character's left hand toward viewer's right in an open guiding gesture with slight gaze glance, then smoothly return to neutral anchor. Lips remain sealed.",
-        "strict_negative_constraints": "Do not mirror (must be viewer's right); no open mouth, no teeth, no hand crossing mouth/eyes, |yaw| <= 16 deg."
+        "camera_lock": "Native 1080x1920 (9:16) static locked-off camera, 4.00s at 24fps. Maintain crisp facial sharpness across all frames.",
+        "identity_environment_lock": "Appearance whitelist: exact face, hairstyle, fixed outfit fabric/collar, fixed standing position, bare wrists, direct eye contact into camera throughout, and static background. Accessory blacklist: zero wristwatch, bracelet, ring, or added accessories.",
+        "start_end_loop_constraint": "Hard start-end frame lock on common_anchor.png: naturally bring arm, shoulders, and head back to exact anchor pose before the final frames.",
+        "core_action": "Extend character's left hand (viewer's right) with bare wrist in an open guiding gesture while maintaining direct eye contact into the lens, then smoothly return to neutral anchor. Lips remain sealed.",
+        "strict_negative_constraints": "Do not mirror (must be viewer's right); no wristwatch or bracelet, no open mouth, no teeth, no hand crossing mouth/eyes, no mid-clip blur, no looking away, |yaw| <= 16 deg."
       },
-      "negative_prompt": "mirrored direction, open mouth, teeth, hand covering mouth, camera motion"
+      "negative_prompt": "wristwatch, bracelet, ring, mirrored direction, open mouth, teeth, hand covering mouth, mid-clip blur, looking away, camera motion"
     },
     {
       "id": "explain",
       "label": "Emphatic Explain",
-      "image_prompt": "Same person and background as anchor. Expressive two-hand open presenting gesture at chest height emphasizing a key point, bright attentive eyes, lips gently closed.",
+      "image_prompt": "Exact common_anchor.png identity, fixed garment fabric/collar, bare wrists (zero watch/jewelry), direct eye contact into camera, expressive two-hand open presenting gesture at chest height, lips gently closed.",
       "video_prompt_5seg": {
-        "camera_lock": "Static locked-off 9:16 (1080x1920) camera, 4.00s at 24fps.",
-        "identity_environment_lock": "Preserve exact face, hairstyle, outfit, lighting, and static background.",
-        "start_end_loop_constraint": "Start and end cleanly on common_anchor.",
-        "core_action": "Clear two-hand open presenting gesture emphasizing a point at chest level, then smoothly return to neutral anchor. Keep lips sealed throughout.",
-        "strict_negative_constraints": "No talking, no open mouth, no teeth, hands clear of mouth/chin/eyes."
+        "camera_lock": "Native 1080x1920 (9:16) static locked-off camera, 4.00s at 24fps. Maintain crisp facial sharpness across all frames.",
+        "identity_environment_lock": "Appearance whitelist: exact face, hairstyle, fixed outfit fabric/collar, fixed standing position, bare wrists, direct eye contact into camera throughout, and static background. Accessory blacklist: zero wristwatch, bracelet, ring, or added accessories.",
+        "start_end_loop_constraint": "Hard start-end frame lock on common_anchor.png: naturally return both hands, shoulders, and head to exact anchor pose before the final frames.",
+        "core_action": "Clear two-hand open presenting gesture at chest height with bare wrists emphasizing a point while maintaining direct eye contact, then smoothly return to neutral anchor. Lips stay sealed throughout.",
+        "strict_negative_constraints": "No wristwatch or bracelet, no talking, no open mouth, no teeth, hands clear of mouth/chin/eyes, no mid-clip blur, no looking away."
       },
-      "negative_prompt": "talking, open mouth, teeth, hand covering mouth, camera motion"
+      "negative_prompt": "wristwatch, smartwatch, bracelet, ring, talking, open mouth, teeth, hand covering mouth, mid-clip blur, looking away, camera motion"
     },
     {
       "id": "happy",
       "label": "Warm Closed-Lip Smile",
-      "image_prompt": "Same person and background as anchor. Warm joyful closed-lip smile with bright eyes and uplifted posture, optional subtle open-chest hand lift, zero teeth visible.",
+      "image_prompt": "Exact common_anchor.png identity, fixed garment fabric/collar, bare wrists (zero watch/jewelry), direct eye contact into camera, warm joyful closed-lip smile with zero teeth visible.",
       "video_prompt_5seg": {
-        "camera_lock": "Static locked-off 9:16 (1080x1920) camera, 4.00s at 24fps.",
-        "identity_environment_lock": "Preserve exact face, hairstyle, outfit, lighting, and static background.",
-        "start_end_loop_constraint": "Start and end cleanly on common_anchor.",
-        "core_action": "Warm cheerful closed-lip smile with slight celebratory shoulder lift, smoothly returning to calm neutral anchor. Lips stay closed with zero teeth.",
-        "strict_negative_constraints": "No open mouth, no teeth, no laughing open jaw, no hand covering face."
+        "camera_lock": "Native 1080x1920 (9:16) static locked-off camera, 4.00s at 24fps. Maintain crisp facial sharpness across all frames.",
+        "identity_environment_lock": "Appearance whitelist: exact face, hairstyle, fixed outfit fabric/collar, fixed standing position, bare wrists, direct eye contact into camera throughout, and static background. Accessory blacklist: zero wristwatch, bracelet, ring, or added accessories.",
+        "start_end_loop_constraint": "Hard start-end frame lock on common_anchor.png: smoothly relax expression, shoulders, and hands back to exact neutral anchor pose before the final frames.",
+        "core_action": "Warm cheerful closed-lip smile with bright eyes looking straight into the lens and subtle uplifted posture, smoothly returning to calm neutral anchor. Zero teeth visible.",
+        "strict_negative_constraints": "No open mouth, no teeth, no laughing open jaw, no wristwatch or jewelry, no hand covering face, no mid-clip blur, no looking away."
       },
-      "negative_prompt": "toothy smile, open mouth, laughing jaw, talking, camera motion"
+      "negative_prompt": "toothy smile, open mouth, laughing jaw, talking, wristwatch, bracelet, mid-clip blur, looking away, camera motion"
     },
     {
       "id": "nod",
       "label": "Affirmative Nod",
-      "image_prompt": "Same person and background as anchor. Gentle affirmative head nod with friendly closed-lip expression, arms relaxed.",
+      "image_prompt": "Exact common_anchor.png identity, fixed garment fabric/collar, bare wrists (zero watch/jewelry), direct eye contact into camera, gentle affirmative head nod with closed-lip expression, arms relaxed.",
       "video_prompt_5seg": {
-        "camera_lock": "Static locked-off 9:16 (1080x1920) camera, 4.00s at 24fps.",
-        "identity_environment_lock": "Preserve exact face, hairstyle, outfit, lighting, and static background.",
-        "start_end_loop_constraint": "Start and end cleanly on common_anchor.",
-        "core_action": "Two gentle affirmative head nods with calm supportive expression, returning cleanly to neutral eye-level anchor. Keep lips sealed.",
-        "strict_negative_constraints": "No open mouth, no teeth, no heavy head drop hiding eyes, no camera movement."
+        "camera_lock": "Native 1080x1920 (9:16) static locked-off camera, 4.00s at 24fps. Maintain crisp facial sharpness across all frames.",
+        "identity_environment_lock": "Appearance whitelist: exact face, hairstyle, fixed outfit fabric/collar, fixed standing position, bare wrists, direct eye contact into camera throughout, and static background. Accessory blacklist: zero wristwatch, bracelet, ring, or added accessories.",
+        "start_end_loop_constraint": "Hard start-end frame lock on common_anchor.png: return head and shoulders cleanly to eye-level neutral anchor pose before the final frames.",
+        "core_action": "Two gentle affirmative head nods maintaining direct eye contact into the lens, returning cleanly to neutral anchor posture. Keep lips sealed throughout.",
+        "strict_negative_constraints": "No open mouth, no teeth, no heavy head drop hiding eyes, no wristwatch or jewelry, no mid-clip blur, no looking away, no camera movement."
       },
-      "negative_prompt": "open mouth, teeth, talking, extreme head drop, camera motion"
+      "negative_prompt": "open mouth, teeth, talking, extreme head drop, wristwatch, bracelet, mid-clip blur, looking away, camera motion"
     }
   ]
 }

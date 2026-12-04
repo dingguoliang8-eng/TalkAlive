@@ -43,12 +43,6 @@ def build_manifest(
                 "first_frame_type": "I",
                 "last_frame_type": "I",
                 "seam_lock_frames": seam_lock_frames,
-                "metrics": {
-                    "first_ssim": metrics.get("anchor_ssim_first"),
-                    "last_ssim": metrics.get("anchor_ssim_last"),
-                    "first_mad": metrics.get("anchor_mad_first"),
-                    "last_mad": metrics.get("anchor_mad_last"),
-                },
             }
         )
 
@@ -78,11 +72,10 @@ def build_manifest(
         },
         "qa_summary": {
             "status": qa_report.get("status"),
-            "min_anchor_ssim": summary.get("min_anchor_ssim"),
-            "min_cut_ssim": summary.get("min_cut_ssim"),
-            "max_cut_mad": summary.get("max_cut_mad"),
+            "spec_ok": summary.get("spec_ok"),
+            "boundary_keyframes_ok": summary.get("boundary_keyframes_ok"),
             "lossless_concat_ok": summary.get("lossless_concat_ok"),
-            "lipsync_ready": summary.get("lipsync_ready"),
+            "splice_preview": qa_report.get("splice_preview"),
             "checked_at": datetime.now(timezone.utc).isoformat(),
         },
         "adapter": adapter_report,
