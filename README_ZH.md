@@ -21,7 +21,7 @@
 
 **TalkAlive** 是一款基于 **Apache-2.0** 协议的模块化实时交互数字人引擎。它将 **低延迟 WebRTC 口型同步推流**、**LLM 流式 `[emo:*]` 情绪动作编排** 与 **6 大显式白名单可插拔槽位** 彻底解耦：
 
-- 💻 **普通 Mac / Linux 笔记本 60 秒零显卡冷启动**：免 GPU、免 API Key 即可跑通完整 Web 交互界面、9 态情绪编排与流式字幕净化。
+- 💻 **普通 Windows / macOS / Linux 笔记本 60 秒零显卡冷启动**：免 GPU、免 API Key 即可跑通完整 Web 交互界面、9 态情绪编排与流式字幕净化。
 - 🚀 **一键切换 NVIDIA GPU 生产推流**：内置 MuseTalk 1.5 / Wav2Lip-256 / Wav2Lip-384 / QuickTalk 统一适配，RTX 4090 D 实测 **25fps 实时 WebRTC、首情绪响应 ~850ms、常驻显存 ~3.4 GB**。
 
 ---
@@ -84,7 +84,7 @@ https://github.com/user-attachments/assets/731cd79f-e976-41b4-a9e4-26c132a18421
 
 | 做实时数字人常见痛点 | 传统开源项目现状 | TalkAlive 解法 |
 | :--- | :--- | :--- |
-| **上手门槛极高** | 必须先配 CUDA、下 10GB 权重才能看到画面 | **`./scripts/quickstart.sh` 60 秒零显卡启动完整交互** |
+| **上手门槛极高** | 必须先配 CUDA、下 10GB 权重才能看到画面 | **`quickstart.sh` / `quickstart.bat` 60 秒零显卡启动完整交互** |
 | **说话像“僵尸脸”或动作跳帧** | 单段视频硬循环，切动作明显闪屏/色偏 | **Scheme A 9 态变体轮换 + BT.709 10 帧 `seamlock` 零闪动** |
 | **情绪标签/Emoji 被念出来** | 正则粗糙，经常把 `[happy]` 或表情读进语音 | **128 字符流式前缀解析器 + 净化过滤器，100% 剥离** |
 | **打断不彻底、一直自说自话** | 只停前端音频，后端 LLM/TTS 还在空跑 | **按 `turn_id` 端到端取消 LLM 流 + 清空 PCM 队列 + 秒回 `idle`** |
@@ -135,7 +135,9 @@ flowchart LR
 
 ## 🚀 60 秒零显卡快速开始
 
-### 1. 一行冷启动（macOS / Linux / WSL2，需 Python `>= 3.11`）
+### 1. 一行冷启动（需 Python `>= 3.11`）
+
+**macOS / Linux / WSL2**
 
 ```bash
 git clone https://github.com/dingguoliang8-eng/TalkAlive.git
@@ -143,13 +145,27 @@ cd TalkAlive
 ./scripts/quickstart.sh
 ```
 
-脚本自动以 `LIPSYNC_BACKEND=mock`、`TTS_PROVIDER=edge_tts` 启动服务并监听 **`http://localhost:8000`**（可通过 `TALKALIVE_PORT=8080` 自定义端口）。
+**Windows (PowerShell / CMD)**
+
+```powershell
+git clone https://github.com/dingguoliang8-eng/TalkAlive.git
+cd TalkAlive
+# CMD / 双击友好（自动绕过 PowerShell ExecutionPolicy 限制）
+.\scripts\quickstart.bat
+
+# 或直接在 PowerShell 中运行
+powershell -ExecutionPolicy Bypass -File .\scripts\quickstart.ps1
+```
+
+脚本自动以 `LIPSYNC_BACKEND=mock`、`TTS_PROVIDER=edge_tts` 启动服务并监听 **`http://localhost:8000`**（可通过 `TALKALIVE_PORT=8080` 或 `$env:TALKALIVE_PORT = "8080"` 自定义端口）。
 
 ### 2. 免 Key 体验 & 接入任意大模型
 
 打开浏览器访问 `http://localhost:8000`：
 1. **免 Key 秒体验**：点击顶部或对话区右上角 **「本地演练」**，立刻观看 5 核心情绪 + 9 态变体轮换、工具调用与随时 **`⏹ 打断`** 回待机；右上角 **`中文 / EN`** 一键切换双语界面。
 2. **接入任意 OpenAI 兼容 LLM**：点击右上角 **「LLM 设置」** 即填即用（仅存内存不落盘），或通过环境变量启动：
+
+**macOS / Linux / WSL2 (Bash)**
 
 ```bash
 # DeepSeek / OpenAI / 通义千问 / 本地 Ollama / vLLM 均可直接接入
@@ -158,6 +174,17 @@ export OPENAI_API_KEY="sk-your-key"                    # 本地 Ollama 可填 lo
 export OPENAI_MODEL="deepseek-chat"                    # 本地 Ollama: qwen2.5:7b
 
 ./scripts/quickstart.sh
+```
+
+**Windows (PowerShell)**
+
+```powershell
+# DeepSeek / OpenAI / 通义千问 / 本地 Ollama / vLLM 均可直接接入
+$env:OPENAI_BASE_URL = "https://api.deepseek.com/v1"   # 本地 Ollama: http://127.0.0.1:11434/v1
+$env:OPENAI_API_KEY  = "sk-your-key"                   # 本地 Ollama 可填 local
+$env:OPENAI_MODEL    = "deepseek-chat"                 # 本地 Ollama: qwen2.5:7b
+
+.\scripts\quickstart.bat
 ```
 
 ### 3. NVIDIA GPU 生产部署速览（Docker Compose）
