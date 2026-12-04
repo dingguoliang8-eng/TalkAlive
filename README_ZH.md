@@ -10,10 +10,11 @@
 [![GPU Verified](https://img.shields.io/badge/RTX%204090%20D-25fps%20WebRTC-76b900.svg?style=flat-square&logo=nvidia&logoColor=white)](#-实机效果演示demo)
 [![LipSync](https://img.shields.io/badge/LipSync-5%20Backends-818cf8.svg?style=flat-square)](#-硬件与修嘴引擎选型对照)
 [![Motion](https://img.shields.io/badge/Motion-Scheme%20A%209--State-fb7185.svg?style=flat-square)](#-核心亮点与痛点解法)
+[![Consistency](https://img.shields.io/badge/Consistency-ArcFace%20%2B%20Face--Lock-f59e0b.svg?style=flat-square)](#-角色强一致性底片管线v11-新增)
 
 [English](README.md) | **简体中文**
 
-[效果演示](#-实机效果演示demo) · [核心亮点](#-核心亮点与痛点解法) · [系统架构](#️-系统架构) · [60 秒快速开始](#-60-秒零显卡快速开始) · [硬件选型](#-硬件与修嘴引擎选型对照) · [v2.0 白模架构演进](#-下版本架构演进v203d-白模驱动--离线动作迁移) · [交流共建](#-社区交流与共建)
+[效果演示](#-实机效果演示demo) · [v1.1 强一致性](#-角色强一致性底片管线v11-新增) · [核心亮点](#-核心亮点与痛点解法) · [系统架构](#️-系统架构) · [60 秒快速开始](#-60-秒零显卡快速开始) · [硬件选型](#-硬件与修嘴引擎选型对照) · [v2.0 白模架构演进](#-下版本架构演进v203d-白模驱动--离线动作迁移) · [交流共建](#-社区交流与共建)
 
 </div>
 
@@ -73,6 +74,49 @@ https://github.com/user-attachments/assets/731cd79f-e976-41b4-a9e4-26c132a18421
 
 ---
 
+## 🔒 角色强一致性底片管线（v1.1 新增）
+
+> **告别图生视频中段“变脸漂移”与质检假 PASS。** TalkAlive v1.1 内置真 **ArcFace（`buffalo_l`）身份门禁**与 1:1 脸部审计拼图，并配套逐帧 **`--face-lock` 锁五官**、**保暗部曝光对齐**与 **`--lock-bg` 锁纯色背景**——从第 0 帧到跨态拼接全程锁死人物身份、肤色高光与深色西装层次。
+
+| 一致性核心指标（12s 多态实测审计） | 修复前（原始 V2V / 启发式质检） | 修复后（TalkAlive v1.1 管线） | 实际收益 |
+| :--- | :---: | :---: | :--- |
+| **ArcFace 身份相似度（最差帧）** | `0.758` ❌ | **`0.908+`** ✅ | 抓出假 PASS，彻底消除句中五官漂移 |
+| **面部高光过曝漂移（`p90 ΔL`）** | `7.06` ❌ | **`1.18`** ✅ | 消除中段额头/脸颊发白过曝 |
+| **深色西装色差（`Suit ΔE`）** | `11.29` ❌ | **`2.72`** ✅ | 完整保留深色西装与头发暗部质感 |
+| **跨态拼接边界（`Seam MAD`）** | — | **`0.08`** ✅ | 9 态切换零闪动、背景零色带 |
+
+<table>
+  <tr>
+    <th width="50%">❌ 修复前 — 真 ArcFace 门禁抓出中段变脸与过曝（红框 FAIL）</th>
+    <th width="50%">✅ 修复后 — TalkAlive v1.1 锁五官 + 锁曝光 + 锁背景（全绿 OK）</th>
+  </tr>
+  <tr>
+    <td><img src="assets/demo/consistency-before-audit.jpg" alt="修复前 1:1 脸部审计拼图（含中段 FAIL 帧）" /></td>
+    <td><img src="assets/demo/consistency-after-audit.jpg" alt="修复后 1:1 脸部审计拼图（全绿 OK）" /></td>
+  </tr>
+</table>
+
+<details>
+<summary>🧍 全画幅 5 帧跨态一致性实测对比（点击展开）</summary>
+
+<div align="center">
+  <img src="assets/demo/consistency-fullbody-v11.jpg" alt="TalkAlive v1.1 全画幅 5 帧跨态一致性对比图" width="880" />
+</div>
+
+</details>
+
+```bash
+# 用真 ArcFace 身份门禁审计任意数字人片段，并生成 1:1 脸部审计拼图
+avatar-pack audit-video --video ./dist/demo_v1/qa/splice_verify.mp4 --output-sheet ./face_audit.png
+
+# 一键构建 9 态强一致性底片包（开启逐帧锁脸 + 锁曝光 + 锁静态背景）
+avatar-pack build --spec ./skills/avatar-pack/examples/project.local_import.yaml --face-lock --lock-bg
+```
+
+> 完整参数说明、本地模型路径与上游许可边界见 [skills/avatar-pack/README.md](skills/avatar-pack/README.md)。
+
+---
+
 ## ✨ 核心亮点与痛点解法
 
 - ⚡ **60 秒零显卡冷启动**：内置免版权 9 态 Web Mock 样例人物与「本地演练」模式，普通笔记本无 GPU、无 LLM Key 也能立刻跑通全界面。
@@ -86,6 +130,7 @@ https://github.com/user-attachments/assets/731cd79f-e976-41b4-a9e4-26c132a18421
 | :--- | :--- | :--- |
 | **上手门槛极高** | 必须先配 CUDA、下 10GB 权重才能看到画面 | **`./scripts/quickstart.sh` 60 秒零显卡启动完整交互** |
 | **说话像“僵尸脸”或动作跳帧** | 单段视频硬循环，切动作明显闪屏/色偏 | **Scheme A 9 态变体轮换 + BT.709 10 帧 `seamlock` 零闪动** |
+| **V2V 句中脸漂移与局部过曝** | 片段中段五官变脸、面部发白，启发式质检却报假 PASS | **真 ArcFace 身份门禁 + 逐帧 `--face-lock` / 曝光 / `--lock-bg` 锁底片** |
 | **情绪标签/Emoji 被念出来** | 正则粗糙，经常把 `[happy]` 或表情读进语音 | **128 字符流式前缀解析器 + 净化过滤器，100% 剥离** |
 | **打断不彻底、一直自说自话** | 只停前端音频，后端 LLM/TTS 还在空跑 | **按 `turn_id` 端到端取消 LLM 流 + 清空 PCM 队列 + 秒回 `idle`** |
 | **商用协议踩雷** | 混装 LRS2/InsightFace 等非商用权重无提示 | **零权重入仓 + 下载门禁显式标明商用/非商用边界** |
@@ -309,7 +354,7 @@ flowchart LR
 
 **TalkAlive 还处于快速演进期，非常欢迎各位开发者、AI 工程师、3D/数字人玩家一起参与优化与共建！**
 
-无论是以下任何方向，都欢迎直接提 **Issue / PR** 或扫码加作者微信深入交流：
+无论是以下任何方向，都欢迎前往 [GitHub Discussions](https://github.com/dingguoliang8-eng/TalkAlive/discussions) 发帖讨论、直接提 **Issue / PR**，或扫码加作者微信深入交流：
 - 🎬 **实时口型与画质优化**：MuseTalk / Wav2Lip / 新一代轻量口型模型适配、TensorRT 加速、边缘融合优化
 - 🦴 **v2.0 3D 白模与动作迁移**：Blender Skills、动捕动作库、Wan-Animate-2 / ComfyUI 工作流与自动化质检
 - 🧊 **全息屏 / 展厅 / 硬件落地**：全息展示舱显示适配、端侧解码、低延迟 WebRTC 与语音打断调优

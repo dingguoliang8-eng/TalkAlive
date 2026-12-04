@@ -10,10 +10,11 @@
 [![GPU Verified](https://img.shields.io/badge/RTX%204090%20D-25fps%20WebRTC-76b900.svg?style=flat-square&logo=nvidia&logoColor=white)](#-live-demo)
 [![LipSync](https://img.shields.io/badge/LipSync-5%20Backends-818cf8.svg?style=flat-square)](#-hardware--lip-sync-backend-comparison)
 [![Motion](https://img.shields.io/badge/Motion-Scheme%20A%209--State-fb7185.svg?style=flat-square)](#-key-highlights--why-talkalive)
+[![Consistency](https://img.shields.io/badge/Consistency-ArcFace%20%2B%20Face--Lock-f59e0b.svg?style=flat-square)](#-character-consistency-pipeline-new-in-v11)
 
 **English** | [简体中文](README_ZH.md)
 
-[Live Demo](#-live-demo) · [Why TalkAlive](#-key-highlights--why-talkalive) · [Architecture](#️-system-architecture) · [60s Quickstart](#-60-second-zero-gpu-quickstart) · [Hardware](#-hardware--lip-sync-backend-comparison) · [v2.0 White-Model Evolution](#-next-gen-architecture-v20-3d-white-model--offline-motion-transfer) · [Community](#-community--contributing)
+[Live Demo](#-live-demo) · [v1.1 Consistency](#-character-consistency-pipeline-new-in-v11) · [Why TalkAlive](#-key-highlights--why-talkalive) · [Architecture](#️-system-architecture) · [60s Quickstart](#-60-second-zero-gpu-quickstart) · [Hardware](#-hardware--lip-sync-backend-comparison) · [v2.0 White-Model Evolution](#-next-gen-architecture-v20-3d-white-model--offline-motion-transfer) · [Community](#-community--contributing)
 
 </div>
 
@@ -73,6 +74,49 @@ https://github.com/user-attachments/assets/731cd79f-e976-41b4-a9e4-26c132a18421
 
 ---
 
+## 🔒 Character Consistency Pipeline (New in v1.1)
+
+> **Stop mid-clip "face drift" and false-PASS QA.** TalkAlive v1.1 introduces a real **ArcFace (`buffalo_l`) Face-ID gate** with 1:1 visual audit sheets plus per-frame **`--face-lock`**, **shadow-preserving exposure alignment**, and **static background locking (`--lock-bg`)** — keeping identity, skin highlights, dark wardrobe contrast, and backdrop locked from frame 0 to the final splice.
+
+| Consistency Metric (12s Multi-State Audit) | Before (Raw V2V / Heuristic QA) | After (TalkAlive v1.1 Pipeline) | Impact |
+| :--- | :---: | :---: | :--- |
+| **ArcFace Identity Similarity (Worst Frame)** | `0.758` ❌ | **`0.908+`** ✅ | Eliminates mid-clip identity drift & catches false PASS |
+| **Highlight Overexposure (`p90 ΔL`)** | `7.06` ❌ | **`1.18`** ✅ | Removes mid-clip forehead/cheek washout |
+| **Dark Suit / Wardrobe Drift (`Suit ΔE`)** | `11.29` ❌ | **`2.72`** ✅ | Preserves dark suit & hair shadow depth |
+| **Cross-State Boundary (`Seam MAD`)** | — | **`0.08`** ✅ | Zero visible flicker across 9-state transitions |
+
+<table>
+  <tr>
+    <th width="50%">❌ Before — Mid-Clip Drift &amp; Overexposure Caught by ArcFace Gate</th>
+    <th width="50%">✅ After — TalkAlive v1.1 Face-Lock + Exposure + BG Lock</th>
+  </tr>
+  <tr>
+    <td><img src="assets/demo/consistency-before-audit.jpg" alt="Before v1.1 1:1 Face Audit Sheet showing mid-clip FAIL frames" /></td>
+    <td><img src="assets/demo/consistency-after-audit.jpg" alt="After v1.1 1:1 Face Audit Sheet showing all-green OK frames" /></td>
+  </tr>
+</table>
+
+<details>
+<summary>🧍 Full-Body 5-Frame Comparison Across State Cuts (click to expand)</summary>
+
+<div align="center">
+  <img src="assets/demo/consistency-fullbody-v11.jpg" alt="TalkAlive v1.1 Full-Body 5-Frame Consistency Comparison" width="880" />
+</div>
+
+</details>
+
+```bash
+# Audit any avatar clip with real ArcFace Face-ID + 1:1 visual sheet
+avatar-pack audit-video --video ./dist/demo_v1/qa/splice_verify.mp4 --output-sheet ./face_audit.png
+
+# Build a 9-state avatar pack with per-frame face, exposure, and static background lock
+avatar-pack build --spec ./skills/avatar-pack/examples/project.local_import.yaml --face-lock --lock-bg
+```
+
+> Full CLI options, model paths, and license boundaries: [skills/avatar-pack/README.md](skills/avatar-pack/README.md).
+
+---
+
 ## ✨ Key Highlights & Why TalkAlive
 
 - ⚡ **60-Second Zero-GPU Quickstart**: Ships with a royalty-free 9-state Web Mock avatar pack and a zero-key **Local Rehearsal** mode for instant laptop evaluation.
@@ -86,6 +130,7 @@ https://github.com/user-attachments/assets/731cd79f-e976-41b4-a9e4-26c132a18421
 | :--- | :--- | :--- |
 | **High Setup Barrier** | Requires CUDA + 10 GB weights just to see a UI | **`./scripts/quickstart.sh` launches full UI in 60s on CPU** |
 | **Stiff Loops & Flickering Cuts** | Single-clip loop or harsh color jumps on switch | **Scheme A 9-state rotation + 10-frame BT.709 `seamlock`** |
+| **V2V Mid-Clip Face Drift & Overexposure** | Identity drifts or highlights blow out while heuristic QA reports false PASS | **Real ArcFace Face-ID gate + per-frame `--face-lock` / exposure / `--lock-bg` lock** |
 | **Control Tags Spoken Aloud** | Fragile regex leaks `[happy]` or emojis into TTS | **128-char streaming prefix parser & sanitizer** |
 | **Half-Baked Interruption** | Mutes browser audio while LLM/TTS keep burning | **End-to-end `turn_id` cancellation + PCM flush + instant `idle`** |
 | **Hidden License Traps** | Bundles non-commercial weights silently | **Zero weights in repo + explicit license gate per engine** |
@@ -309,7 +354,7 @@ flowchart LR
 
 **TalkAlive is actively evolving — contributions, ideas, and technical discussions are warmly welcome!**
 
-Whether you want to optimize real-time lip-sync quality, build v2.0 3D white-model Blender Skills, test holographic displays, or contribute new ASR/TTS/LLM plugins, feel free to open an **Issue / Pull Request** or connect directly on WeChat:
+Whether you want to optimize real-time lip-sync quality, build v2.0 3D white-model Blender Skills, test holographic displays, or contribute new ASR/TTS/LLM plugins, feel free to join [GitHub Discussions](https://github.com/dingguoliang8-eng/TalkAlive/discussions), open an **Issue / Pull Request**, or connect directly on WeChat:
 
 <div align="center">
 
