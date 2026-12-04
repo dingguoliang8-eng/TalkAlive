@@ -45,22 +45,28 @@ YAW_LIMIT = 16.0
 PITCH_LIMIT = 20.0
 ROLL_LIMIT = 35.0
 
-# --- Mechanical seam-lock thresholds ---
-SSIM_THRESHOLD = 0.993
-MAD_THRESHOLD = 0.45
+# --- Mechanical seam-lock thresholds (includes CRF=8 dynamic-GOP quantization tolerance) ---
+SSIM_THRESHOLD = 0.990
+MAD_THRESHOLD = 0.65
 
 # --- Gate 1: Mid-clip face sharpness (anti clear->blur->clear flicker) ---
 MID_SHARPNESS_MIN_RATIO = 0.85
+SEAM_SHARPNESS_FLOOR_RATIO = 0.55
+SEAM_SHARPNESS_MARGIN_FRAMES = 10
 
 # --- Gate 2: Transition +/-12f ghosting & pixel residual ---
 TRANSITION_WINDOW_FRAMES = 12
 GHOSTING_DOUBLE_EDGE_LIMIT = 0.30
+GHOSTING_LINEARITY_ERR_LIMIT = 0.32
 GHOSTING_STEP_MAD_LIMIT = 8.0
 GHOSTING_NEAR_CUT_MAD_LIMIT = 10.0
 GHOSTING_WINDOW_MAD_LIMIT = 22.0
 
 # --- Gate 3: Cross-clip full-body appearance + read-only ArcFace Face-ID ---
-FACE_ID_COSINE_THRESHOLD = 0.80
+FACE_ID_CROSS_CLIP_THRESHOLD = 0.80
+FACE_ID_ANCHOR_MEAN_THRESHOLD = 0.72
+FACE_ID_ANCHOR_MIN_THRESHOLD = 0.60
+FACE_ID_COSINE_THRESHOLD = FACE_ID_CROSS_CLIP_THRESHOLD
 HEURISTIC_FACE_ID_COSINE_THRESHOLD = 0.72
 FACE_EMBEDDING_DIM = 896  # 16 cells * 8 HOG bins (128) + 16*16*3 Lab (768)
 SILHOUETTE_BOUNDARY_IOU_MIN = 0.85
@@ -69,6 +75,7 @@ GARMENT_DELTA_E_LIMIT = 8.0
 GARMENT_TEXTURE_SIM_MIN = 0.75
 WRIST_P95_DELTA_E_LIMIT = 12.0
 WRIST_DIFF_AREA_RATIO_LIMIT = 0.08
+WRIST_MID_P95_DELTA_E_LIMIT = 35.0
 
 # --- Gate 4: Endpoint pose return (shoulder / head / hand return to idle anchor) ---
 POSE_RETURN_BOUNDARY_SSIM_MIN = 0.90
@@ -240,12 +247,18 @@ def check_mid_sharpness_gate(
     *,
     face_bbox: tuple[int, int, int, int] | None = None,
     min_ratio_threshold: float = MID_SHARPNESS_MIN_RATIO,
+    seam_floor_ratio: float = SEAM_SHARPNESS_FLOOR_RATIO,
+    seam_margin_frames: int = SEAM_SHARPNESS_MARGIN_FRAMES,
 ) -> dict[str, Any]:
-    """Gate 1: Every frame's face Laplacian variance must stay >= 85% of endpoint anchor sharpness.
+    """Gate 1: Mid-clip face Laplacian variance must stay >= 85% of anchor_ref sharpness.
 
-    Blocks mid-clip 'sharp -> blurry -> sharp' I2V flicker.
+    Anchoring the reference to `anchor_ref` prevents sharper native 1080p I2V frames from
+    penalizing themselves, while separating the seamlock transition margin (`>= 55%` floor)
+    from the interior body (`>= 85%` hard gate) blocks mid-clip 'sharp -> blurry -> sharp'
+    flicker without false-failing valid cosine seam-locked transitions.
     """
-    if len(frames) < 2:
+    n = len(frames)
+    if n < 2:
         raise InputError("Gate 1 (mid_sharpness) requires at least 2 frames")
     if anchor_ref.shape[:2] != frames[0].shape[:2]:
         anchor_ref = cv2.resize(
@@ -255,38 +268,48 @@ def check_mid_sharpness_gate(
         )
 
     roi = face_bbox if face_bbox is not None else (_detect_face_bbox(anchor_ref) or _default_head_roi(anchor_ref.shape))
-    first_lap = _face_laplacian_var(frames[0], roi)
-    last_lap = _face_laplacian_var(frames[-1], roi)
-    anchor_lap = 0.5 * (first_lap + last_lap)
+    anchor_lap = _face_laplacian_var(anchor_ref, roi)
+    margin = min(seam_margin_frames, max(1, n // 4)) if n > 6 else 0
+    mid_start = margin
+    mid_end = n - margin if margin > 0 else n
 
     ratios: list[float] = []
     lap_values: list[float] = []
-    below_frames: list[int] = []
+    below_mid_frames: list[int] = []
+    below_seam_frames: list[int] = []
     for idx, frame in enumerate(frames):
         lv = _face_laplacian_var(frame, roi)
         lap_values.append(lv)
-        if anchor_lap < 1e-3:
-            ratio = 1.0
-        else:
-            ratio = lv / anchor_lap
+        ratio = 1.0 if anchor_lap < 1e-3 else (lv / anchor_lap)
         ratios.append(ratio)
-        if ratio < min_ratio_threshold:
-            below_frames.append(idx)
+        if mid_start <= idx < mid_end:
+            if ratio < min_ratio_threshold:
+                below_mid_frames.append(idx)
+        else:
+            if ratio < seam_floor_ratio:
+                below_seam_frames.append(idx)
 
-    worst_idx = int(np.argmin(ratios))
-    min_ratio = float(ratios[worst_idx])
-    min_lap = float(lap_values[worst_idx])
-    passed = min_ratio >= min_ratio_threshold
+    mid_indices = list(range(mid_start, mid_end)) if mid_end > mid_start else list(range(n))
+    worst_mid_idx = min(mid_indices, key=lambda i: ratios[i])
+    worst_all_idx = int(np.argmin(ratios))
+    min_mid_ratio = float(ratios[worst_mid_idx])
+    min_all_ratio = float(ratios[worst_all_idx])
+    min_mid_lap = float(lap_values[worst_mid_idx])
+    passed = (min_mid_ratio >= min_ratio_threshold) and (min_all_ratio >= seam_floor_ratio)
     return {
         "gate": "mid_sharpness",
         "passed": passed,
         "threshold": min_ratio_threshold,
+        "seam_floor_ratio": seam_floor_ratio,
+        "seam_margin_frames": margin,
         "face_roi": list(roi),
         "anchor_lap_var": round(anchor_lap, 3),
-        "min_lap_var": round(min_lap, 3),
-        "min_ratio": round(min_ratio, 4),
-        "worst_frame": worst_idx,
-        "below_threshold_frames": below_frames,
+        "min_lap_var": round(min_mid_lap, 3),
+        "min_ratio": round(min_mid_ratio, 4),
+        "min_all_ratio": round(min_all_ratio, 4),
+        "worst_frame": worst_mid_idx,
+        "worst_all_frame": worst_all_idx,
+        "below_threshold_frames": sorted(set(below_mid_frames + below_seam_frames)),
     }
 
 
@@ -329,6 +352,43 @@ def _double_edge_ghost_score(
     return float(min(resp_a, resp_e))
 
 
+def _crossfade_ghost_score(
+    frame: np.ndarray,
+    anchor_ref: np.ndarray,
+    far_frame: np.ndarray,
+    anchor_grad: np.ndarray,
+    far_grad: np.ndarray,
+    edge_thr: float,
+    *,
+    linearity_err_limit: float = GHOSTING_LINEARITY_ERR_LIMIT,
+) -> float:
+    """Distinguish true semi-transparent cross-fade ghosting from natural continuous motion.
+
+    A cross-fade frame F = alpha*A + (1-alpha)*E satisfies BOTH:
+      1. Pixel-level collinearity between A and E (alpha in [0.15, 0.85] and low
+         normalized linear residual `MAD(F, blend_pred) / MAD(A, E) <= linearity_err_limit`).
+         Natural motion places the moving limb at an intermediate spatial position, so its
+         linear residual is high (> 0.37).
+      2. Simultaneous double-edge gradient presence on mutually-exclusive edge sets of A and E.
+    """
+    a_f = anchor_ref.astype(np.float32)
+    e_f = far_frame.astype(np.float32)
+    diff_ae = a_f - e_f
+    mad_ae = float(np.mean(np.abs(diff_ae)))
+    if mad_ae < 1.5:
+        return 0.0
+    denom = float(np.sum(diff_ae * diff_ae)) + 1e-6
+    f_f = frame.astype(np.float32)
+    alpha = float(np.clip(np.sum((f_f - e_f) * diff_ae) / denom, 0.0, 1.0))
+    if not (0.15 <= alpha <= 0.85):
+        return 0.0
+    pred = alpha * a_f + (1.0 - alpha) * e_f
+    lin_err = float(np.mean(np.abs(f_f - pred))) / (mad_ae + 1e-6)
+    if lin_err > linearity_err_limit:
+        return 0.0
+    return _double_edge_ghost_score(frame, anchor_grad, far_grad, edge_thr)
+
+
 def check_transition_ghosting_gate(
     tail_frames: list[np.ndarray],
     head_frames: list[np.ndarray],
@@ -336,11 +396,12 @@ def check_transition_ghosting_gate(
     *,
     window_frames: int = TRANSITION_WINDOW_FRAMES,
     double_edge_limit: float = GHOSTING_DOUBLE_EDGE_LIMIT,
+    linearity_err_limit: float = GHOSTING_LINEARITY_ERR_LIMIT,
     step_mad_limit: float = GHOSTING_STEP_MAD_LIMIT,
     near_cut_mad_limit: float = GHOSTING_NEAR_CUT_MAD_LIMIT,
     window_mad_limit: float = GHOSTING_WINDOW_MAD_LIMIT,
 ) -> dict[str, Any]:
-    """Gate 2: Inspect +/-12 frames around a splice cut for edge ghosting and pixel residuals."""
+    """Gate 2: Inspect +/-12 frames around a splice cut for cross-fade ghosting and pixel residuals."""
     if not tail_frames or not head_frames:
         raise InputError("Gate 2 (transition_ghosting) requires non-empty tail and head frames")
     if anchor_ref.shape[:2] != tail_frames[0].shape[:2]:
@@ -372,14 +433,32 @@ def check_transition_ghosting_gate(
 
     anchor_grad = _sobel_magnitude(anchor_ref)
     edge_thr = max(25.0, float(np.percentile(anchor_grad, 92)))
-    tail_far_grad = _sobel_magnitude(tail[0])
-    head_far_grad = _sobel_magnitude(head[-1])
+    tail_far = tail[0]
+    head_far = head[-1]
+    tail_far_grad = _sobel_magnitude(tail_far)
+    head_far_grad = _sobel_magnitude(head_far)
 
     ghost_scores: list[tuple[int, float]] = []
     for idx, f in enumerate(tail[1:-1], start=1):
-        ghost_scores.append((idx - w, _double_edge_ghost_score(f, anchor_grad, tail_far_grad, edge_thr)))
+        ghost_scores.append(
+            (
+                idx - w,
+                _crossfade_ghost_score(
+                    f, anchor_ref, tail_far, anchor_grad, tail_far_grad, edge_thr,
+                    linearity_err_limit=linearity_err_limit,
+                ),
+            )
+        )
     for idx, f in enumerate(head[1:-1], start=1):
-        ghost_scores.append((idx, _double_edge_ghost_score(f, anchor_grad, head_far_grad, edge_thr)))
+        ghost_scores.append(
+            (
+                idx,
+                _crossfade_ghost_score(
+                    f, anchor_ref, head_far, anchor_grad, head_far_grad, edge_thr,
+                    linearity_err_limit=linearity_err_limit,
+                ),
+            )
+        )
 
     if ghost_scores:
         worst_offset, max_ghost_score = max(ghost_scores, key=lambda item: item[1])
@@ -444,6 +523,15 @@ def _wrist_rois(shape: tuple[int, ...]) -> list[tuple[int, int, int, int]]:
     ]
 
 
+def _wide_arm_wrist_rois(shape: tuple[int, ...]) -> list[tuple[int, int, int, int]]:
+    """Wider mid-clip forearm/wrist motion zones to catch added watches/bracelets during raised gestures."""
+    h, w = shape[:2]
+    return [
+        (int(w * 0.10), int(h * 0.45), int(w * 0.40), int(h * 0.86)),
+        (int(w * 0.60), int(h * 0.45), int(w * 0.90), int(h * 0.86)),
+    ]
+
+
 def _wrist_diff_metrics(
     frame_lab: np.ndarray,
     ref_lab: np.ndarray,
@@ -475,14 +563,17 @@ def check_cross_clip_appearance_gate(
     face_id_model_root: str | Path | None = None,
     analyzer: Any | None = None,
     face_id_cosine_threshold: float | None = None,
+    face_id_anchor_mean_threshold: float | None = None,
+    face_id_anchor_min_threshold: float | None = None,
     silhouette_boundary_iou_min: float = SILHOUETTE_BOUNDARY_IOU_MIN,
     silhouette_min_iou: float = SILHOUETTE_MIN_IOU,
     garment_delta_e_limit: float = GARMENT_DELTA_E_LIMIT,
     garment_texture_sim_min: float = GARMENT_TEXTURE_SIM_MIN,
     wrist_p95_delta_e_limit: float = WRIST_P95_DELTA_E_LIMIT,
     wrist_diff_area_ratio_limit: float = WRIST_DIFF_AREA_RATIO_LIMIT,
+    wrist_mid_p95_delta_e_limit: float = WRIST_MID_P95_DELTA_E_LIMIT,
 ) -> dict[str, Any]:
-    """Gate 3: Cross-clip full-body silhouette, garment color/texture, wrist accessory, and ArcFace Face-ID."""
+    """Gate 3: Cross-clip full-body silhouette, garment color/texture, wrist accessory (boundary + mid), and ArcFace Face-ID."""
     if not clips_frames:
         raise InputError("Gate 3 (cross_clip_appearance) requires at least one clip")
 
@@ -501,18 +592,38 @@ def check_cross_clip_appearance_gate(
         if face_analyzer is None:
             face_analyzer = get_face_analyzer(model_root=face_id_model_root)
         face_backend = "insightface_arcface"
-        eff_face_thr = (
-            FACE_ID_COSINE_THRESHOLD if face_id_cosine_threshold is None else float(face_id_cosine_threshold)
+        eff_cross_thr = (
+            FACE_ID_CROSS_CLIP_THRESHOLD if face_id_cosine_threshold is None else float(face_id_cosine_threshold)
+        )
+        eff_anchor_mean_thr = (
+            FACE_ID_ANCHOR_MEAN_THRESHOLD
+            if face_id_anchor_mean_threshold is None
+            else float(face_id_anchor_mean_threshold)
+        )
+        eff_anchor_min_thr = (
+            FACE_ID_ANCHOR_MIN_THRESHOLD
+            if face_id_anchor_min_threshold is None
+            else float(face_id_anchor_min_threshold)
         )
         ref_det = analyze_primary_face(anchor_ref, analyzer=face_analyzer)
         ref_bbox = ref_det.bbox if ref_det is not None else None
         ref_emb = ref_det.embedding if ref_det is not None else None
     else:
         face_backend = "heuristic_hog_lab"
-        eff_face_thr = (
+        eff_cross_thr = (
             HEURISTIC_FACE_ID_COSINE_THRESHOLD
             if face_id_cosine_threshold is None
             else float(face_id_cosine_threshold)
+        )
+        eff_anchor_mean_thr = (
+            HEURISTIC_FACE_ID_COSINE_THRESHOLD
+            if face_id_anchor_mean_threshold is None
+            else float(face_id_anchor_mean_threshold)
+        )
+        eff_anchor_min_thr = (
+            FACE_ID_ANCHOR_MIN_THRESHOLD
+            if face_id_anchor_min_threshold is None
+            else float(face_id_anchor_min_threshold)
         )
         ref_bbox = _detect_face_bbox(anchor_ref)
         ref_emb = _face_identity_embedding(anchor_ref, ref_bbox) if ref_bbox is not None else None
@@ -527,6 +638,7 @@ def check_cross_clip_appearance_gate(
     ref_garment_lab = ref_lab[gy1:gy2, gx1:gx2].reshape(-1, 3).mean(axis=0)
     ref_garment_tex = _garment_texture_descriptor(anchor_ref, g_roi)
     w_rois = _wrist_rois(anchor_ref.shape)
+    w_mid_rois = _wide_arm_wrist_rois(anchor_ref.shape)
 
     per_state: dict[str, dict[str, Any]] = {}
     state_mean_embs: dict[str, np.ndarray] = {}
@@ -546,6 +658,7 @@ def check_cross_clip_appearance_gate(
         garment_labs: list[np.ndarray] = []
         wrist_p95s: list[float] = []
         wrist_areas: list[float] = []
+        wrist_mid_p95s: list[float] = []
         face_cosines: list[float] = []
         face_embs: list[np.ndarray] = []
         face_miss = 0
@@ -563,6 +676,9 @@ def check_cross_clip_appearance_gate(
             cur_g_tex = _garment_texture_descriptor(frame, g_roi)
             garment_tex_sims.append(cosine_similarity(ref_garment_tex, cur_g_tex))
 
+            mid_p95, _ = _wrist_diff_metrics(f_lab, ref_lab, w_mid_rois)
+            wrist_mid_p95s.append(mid_p95)
+
             if ref_bbox is not None and ref_emb is not None:
                 if not allow_heuristic_face:
                     det = analyze_primary_face(frame, analyzer=face_analyzer)
@@ -579,7 +695,7 @@ def check_cross_clip_appearance_gate(
                     face_cosines.append(sim)
                     face_embs.append(emb)
                     per_frame_face.append(
-                        {"frame": idx, "bbox": list(fbox), "face_id_cosine": round(sim, 4), "ok": sim >= eff_face_thr}
+                        {"frame": idx, "bbox": list(fbox), "face_id_cosine": round(sim, 4), "ok": sim >= eff_anchor_min_thr}
                     )
 
         for bidx in boundary_idx:
@@ -602,12 +718,22 @@ def check_cross_clip_appearance_gate(
 
         wrist_p95_max = max(wrist_p95s, default=0.0)
         wrist_area_max = max(wrist_areas, default=0.0)
-        wrist_ok = wrist_p95_max <= wrist_p95_delta_e_limit and wrist_area_max <= wrist_diff_area_ratio_limit
+        wrist_mid_p95_max = max(wrist_mid_p95s, default=0.0)
+        wrist_boundary_ok = (
+            wrist_p95_max <= wrist_p95_delta_e_limit and wrist_area_max <= wrist_diff_area_ratio_limit
+        )
+        wrist_mid_ok = wrist_mid_p95_max <= wrist_mid_p95_delta_e_limit
+        wrist_ok = wrist_boundary_ok and wrist_mid_ok
 
         if ref_bbox is not None and ref_emb is not None:
             face_id_min = min(face_cosines) if face_cosines else 0.0
             face_id_mean = float(np.mean(face_cosines)) if face_cosines else 0.0
-            face_ok = len(face_cosines) > 0 and face_miss <= 1 and face_id_min >= eff_face_thr
+            face_ok = (
+                len(face_cosines) > 0
+                and face_miss <= 1
+                and face_id_mean >= eff_anchor_mean_thr
+                and face_id_min >= eff_anchor_min_thr
+            )
             if face_embs:
                 mean_emb = np.mean(face_embs, axis=0)
                 nrm = float(np.linalg.norm(mean_emb))
@@ -628,6 +754,9 @@ def check_cross_clip_appearance_gate(
             "garment_ok": garment_ok,
             "wrist_p95_delta_e_max": round(wrist_p95_max, 3),
             "wrist_diff_area_ratio_max": round(wrist_area_max, 4),
+            "wrist_mid_p95_delta_e_max": round(wrist_mid_p95_max, 3),
+            "wrist_boundary_ok": wrist_boundary_ok,
+            "wrist_mid_ok": wrist_mid_ok,
             "wrist_ok": wrist_ok,
             "face_backend": face_backend,
             "face_detected": ref_bbox is not None,
@@ -657,7 +786,7 @@ def check_cross_clip_appearance_gate(
                 if iou < cross_sil_iou_min:
                     cross_sil_iou_min = iou
 
-    cross_face_ok = cross_face_min is None or cross_face_min >= eff_face_thr
+    cross_face_ok = cross_face_min is None or cross_face_min >= eff_cross_thr
     cross_garment_ok = cross_garment_de_max <= garment_delta_e_limit
     cross_sil_ok = cross_sil_iou_min >= silhouette_boundary_iou_min
     cross_ok = cross_face_ok and cross_garment_ok and cross_sil_ok
@@ -667,7 +796,9 @@ def check_cross_clip_appearance_gate(
         "gate": "cross_clip_appearance",
         "passed": all_passed,
         "face_backend": face_backend,
-        "face_id_cosine_threshold": eff_face_thr,
+        "face_id_cross_clip_threshold": eff_cross_thr,
+        "face_id_anchor_mean_threshold": eff_anchor_mean_thr,
+        "face_id_anchor_min_threshold": eff_anchor_min_thr,
         "ref_bbox": list(ref_bbox) if ref_bbox is not None else None,
         "cross_clip": {
             "passed": cross_ok,

@@ -625,6 +625,23 @@ def test_gate1_mid_sharpness_pass_and_reject_mid_blur():
     assert rep_bad["worst_frame"] in {10, 11, 12, 13}
     assert len(rep_bad["below_threshold_frames"]) >= 4
 
+    # Positive (seamlock margin): sharper native 1080p interior + mild seamlock blend softness (>=55% floor) passes
+    sharper_mid = anchor.copy()
+    x1, y1, x2, y2 = face_roi
+    sharper_mid[y1:y2, x1:x2] = cv2.addWeighted(
+        sharper_mid[y1:y2, x1:x2], 1.5, cv2.GaussianBlur(sharper_mid[y1:y2, x1:x2], (5, 5), 1.0), -0.5, 0
+    )
+    seam_frames = [sharper_mid.copy() for _ in range(48)]
+    seam_frames[0] = anchor.copy()
+    seam_frames[-1] = anchor.copy()
+    # Mild seam-margin softness (~70% of anchor_ref) at f[43] stays above 55% floor
+    blurred_roi = cv2.GaussianBlur(anchor[y1:y2, x1:x2], (5, 5), 1.0)
+    seam_frames[43][y1:y2, x1:x2] = cv2.addWeighted(anchor[y1:y2, x1:x2], 0.80, blurred_roi, 0.20, 0)
+    rep_seam = check_mid_sharpness_gate(seam_frames, anchor, face_bbox=face_roi)
+    assert rep_seam["passed"] is True
+    assert rep_seam["min_ratio"] >= 0.85
+    assert rep_seam["min_all_ratio"] >= 0.55
+
 
 # =============================================================================
 # Hard Gate 2 Tests: Transition +/-12f Ghosting & Residual (Positive + Negative)
@@ -641,6 +658,17 @@ def test_gate2_transition_ghosting_pass_and_reject_crossfade_ghosting():
     assert rep_ok["cut_ok"] is True
     assert rep_ok["ghost_ok"] is True
     assert rep_ok["max_ghost_score"] == 0.0
+
+    # Positive B: natural continuous translation motion back to anchor (no alpha cross-fade) passes
+    tail_natural = []
+    for i in range(24):
+        dx = max(0.0, (12 - max(0, i - 11)) * 1.5) if i < 23 else 0.0
+        M_nat = np.array([[1.0, 0.0, dx], [0.0, 1.0, 0.0]], dtype=np.float32)
+        tail_natural.append(cv2.warpAffine(anchor, M_nat, (270, 480), borderMode=cv2.BORDER_REPLICATE))
+    tail_natural[-1] = anchor.copy()
+    rep_nat = check_transition_ghosting_gate(tail_natural, head_good, anchor, window_frames=12)
+    assert rep_nat["passed"] is True
+    assert rep_nat["ghost_ok"] is True
 
     # Negative: displaced pose cross-faded (alpha-blended) into anchor over the last 12 frames -> double-edge ghosting
     M = np.array([[1.0, 0.0, 26.0], [0.0, 1.0, -18.0]], dtype=np.float32)
@@ -684,28 +712,34 @@ def test_gate3_cross_clip_appearance_pass_and_reject_wrist_watch_garment_and_arc
 
     ref_emb = np.zeros((512,), dtype=np.float32)
     ref_emb[0] = 1.0
+    mild_expr_emb = np.zeros((512,), dtype=np.float32)
+    mild_expr_emb[0] = 0.72
+    mild_expr_emb[1] = float(np.sqrt(1.0 - 0.72**2))
     drifted_emb = np.zeros((512,), dtype=np.float32)
-    drifted_emb[0] = 0.65
-    drifted_emb[1] = float(np.sqrt(1.0 - 0.65**2))
+    drifted_emb[0] = 0.50
+    drifted_emb[1] = float(np.sqrt(1.0 - 0.50**2))
 
-    # Positive: 2 clips with identical appearance, bare wrists, and consistent ArcFace embedding
+    # Positive: 2 clips with identical appearance, bare wrists, mild micro-expression (0.72 vs anchor) & strong cross-clip (1.0)
     class _ConsistentAnalyzer:
-        def get(self, _img):
+        def get(self, img):
+            if tuple(int(v) for v in img[0, 0]) == (0, 255, 0):
+                return [_FakeFace([95, 75, 175, 155], mild_expr_emb)]
             return [_FakeFace([95, 75, 175, 155], ref_emb)]
 
+    welcome_good = [anchor.copy() for _ in range(16)]
+    welcome_good[8][0, 0] = (0, 255, 0)  # single micro-expression frame at 0.72 vs anchor
     good_clips = {
         "idle": [anchor.copy() for _ in range(16)],
-        "welcome": [anchor.copy() for _ in range(16)],
+        "welcome": welcome_good,
     }
     rep_ok = check_cross_clip_appearance_gate(good_clips, anchor, analyzer=_ConsistentAnalyzer())
     assert rep_ok["passed"] is True
     assert rep_ok["face_backend"] == "insightface_arcface"
     assert rep_ok["cross_clip"]["passed"] is True
 
-    # Negative A: Added bright metallic wristwatch on left wrist in `welcome` clip
+    # Negative A1: Added bright metallic wristwatch on resting wrist at boundaries
     watch_frames = [anchor.copy() for _ in range(16)]
     for i in range(1, 15):
-        # Left wrist ROI is x:[0.14w, 0.34w] -> [38..92], y:[0.56h, 0.86h] -> [268..412]
         cv2.rectangle(watch_frames[i], (48, 320), (86, 360), (235, 225, 210), -1)
     rep_watch = check_cross_clip_appearance_gate(
         {"idle": [anchor.copy() for _ in range(16)], "welcome": watch_frames},
@@ -714,6 +748,21 @@ def test_gate3_cross_clip_appearance_pass_and_reject_wrist_watch_garment_and_arc
     )
     assert rep_watch["passed"] is False
     assert rep_watch["states"]["welcome"]["wrist_ok"] is False
+
+    # Negative A2: Added bright watch ONLY during mid-clip raised gesture (boundary frames remain clean)
+    mid_watch_frames = [anchor.copy() for _ in range(24)]
+    for i in range(7, 16):
+        # Wide forearm/wrist zone x:[0.10w, 0.40w] -> [27..108], y:[0.45h, 0.86h] -> [216..412]
+        cv2.rectangle(mid_watch_frames[i], (32, 230), (96, 290), (245, 240, 235), -1)
+    rep_mid_watch = check_cross_clip_appearance_gate(
+        {"idle": [anchor.copy() for _ in range(24)], "welcome": mid_watch_frames},
+        anchor,
+        analyzer=_ConsistentAnalyzer(),
+    )
+    assert rep_mid_watch["passed"] is False
+    assert rep_mid_watch["states"]["welcome"]["wrist_boundary_ok"] is True
+    assert rep_mid_watch["states"]["welcome"]["wrist_mid_ok"] is False
+    assert rep_mid_watch["states"]["welcome"]["wrist_ok"] is False
 
     # Negative B: Garment color/fabric drift across clips
     garment_frames = [anchor.copy() for _ in range(16)]
