@@ -21,7 +21,7 @@
 
 **TalkAlive** is an **Apache-2.0** modular real-time interactive digital human engine that cleanly decouples **low-latency WebRTC lip-sync streaming**, **LLM-driven `[emo:*]` emotion choreography**, and **6 explicit-allowlist pluggable module slots**:
 
-- 💻 **60-Second Zero-GPU Quickstart**: Run the full interactive web console, 9-state motion choreography, and streaming subtitle sanitizer on any Mac/Linux laptop with zero GPU and no API key.
+- 💻 **60-Second Zero-GPU Quickstart**: Run the full interactive web console, 9-state motion choreography, and streaming subtitle sanitizer on any Windows / macOS / Linux laptop with zero GPU and no API key.
 - 🚀 **Seamless Switch to NVIDIA GPU Streaming**: Unified adapters for MuseTalk 1.5, Wav2Lip-256/384, and QuickTalk — verified on RTX 4090 D at **25fps live WebRTC, ~850ms first-emotion latency, and ~3.4 GB steady VRAM**.
 
 ---
@@ -84,7 +84,7 @@ https://github.com/user-attachments/assets/731cd79f-e976-41b4-a9e4-26c132a18421
 
 | Common Digital Human Pain Point | Typical Open-Source Projects | How TalkAlive Solves It |
 | :--- | :--- | :--- |
-| **High Setup Barrier** | Requires CUDA + 10 GB weights just to see a UI | **`./scripts/quickstart.sh` launches full UI in 60s on CPU** |
+| **High Setup Barrier** | Requires CUDA + 10 GB weights just to see a UI | **`quickstart.sh` / `quickstart.bat` launches full UI in 60s on CPU** |
 | **Stiff Loops & Flickering Cuts** | Single-clip loop or harsh color jumps on switch | **Scheme A 9-state rotation + 10-frame BT.709 `seamlock`** |
 | **Control Tags Spoken Aloud** | Fragile regex leaks `[happy]` or emojis into TTS | **128-char streaming prefix parser & sanitizer** |
 | **Half-Baked Interruption** | Mutes browser audio while LLM/TTS keep burning | **End-to-end `turn_id` cancellation + PCM flush + instant `idle`** |
@@ -135,7 +135,9 @@ flowchart LR
 
 ## 🚀 60-Second Zero-GPU Quickstart
 
-### 1. One-Line Launch (macOS / Linux / WSL2, Python `>= 3.11`)
+### 1. One-Line Launch (Python `>= 3.11`)
+
+**macOS / Linux / WSL2**
 
 ```bash
 git clone https://github.com/dingguoliang8-eng/TalkAlive.git
@@ -143,13 +145,27 @@ cd TalkAlive
 ./scripts/quickstart.sh
 ```
 
-Starts with `LIPSYNC_BACKEND=mock` and `TTS_PROVIDER=edge_tts` at **`http://localhost:8000`** (override via `TALKALIVE_PORT=8080`).
+**Windows (PowerShell / CMD)**
+
+```powershell
+git clone https://github.com/dingguoliang8-eng/TalkAlive.git
+cd TalkAlive
+# CMD / double-click friendly (bypasses PowerShell ExecutionPolicy automatically)
+.\scripts\quickstart.bat
+
+# Or run directly in PowerShell
+powershell -ExecutionPolicy Bypass -File .\scripts\quickstart.ps1
+```
+
+Starts with `LIPSYNC_BACKEND=mock` and `TTS_PROVIDER=edge_tts` at **`http://localhost:8000`** (override via `TALKALIVE_PORT=8080` or `$env:TALKALIVE_PORT = "8080"`).
 
 ### 2. Try Without an API Key or Connect Any LLM
 
 Open `http://localhost:8000` in your browser:
 1. **Zero-Key Rehearsal**: Toggle **`中文 / EN`** in the header and click **Rehearsal** to preview 5 core emotions, 9-state rotation, tool calls, and instant **`⏹ Interrupt`**.
 2. **Connect Any OpenAI-Compatible LLM**: Use **LLM Settings** (memory-only, never written to disk) or export environment variables:
+
+**macOS / Linux / WSL2 (Bash)**
 
 ```bash
 # Works with OpenAI, DeepSeek, Qwen, Ollama, vLLM, etc.
@@ -158,6 +174,17 @@ export OPENAI_API_KEY="sk-your-key"                    # Local Ollama: local
 export OPENAI_MODEL="gpt-4o-mini"                      # Local Ollama: qwen2.5:7b
 
 ./scripts/quickstart.sh
+```
+
+**Windows (PowerShell)**
+
+```powershell
+# Works with OpenAI, DeepSeek, Qwen, Ollama, vLLM, etc.
+$env:OPENAI_BASE_URL = "https://api.openai.com/v1"     # Local Ollama: http://127.0.0.1:11434/v1
+$env:OPENAI_API_KEY  = "sk-your-key"                   # Local Ollama: local
+$env:OPENAI_MODEL    = "gpt-4o-mini"                   # Local Ollama: qwen2.5:7b
+
+.\scripts\quickstart.bat
 ```
 
 ### 3. NVIDIA GPU Production Deployment (Docker Compose)
