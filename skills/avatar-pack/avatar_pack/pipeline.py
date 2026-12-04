@@ -9,7 +9,12 @@ from pathlib import Path
 from typing import Any
 
 from .adapter import export_adapter, verify_adapter
-from .anchor import extract_common_anchor, normalize_anchor_image, synth_idle
+from .anchor import (
+    extract_canonical_anchor,
+    extract_common_anchor,
+    normalize_anchor_image,
+    synth_idle,
+)
 from .errors import InputError, QAFailure
 from .manifest import build_manifest
 from .media import normalize_video
@@ -192,7 +197,19 @@ class Pipeline:
         self,
         *,
         reuse_anchor: str | Path | None = None,
+        anchor_mode: str | None = None,
+        anchor_ref_state: str | None = None,
+        align_geometry: bool = True,
+        normalize_color: bool = True,
+        per_frame_exposure: bool = True,
+        lock_background: bool = False,
+        matting_model: str | Path | None = None,
+        face_lock: bool = False,
+        face_id_model_root: str | Path | None = None,
+        swapper_model: str | Path | None = None,
         skip_lipsync_cv: bool = False,
+        skip_consistency: bool = False,
+        allow_heuristic_face: bool = False,
         make_demo: bool = False,
         engine: str | None = None,
         width: int = 1080,
@@ -236,23 +253,52 @@ class Pipeline:
                 preset=preset,
             )
 
-        # 2. Freeze common_anchor.png
+        # 2. Freeze common_anchor.png (prefer in-domain canonical_ref unless explicit/reused anchor requested)
         common_anchor = self.anchors / "common_anchor.png"
-        explicit_anchor = reuse_anchor or self.spec.provider.anchor_image
-        if explicit_anchor:
-            normalize_anchor_image(explicit_anchor, common_anchor, width=width, height=height)
-            anchor_method = "reused" if reuse_anchor else "explicit_anchor"
+        effective_mode = anchor_mode or self.spec.provider.anchor_mode
+        ref_state = anchor_ref_state or self.spec.provider.anchor_ref_state
+        if reuse_anchor:
+            normalize_anchor_image(reuse_anchor, common_anchor, width=width, height=height)
+            anchor_method = "reused"
             anchor_report: dict[str, Any] = {
                 "status": "PASS",
                 "method": anchor_method,
                 "anchor": str(common_anchor),
             }
-        else:
+        elif effective_mode == "explicit_anchor" or (
+            effective_mode == "auto" and self.spec.provider.anchor_image is not None
+        ):
+            if self.spec.provider.anchor_image is None:
+                raise InputError("anchor_mode='explicit_anchor' requires provider.anchor_image")
+            normalize_anchor_image(
+                self.spec.provider.anchor_image, common_anchor, width=width, height=height
+            )
+            anchor_method = "explicit_anchor"
+            anchor_report = {
+                "status": "PASS",
+                "method": anchor_method,
+                "anchor": str(common_anchor),
+            }
+        elif effective_mode == "median_composite":
             anchor_method = "median_composite"
             anchor_report = extract_common_anchor(
                 self.normalized_dir,
                 common_anchor,
                 states=ACTION_STATES,
+                report_out=self.qa_dir / "anchor_report.json",
+                skip_face_check=skip_lipsync_cv,
+            )
+        else:
+            # Default in-domain canonical anchor: extract frame 0 from idle (if dynamic) or first action clip
+            chosen_state = ref_state or ("idle" if use_dynamic_idle else ACTION_STATES[0])
+            ref_clip = self.normalized_dir / f"{chosen_state}.mp4"
+            if not ref_clip.is_file():
+                raise InputError(f"canonical anchor reference clip not found for state={chosen_state}: {ref_clip}")
+            anchor_method = "canonical_ref"
+            anchor_report = extract_canonical_anchor(
+                ref_clip,
+                common_anchor,
+                frame_index=0,
                 report_out=self.qa_dir / "anchor_report.json",
                 skip_face_check=skip_lipsync_cv,
             )
@@ -265,6 +311,14 @@ class Pipeline:
                 common_anchor,
                 idle_out,
                 blend_frames=blend_frames,
+                align_geometry=align_geometry,
+                normalize_color=normalize_color,
+                per_frame_exposure=per_frame_exposure,
+                lock_background=lock_background,
+                matting_model=matting_model,
+                face_lock=face_lock,
+                face_id_model_root=face_id_model_root,
+                swapper_model=swapper_model,
                 preset=preset,
                 fps=24,
             )
@@ -278,18 +332,26 @@ class Pipeline:
                 skip_face_check=skip_lipsync_cv,
             )
 
-        # 4. Cosine seam-lock + forced I-frames for all 8 action clips
+        # 4. Plan B post-process: geometry -> Face-ID lock -> per-frame exposure -> static BG lock -> seam-lock
         for state in ACTION_STATES:
             seamlock_clip(
                 self.normalized_dir / f"{state}.mp4",
                 common_anchor,
                 self.clips_dir / f"{char_id}_{state}.mp4",
                 blend_frames=blend_frames,
+                align_geometry=align_geometry,
+                normalize_color=normalize_color,
+                per_frame_exposure=per_frame_exposure,
+                lock_background=lock_background,
+                matting_model=matting_model,
+                face_lock=face_lock,
+                face_id_model_root=face_id_model_root,
+                swapper_model=swapper_model,
                 preset=preset,
                 fps=24,
             )
 
-        # 5. Master pack QA verification
+        # 5. Master pack QA verification (with real Face-ID & 1:1 audit sheet)
         qa_report = verify_pack(
             self.pack_dir,
             anchor_path=common_anchor,
@@ -298,6 +360,9 @@ class Pipeline:
             width=width,
             height=height,
             skip_lipsync_cv=skip_lipsync_cv,
+            skip_consistency=skip_consistency,
+            allow_heuristic_face=allow_heuristic_face,
+            face_id_model_root=face_id_model_root,
             make_demo=make_demo,
             preset=preset,
         )
@@ -365,7 +430,17 @@ class Pipeline:
         self,
         *,
         only_states: list[str],
+        align_geometry: bool = True,
+        normalize_color: bool = True,
+        per_frame_exposure: bool = True,
+        lock_background: bool = False,
+        matting_model: str | Path | None = None,
+        face_lock: bool = False,
+        face_id_model_root: str | Path | None = None,
+        swapper_model: str | Path | None = None,
         skip_lipsync_cv: bool = False,
+        skip_consistency: bool = False,
+        allow_heuristic_face: bool = False,
         engine: str | None = None,
         width: int = 1080,
         height: int = 1920,
@@ -414,6 +489,14 @@ class Pipeline:
                     common_anchor,
                     self.clips_dir / f"{char_id}_{state}.mp4",
                     blend_frames=blend_frames,
+                    align_geometry=align_geometry,
+                    normalize_color=normalize_color,
+                    per_frame_exposure=per_frame_exposure,
+                    lock_background=lock_background,
+                    matting_model=matting_model,
+                    face_lock=face_lock,
+                    face_id_model_root=face_id_model_root,
+                    swapper_model=swapper_model,
                     preset=preset,
                     fps=24,
                 )
@@ -427,6 +510,9 @@ class Pipeline:
             width=width,
             height=height,
             skip_lipsync_cv=skip_lipsync_cv,
+            skip_consistency=skip_consistency,
+            allow_heuristic_face=allow_heuristic_face,
+            face_id_model_root=face_id_model_root,
             preset=preset,
         )
         adapter_manifest = export_adapter(
@@ -470,11 +556,31 @@ class Pipeline:
         }
 
     def doctor(self) -> dict[str, Any]:
+        from .align import resolve_matting_model_path
+        from .face_id import check_face_id_models
+        from .face_lock import resolve_swapper_model_path
+
+        face_id_ok, face_id_dir, face_id_msg = check_face_id_models()
+        swapper_path = resolve_swapper_model_path()
+        matting_path = resolve_matting_model_path()
         checks: dict[str, Any] = {
             "ffmpeg": shutil.which("ffmpeg"),
             "ffprobe": shutil.which("ffprobe"),
             "provider": self.provider.doctor(),
             "mediapipe_optional": {"available": is_mediapipe_available()},
+            "face_id_model": {
+                "available": face_id_ok,
+                "path": str(face_id_dir),
+                "message": face_id_msg,
+            },
+            "face_lock_model": {
+                "available": swapper_path.is_file(),
+                "path": str(swapper_path),
+            },
+            "matting_model": {
+                "available": matting_path.is_file(),
+                "path": str(matting_path),
+            },
             "spec": {
                 "character_id": self.spec.character_id,
                 "provider_kind": self.spec.provider.kind,
