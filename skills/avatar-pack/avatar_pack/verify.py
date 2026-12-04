@@ -7,7 +7,6 @@ from typing import Any
 import cv2
 import numpy as np
 
-from .align import detect_face_bbox
 from .errors import InputError
 from .face_id import (
     analyze_primary_face,
@@ -34,6 +33,7 @@ from .vision import (
     ssim_rgb,
 )
 
+# --- Lip-sync CV thresholds (optional [cv] extra) ---
 INNER_LIP_IDS = [
     78, 191, 80, 81, 82, 13, 312, 311, 310, 415,
     308, 324, 318, 402, 317, 14, 87, 178, 88, 95,
@@ -44,23 +44,86 @@ BASE_TEETH_LIMIT = 0.05
 YAW_LIMIT = 16.0
 PITCH_LIMIT = 20.0
 ROLL_LIMIT = 35.0
+
+# --- Mechanical seam-lock thresholds ---
 SSIM_THRESHOLD = 0.993
 MAD_THRESHOLD = 0.45
-PRE_OVERWRITE_SSIM_THRESHOLD = 0.90
+
+# --- Gate 1: Mid-clip face sharpness (anti clear->blur->clear flicker) ---
+MID_SHARPNESS_MIN_RATIO = 0.85
+
+# --- Gate 2: Transition +/-12f ghosting & pixel residual ---
+TRANSITION_WINDOW_FRAMES = 12
+GHOSTING_DOUBLE_EDGE_LIMIT = 0.30
+GHOSTING_STEP_MAD_LIMIT = 8.0
+GHOSTING_NEAR_CUT_MAD_LIMIT = 10.0
+GHOSTING_WINDOW_MAD_LIMIT = 22.0
+
+# --- Gate 3: Cross-clip full-body appearance + read-only ArcFace Face-ID ---
 FACE_ID_COSINE_THRESHOLD = 0.80
 HEURISTIC_FACE_ID_COSINE_THRESHOLD = 0.72
-FACE_LAB_DELTA_L_LIMIT = 4.5
-FACE_HIGHLIGHT_DELTA_L_LIMIT = 4.0
-FACE_LAB_DELTA_E_LIMIT = 6.0
-FACE_ASPECT_DIFF_PCT_LIMIT = 8.0
-BOUNDARY_FACE_SCALE_DIFF_PCT_LIMIT = 4.0
-BOUNDARY_FACE_CENTER_SHIFT_PCT_LIMIT = 2.5
-BG_LAB_DELTA_L_LIMIT = 4.0
-BG_LAB_DELTA_E_LIMIT = 5.0
-BG_P95_DELTA_E_LIMIT = 5.5
-TORSO_LAB_DELTA_E_LIMIT = 12.0
-SILHOUETTE_IOU_BOUNDARY_THRESHOLD = 0.85
-SILHOUETTE_IOU_MIN_THRESHOLD = 0.65
+FACE_EMBEDDING_DIM = 896  # 16 cells * 8 HOG bins (128) + 16*16*3 Lab (768)
+SILHOUETTE_BOUNDARY_IOU_MIN = 0.85
+SILHOUETTE_MIN_IOU = 0.65
+GARMENT_DELTA_E_LIMIT = 8.0
+GARMENT_TEXTURE_SIM_MIN = 0.75
+WRIST_P95_DELTA_E_LIMIT = 12.0
+WRIST_DIFF_AREA_RATIO_LIMIT = 0.08
+
+# --- Gate 4: Endpoint pose return (shoulder / head / hand return to idle anchor) ---
+POSE_RETURN_BOUNDARY_SSIM_MIN = 0.90
+POSE_HEAD_CENTER_SHIFT_PCT_LIMIT = 2.5
+POSE_HEAD_SCALE_DIFF_PCT_LIMIT = 4.0
+POSE_SHOULDER_SHIFT_PCT_LIMIT = 2.5
+POSE_SHOULDER_IOU_MIN = 0.85
+POSE_HAND_ZONE_IOU_MIN = 0.85
+POSE_HAND_ZONE_MAD_LIMIT = 8.0
+
+_HAAR_CASCADE: cv2.CascadeClassifier | None = None
+
+
+def _get_haar_cascade() -> cv2.CascadeClassifier | None:
+    global _HAAR_CASCADE
+    if _HAAR_CASCADE is None:
+        xml = Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"
+        if xml.is_file():
+            clf = cv2.CascadeClassifier(str(xml))
+            if not clf.empty():
+                _HAAR_CASCADE = clf
+    return _HAAR_CASCADE
+
+
+def _detect_face_bbox(bgr: np.ndarray) -> tuple[int, int, int, int] | None:
+    """Lightweight offline face bbox detector (Haar cascade, no model download)."""
+    clf = _get_haar_cascade()
+    if clf is None or bgr is None or bgr.size == 0:
+        return None
+    h, w = bgr.shape[:2]
+    scale = min(1.0, 480.0 / max(1, max(h, w)))
+    small = (
+        cv2.resize(bgr, (max(32, int(round(w * scale))), max(32, int(round(h * scale)))), interpolation=cv2.INTER_AREA)
+        if scale < 1.0
+        else bgr
+    )
+    gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+    faces = clf.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(32, 32))
+    if len(faces) == 0:
+        return None
+    x, y, fw, fh = max(faces, key=lambda r: int(r[2]) * int(r[3]))
+    inv = 1.0 / scale
+    x1 = max(0, int(round(x * inv)))
+    y1 = max(0, int(round(y * inv)))
+    x2 = min(w, int(round((x + fw) * inv)))
+    y2 = min(h, int(round((y + fh) * inv)))
+    if x2 - x1 < 16 or y2 - y1 < 16:
+        return None
+    return (x1, y1, x2, y2)
+
+
+def _default_head_roi(shape: tuple[int, ...]) -> tuple[int, int, int, int]:
+    """Deterministic upper-center portrait head ROI fallback when no real face is present."""
+    h, w = shape[:2]
+    return (int(w * 0.30), int(h * 0.12), int(w * 0.70), int(h * 0.42))
 
 
 def _bgr_to_cie_lab(bgr: np.ndarray) -> np.ndarray:
@@ -85,14 +148,6 @@ def _bg_region_mean_lab(cie_lab: np.ndarray) -> np.ndarray:
     return np.concatenate(patches, axis=0).mean(axis=0)
 
 
-def _torso_region_mean_lab(cie_lab: np.ndarray) -> np.ndarray:
-    h, w = cie_lab.shape[:2]
-    y1, y2 = int(h * 0.45), int(h * 0.85)
-    x1, x2 = int(w * 0.30), int(w * 0.70)
-    patch = cie_lab[max(0, y1) : max(y1 + 1, y2), max(0, x1) : max(x1 + 1, x2)]
-    return patch.reshape(-1, 3).mean(axis=0)
-
-
 def _foreground_mask(bgr: np.ndarray, bg_ref_lab: np.ndarray) -> np.ndarray:
     """Estimate foreground subject silhouette mask relative to studio border background."""
     cie_lab = _bgr_to_cie_lab(bgr)
@@ -115,15 +170,20 @@ def _mask_iou(mask_a: np.ndarray, mask_b: np.ndarray) -> float:
     return float(inter / union)
 
 
-FACE_EMBEDDING_DIM = 896  # 16 cells * 8 HOG bins (128) + 16*16*3 Lab (768)
+def _face_laplacian_var(bgr: np.ndarray, bbox: tuple[int, int, int, int]) -> float:
+    h, w = bgr.shape[:2]
+    x1, y1, x2, y2 = bbox
+    x1, y1 = max(0, x1), max(0, y1)
+    x2, y2 = min(w, x2), min(h, y2)
+    crop = bgr[y1:y2, x1:x2]
+    if crop.size == 0:
+        return 0.0
+    gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+    return float(cv2.Laplacian(gray, cv2.CV_64F).var())
 
 
 def _face_identity_embedding(bgr: np.ndarray, bbox: tuple[int, int, int, int]) -> np.ndarray:
-    """Lightweight deterministic face identity descriptor (HOG + normalized Lab appearance).
-
-    Requires zero external model downloads; combines spatial gradient orientation
-    histograms (structure/features) with zero-mean Lab appearance cues.
-    """
+    """Offline heuristic face descriptor (HOG + normalized Lab) for synthetic unit tests only."""
     h, w = bgr.shape[:2]
     x1, y1, x2, y2 = bbox
     x1, y1 = max(0, x1), max(0, y1)
@@ -162,45 +222,7 @@ def _face_identity_embedding(bgr: np.ndarray, bbox: tuple[int, int, int, int]) -
     return feat / norm if norm > 1e-6 else feat
 
 
-def _face_skin_lab_stats(
-    bgr: np.ndarray, bbox: tuple[int, int, int, int]
-) -> tuple[np.ndarray, float]:
-    """Return (mean CIE Lab, p90 L highlight) inside the central face skin ROI."""
-    h, w = bgr.shape[:2]
-    x1, y1, x2, y2 = bbox
-    bw = max(4, x2 - x1)
-    bh = max(4, y2 - y1)
-    ix1 = max(0, int(round(x1 + bw * 0.18)))
-    ix2 = min(w, int(round(x2 - bw * 0.18)))
-    iy1 = max(0, int(round(y1 + bh * 0.20)))
-    iy2 = min(h, int(round(y2 - bh * 0.15)))
-    crop = bgr[iy1:iy2, ix1:ix2]
-    if crop.size == 0:
-        return np.zeros((3,), dtype=np.float32), 0.0
-    lab = _bgr_to_cie_lab(crop)
-    return lab.mean(axis=(0, 1)), float(np.percentile(lab[..., 0], 90))
-
-
-def _bg_pixel_p95_delta_e(
-    frame_lab: np.ndarray,
-    ref_lab: np.ndarray,
-    joint_bg_mask: np.ndarray,
-) -> float:
-    """95th-percentile per-pixel CIELAB Delta-E over static background pixels."""
-    if int(joint_bg_mask.sum()) >= 64:
-        diff = np.linalg.norm(frame_lab[joint_bg_mask] - ref_lab[joint_bg_mask], axis=-1)
-        return float(np.percentile(diff, 95))
-    h, w = frame_lab.shape[:2]
-    bh, bw = max(8, h // 6), max(8, w // 6)
-    patches = [
-        np.linalg.norm(frame_lab[:bh, :bw] - ref_lab[:bh, :bw], axis=-1).ravel(),
-        np.linalg.norm(frame_lab[:bh, w - bw :] - ref_lab[:bh, w - bw :], axis=-1).ravel(),
-    ]
-    return float(np.percentile(np.concatenate(patches, axis=0), 95))
-
-
 def _dense_sample_indices(n: int, *, include_endpoints: bool = False) -> list[int]:
-    """Dense interior + boundary sampling (covers head, middle, and tail)."""
     step = max(1, n // 12)
     indices = set(range(1, max(2, n - 1), step))
     indices.update({1, n // 4, n // 2, (3 * n) // 4, max(1, n - 2)})
@@ -209,42 +231,22 @@ def _dense_sample_indices(n: int, *, include_endpoints: bool = False) -> list[in
     return sorted(i for i in indices if 0 <= i < n)
 
 
-def consistency_metrics(
+# =============================================================================
+# Hard Gate 1: Mid-Clip Face Sharpness (>= 85% of endpoint anchor sharpness)
+# =============================================================================
+def check_mid_sharpness_gate(
     frames: list[np.ndarray],
     anchor_ref: np.ndarray,
     *,
-    allow_heuristic_face: bool = False,
-    face_id_model_root: str | Path | None = None,
-    sample_indices: list[int] | None = None,
-    pre_overwrite_ssim_threshold: float = PRE_OVERWRITE_SSIM_THRESHOLD,
-    face_id_cosine_threshold: float | None = None,
-    face_lab_delta_l_limit: float = FACE_LAB_DELTA_L_LIMIT,
-    face_highlight_delta_l_limit: float = FACE_HIGHLIGHT_DELTA_L_LIMIT,
-    face_lab_delta_e_limit: float = FACE_LAB_DELTA_E_LIMIT,
-    face_aspect_diff_pct_limit: float = FACE_ASPECT_DIFF_PCT_LIMIT,
-    boundary_scale_diff_pct_limit: float = BOUNDARY_FACE_SCALE_DIFF_PCT_LIMIT,
-    boundary_center_shift_pct_limit: float = BOUNDARY_FACE_CENTER_SHIFT_PCT_LIMIT,
-    bg_delta_l_limit: float = BG_LAB_DELTA_L_LIMIT,
-    bg_delta_e_limit: float = BG_LAB_DELTA_E_LIMIT,
-    bg_p95_delta_e_limit: float = BG_P95_DELTA_E_LIMIT,
-    torso_delta_e_limit: float = TORSO_LAB_DELTA_E_LIMIT,
-    silhouette_iou_boundary_threshold: float = SILHOUETTE_IOU_BOUNDARY_THRESHOLD,
-    silhouette_iou_min_threshold: float = SILHOUETTE_IOU_MIN_THRESHOLD,
-    analyzer: Any | None = None,
+    face_bbox: tuple[int, int, int, int] | None = None,
+    min_ratio_threshold: float = MID_SHARPNESS_MIN_RATIO,
 ) -> dict[str, Any]:
-    """Anti-cheat character consistency gate across boundary and dense interior frames.
+    """Gate 1: Every frame's face Laplacian variance must stay >= 85% of endpoint anchor sharpness.
 
-    Checks:
-    1. Pre-overwrite boundary frames (f[1], f[-2]) vs anchor SSIM.
-    2. Real Face-ID (InsightFace ArcFace by default; never silently degrades when weights
-       are missing unless allow_heuristic_face=True) + face geometry/aspect ratio drift.
-    3. Per-frame face skin/exposure drift (mean dL, p90 highlight dL, mean dE).
-    4. Per-frame background luminance, color, and p95 spatial gradient drift + torso dE.
-    5. Foreground silhouette IoU at boundaries and interior frames.
+    Blocks mid-clip 'sharp -> blurry -> sharp' I2V flicker.
     """
-    n = len(frames)
-    if n < 3:
-        raise InputError("consistency check requires at least 3 frames")
+    if len(frames) < 2:
+        raise InputError("Gate 1 (mid_sharpness) requires at least 2 frames")
     if anchor_ref.shape[:2] != frames[0].shape[:2]:
         anchor_ref = cv2.resize(
             anchor_ref,
@@ -252,314 +254,598 @@ def consistency_metrics(
             interpolation=cv2.INTER_LANCZOS4,
         )
 
-    # Strictly enforce real Face-ID model availability unless caller explicitly opts in to heuristic fallback
+    roi = face_bbox if face_bbox is not None else (_detect_face_bbox(anchor_ref) or _default_head_roi(anchor_ref.shape))
+    first_lap = _face_laplacian_var(frames[0], roi)
+    last_lap = _face_laplacian_var(frames[-1], roi)
+    anchor_lap = 0.5 * (first_lap + last_lap)
+
+    ratios: list[float] = []
+    lap_values: list[float] = []
+    below_frames: list[int] = []
+    for idx, frame in enumerate(frames):
+        lv = _face_laplacian_var(frame, roi)
+        lap_values.append(lv)
+        if anchor_lap < 1e-3:
+            ratio = 1.0
+        else:
+            ratio = lv / anchor_lap
+        ratios.append(ratio)
+        if ratio < min_ratio_threshold:
+            below_frames.append(idx)
+
+    worst_idx = int(np.argmin(ratios))
+    min_ratio = float(ratios[worst_idx])
+    min_lap = float(lap_values[worst_idx])
+    passed = min_ratio >= min_ratio_threshold
+    return {
+        "gate": "mid_sharpness",
+        "passed": passed,
+        "threshold": min_ratio_threshold,
+        "face_roi": list(roi),
+        "anchor_lap_var": round(anchor_lap, 3),
+        "min_lap_var": round(min_lap, 3),
+        "min_ratio": round(min_ratio, 4),
+        "worst_frame": worst_idx,
+        "below_threshold_frames": below_frames,
+    }
+
+
+# =============================================================================
+# Hard Gate 2: Transition +/-12f Ghosting & Pixel Residual
+# =============================================================================
+def _sobel_magnitude(bgr: np.ndarray) -> np.ndarray:
+    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    gx = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3)
+    gy = cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
+    return cv2.magnitude(gx, gy)
+
+
+def _double_edge_ghost_score(
+    frame: np.ndarray,
+    anchor_grad: np.ndarray,
+    far_grad: np.ndarray,
+    edge_thr: float,
+) -> float:
+    """Measure semi-transparent cross-fade ghosting between anchor and a displaced far frame.
+
+    When frame F is an alpha-blend of anchor A and displaced pose E, F carries residual
+    gradients on BOTH mutually-exclusive edge sets (only_A and only_E) simultaneously.
+    Natural rigid/articulated motion does not leave ghost edges on both sets at once.
+    """
+    kernel = np.ones((5, 5), np.uint8)
+    mask_a = anchor_grad > edge_thr
+    mask_e = far_grad > edge_thr
+    dil_a = cv2.dilate(mask_a.astype(np.uint8), kernel, iterations=1) > 0
+    dil_e = cv2.dilate(mask_e.astype(np.uint8), kernel, iterations=1) > 0
+
+    only_a = mask_a & (~dil_e)
+    only_e = mask_e & (~dil_a)
+    if int(only_a.sum()) < 24 or int(only_e.sum()) < 24:
+        return 0.0
+
+    frame_grad = _sobel_magnitude(frame)
+    resp_a = float(frame_grad[only_a].mean()) / (float(anchor_grad[only_a].mean()) + 1e-6)
+    resp_e = float(frame_grad[only_e].mean()) / (float(far_grad[only_e].mean()) + 1e-6)
+    return float(min(resp_a, resp_e))
+
+
+def check_transition_ghosting_gate(
+    tail_frames: list[np.ndarray],
+    head_frames: list[np.ndarray],
+    anchor_ref: np.ndarray,
+    *,
+    window_frames: int = TRANSITION_WINDOW_FRAMES,
+    double_edge_limit: float = GHOSTING_DOUBLE_EDGE_LIMIT,
+    step_mad_limit: float = GHOSTING_STEP_MAD_LIMIT,
+    near_cut_mad_limit: float = GHOSTING_NEAR_CUT_MAD_LIMIT,
+    window_mad_limit: float = GHOSTING_WINDOW_MAD_LIMIT,
+) -> dict[str, Any]:
+    """Gate 2: Inspect +/-12 frames around a splice cut for edge ghosting and pixel residuals."""
+    if not tail_frames or not head_frames:
+        raise InputError("Gate 2 (transition_ghosting) requires non-empty tail and head frames")
+    if anchor_ref.shape[:2] != tail_frames[0].shape[:2]:
+        anchor_ref = cv2.resize(
+            anchor_ref,
+            (tail_frames[0].shape[1], tail_frames[0].shape[0]),
+            interpolation=cv2.INTER_LANCZOS4,
+        )
+
+    w = max(1, min(window_frames, len(tail_frames), len(head_frames)))
+    tail = tail_frames[-w:]
+    head = head_frames[:w]
+    segment = list(tail) + list(head)
+
+    cut_ssim = float(ssim_rgb(tail[-1], head[0]))
+    cut_mad = float(mad_rgb(tail[-1], head[0]))
+    cut_ok = cut_ssim >= SSIM_THRESHOLD and cut_mad <= MAD_THRESHOLD
+
+    step_mads = [float(mad_rgb(segment[i], segment[i + 1])) for i in range(len(segment) - 1)]
+    max_step_mad = max(step_mads, default=0.0)
+    step_ok = max_step_mad <= step_mad_limit
+
+    anchor_mads = [float(mad_rgb(f, anchor_ref)) for f in segment]
+    max_window_mad = max(anchor_mads, default=0.0)
+    near_span = min(3, w)
+    near_frames = tail[-near_span:] + head[:near_span]
+    max_near_cut_mad = max((float(mad_rgb(f, anchor_ref)) for f in near_frames), default=0.0)
+    residual_ok = max_near_cut_mad <= near_cut_mad_limit and max_window_mad <= window_mad_limit
+
+    anchor_grad = _sobel_magnitude(anchor_ref)
+    edge_thr = max(25.0, float(np.percentile(anchor_grad, 92)))
+    tail_far_grad = _sobel_magnitude(tail[0])
+    head_far_grad = _sobel_magnitude(head[-1])
+
+    ghost_scores: list[tuple[int, float]] = []
+    for idx, f in enumerate(tail[1:-1], start=1):
+        ghost_scores.append((idx - w, _double_edge_ghost_score(f, anchor_grad, tail_far_grad, edge_thr)))
+    for idx, f in enumerate(head[1:-1], start=1):
+        ghost_scores.append((idx, _double_edge_ghost_score(f, anchor_grad, head_far_grad, edge_thr)))
+
+    if ghost_scores:
+        worst_offset, max_ghost_score = max(ghost_scores, key=lambda item: item[1])
+    else:
+        worst_offset, max_ghost_score = 0, 0.0
+    ghost_ok = max_ghost_score <= double_edge_limit
+
+    passed = cut_ok and step_ok and residual_ok and ghost_ok
+    return {
+        "gate": "transition_ghosting",
+        "passed": passed,
+        "window_frames": w,
+        "cut_ssim": round(cut_ssim, 6),
+        "cut_mad": round(cut_mad, 5),
+        "cut_ok": cut_ok,
+        "max_step_mad": round(max_step_mad, 4),
+        "step_ok": step_ok,
+        "max_near_cut_mad": round(max_near_cut_mad, 4),
+        "max_window_mad": round(max_window_mad, 4),
+        "residual_ok": residual_ok,
+        "max_ghost_score": round(max_ghost_score, 4),
+        "worst_ghost_offset": worst_offset,
+        "ghost_ok": ghost_ok,
+    }
+
+
+# =============================================================================
+# Hard Gate 3: Cross-Clip Full-Body Appearance + Read-Only ArcFace Face-ID
+# =============================================================================
+def _garment_roi(shape: tuple[int, ...], face_bbox: tuple[int, int, int, int] | None) -> tuple[int, int, int, int]:
+    h, w = shape[:2]
+    if face_bbox is not None:
+        fh = max(1, face_bbox[3] - face_bbox[1])
+        y1 = min(int(h * 0.75), int(round(face_bbox[3] + fh * 0.20)))
+    else:
+        y1 = int(h * 0.44)
+    y2 = int(h * 0.84)
+    x1 = int(w * 0.30)
+    x2 = int(w * 0.70)
+    return (max(0, x1), max(0, y1), min(w, max(x1 + 8, x2)), min(h, max(y1 + 8, y2)))
+
+
+def _garment_texture_descriptor(bgr: np.ndarray, roi: tuple[int, int, int, int]) -> np.ndarray:
+    x1, y1, x2, y2 = roi
+    crop = bgr[y1:y2, x1:x2]
+    if crop.size == 0:
+        return np.zeros((48,), dtype=np.float32)
+    gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+    hist_g = cv2.calcHist([gray], [0], None, [32], [0, 256]).ravel().astype(np.float32)
+    mag = _sobel_magnitude(crop)
+    hist_m = np.histogram(mag, bins=16, range=(0.0, 256.0))[0].astype(np.float32)
+    vec = np.concatenate([hist_g / (float(hist_g.sum()) + 1e-6), hist_m / (float(hist_m.sum()) + 1e-6)], axis=0)
+    norm = float(np.linalg.norm(vec))
+    return vec / norm if norm > 1e-6 else vec
+
+
+def _wrist_rois(shape: tuple[int, ...]) -> list[tuple[int, int, int, int]]:
+    h, w = shape[:2]
+    return [
+        (int(w * 0.14), int(h * 0.56), int(w * 0.34), int(h * 0.86)),
+        (int(w * 0.66), int(h * 0.56), int(w * 0.86), int(h * 0.86)),
+    ]
+
+
+def _wrist_diff_metrics(
+    frame_lab: np.ndarray,
+    ref_lab: np.ndarray,
+    rois: list[tuple[int, int, int, int]],
+) -> tuple[float, float]:
+    """Return (max_p95_delta_e, max_diff_area_ratio) across left/right wrist ROIs."""
+    max_p95 = 0.0
+    max_area = 0.0
+    for x1, y1, x2, y2 in rois:
+        patch_f = frame_lab[y1:y2, x1:x2]
+        patch_r = ref_lab[y1:y2, x1:x2]
+        if patch_f.size == 0:
+            continue
+        de = np.linalg.norm(patch_f - patch_r, axis=-1)
+        p95 = float(np.percentile(de, 95))
+        area_ratio = float((de > 15.0).mean())
+        if p95 > max_p95:
+            max_p95 = p95
+        if area_ratio > max_area:
+            max_area = area_ratio
+    return max_p95, max_area
+
+
+def check_cross_clip_appearance_gate(
+    clips_frames: dict[str, list[np.ndarray]],
+    anchor_ref: np.ndarray,
+    *,
+    allow_heuristic_face: bool = False,
+    face_id_model_root: str | Path | None = None,
+    analyzer: Any | None = None,
+    face_id_cosine_threshold: float | None = None,
+    silhouette_boundary_iou_min: float = SILHOUETTE_BOUNDARY_IOU_MIN,
+    silhouette_min_iou: float = SILHOUETTE_MIN_IOU,
+    garment_delta_e_limit: float = GARMENT_DELTA_E_LIMIT,
+    garment_texture_sim_min: float = GARMENT_TEXTURE_SIM_MIN,
+    wrist_p95_delta_e_limit: float = WRIST_P95_DELTA_E_LIMIT,
+    wrist_diff_area_ratio_limit: float = WRIST_DIFF_AREA_RATIO_LIMIT,
+) -> dict[str, Any]:
+    """Gate 3: Cross-clip full-body silhouette, garment color/texture, wrist accessory, and ArcFace Face-ID."""
+    if not clips_frames:
+        raise InputError("Gate 3 (cross_clip_appearance) requires at least one clip")
+
+    first_clip = next(iter(clips_frames.values()))
+    if not first_clip:
+        raise InputError("Gate 3 received empty clip frames")
+    if anchor_ref.shape[:2] != first_clip[0].shape[:2]:
+        anchor_ref = cv2.resize(
+            anchor_ref,
+            (first_clip[0].shape[1], first_clip[0].shape[0]),
+            interpolation=cv2.INTER_LANCZOS4,
+        )
+
     face_analyzer = analyzer
     if not allow_heuristic_face:
         if face_analyzer is None:
             face_analyzer = get_face_analyzer(model_root=face_id_model_root)
         face_backend = "insightface_arcface"
-        effective_face_threshold = (
-            FACE_ID_COSINE_THRESHOLD
-            if face_id_cosine_threshold is None
-            else float(face_id_cosine_threshold)
+        eff_face_thr = (
+            FACE_ID_COSINE_THRESHOLD if face_id_cosine_threshold is None else float(face_id_cosine_threshold)
         )
+        ref_det = analyze_primary_face(anchor_ref, analyzer=face_analyzer)
+        ref_bbox = ref_det.bbox if ref_det is not None else None
+        ref_emb = ref_det.embedding if ref_det is not None else None
     else:
         face_backend = "heuristic_hog_lab"
-        effective_face_threshold = (
+        eff_face_thr = (
             HEURISTIC_FACE_ID_COSINE_THRESHOLD
             if face_id_cosine_threshold is None
             else float(face_id_cosine_threshold)
         )
-
-    h, w = anchor_ref.shape[:2]
-    pre_ssim_head = round(ssim_rgb(frames[1], anchor_ref), 6)
-    pre_ssim_tail = round(ssim_rgb(frames[-2], anchor_ref), 6)
-    pre_overwrite_ok = (
-        pre_ssim_head >= pre_overwrite_ssim_threshold
-        and pre_ssim_tail >= pre_overwrite_ssim_threshold
-    )
-
-    indices = (
-        sorted({i for i in sample_indices if 0 <= i < n})
-        if sample_indices is not None
-        else _dense_sample_indices(n)
-    )
-    if not indices:
-        indices = _dense_sample_indices(n)
+        ref_bbox = _detect_face_bbox(anchor_ref)
+        ref_emb = _face_identity_embedding(anchor_ref, ref_bbox) if ref_bbox is not None else None
 
     ref_lab = _bgr_to_cie_lab(anchor_ref)
     ref_bg_lab = _bg_region_mean_lab(ref_lab)
-    ref_torso_lab = _torso_region_mean_lab(ref_lab)
     ref_mask = _foreground_mask(anchor_ref, ref_bg_lab)
-    ref_has_foreground = bool(ref_mask.any())
+    ref_has_fg = bool(ref_mask.any())
 
-    bg_deltas_l: list[float] = []
-    bg_deltas_e: list[float] = []
-    bg_p95_deltas_e: list[float] = []
-    torso_deltas: list[float] = []
-    ious: dict[int, float] = {}
-    per_frame_bg: dict[int, tuple[float, float, float]] = {}
+    g_roi = _garment_roi(anchor_ref.shape, ref_bbox)
+    gx1, gy1, gx2, gy2 = g_roi
+    ref_garment_lab = ref_lab[gy1:gy2, gx1:gx2].reshape(-1, 3).mean(axis=0)
+    ref_garment_tex = _garment_texture_descriptor(anchor_ref, g_roi)
+    w_rois = _wrist_rois(anchor_ref.shape)
 
-    for idx in indices:
-        frame = frames[idx]
-        f_lab = _bgr_to_cie_lab(frame)
-        cur_bg_lab = _bg_region_mean_lab(f_lab)
-        bdl = abs(float(cur_bg_lab[0] - ref_bg_lab[0]))
-        bde = float(np.linalg.norm(cur_bg_lab - ref_bg_lab))
-        cur_mask = _foreground_mask(frame, ref_bg_lab)
-        joint_bg = (~ref_mask) & (~cur_mask)
-        bp95 = _bg_pixel_p95_delta_e(f_lab, ref_lab, joint_bg)
-        bg_deltas_l.append(bdl)
-        bg_deltas_e.append(bde)
-        bg_p95_deltas_e.append(bp95)
-        per_frame_bg[idx] = (bdl, bde, bp95)
-        torso_deltas.append(float(np.linalg.norm(_torso_region_mean_lab(f_lab) - ref_torso_lab)))
-        if ref_has_foreground:
-            ious[idx] = _mask_iou(cur_mask, ref_mask)
+    per_state: dict[str, dict[str, Any]] = {}
+    state_mean_embs: dict[str, np.ndarray] = {}
+    state_garment_labs: dict[str, np.ndarray] = {}
+    state_boundary_masks: dict[str, np.ndarray] = {}
+
+    for state, frames in clips_frames.items():
+        n = len(frames)
+        if n < 3:
+            raise InputError(f"Gate 3 requires at least 3 frames for state={state}")
+        sample_idx = _dense_sample_indices(n)
+        boundary_idx = sorted({i for i in (1, 2, n - 3, n - 2) if 0 < i < n - 1})
+
+        sil_ious: dict[int, float] = {}
+        garment_des: list[float] = []
+        garment_tex_sims: list[float] = []
+        garment_labs: list[np.ndarray] = []
+        wrist_p95s: list[float] = []
+        wrist_areas: list[float] = []
+        face_cosines: list[float] = []
+        face_embs: list[np.ndarray] = []
+        face_miss = 0
+        per_frame_face: list[dict[str, Any]] = []
+
+        for idx in sample_idx:
+            frame = frames[idx]
+            f_lab = _bgr_to_cie_lab(frame)
+            cur_mask = _foreground_mask(frame, ref_bg_lab)
+            sil_ious[idx] = _mask_iou(cur_mask, ref_mask) if ref_has_fg else 1.0
+
+            cur_g_lab = f_lab[gy1:gy2, gx1:gx2].reshape(-1, 3).mean(axis=0)
+            garment_labs.append(cur_g_lab)
+            garment_des.append(float(np.linalg.norm(cur_g_lab - ref_garment_lab)))
+            cur_g_tex = _garment_texture_descriptor(frame, g_roi)
+            garment_tex_sims.append(cosine_similarity(ref_garment_tex, cur_g_tex))
+
+            if ref_bbox is not None and ref_emb is not None:
+                if not allow_heuristic_face:
+                    det = analyze_primary_face(frame, analyzer=face_analyzer)
+                    fbox = det.bbox if det is not None else None
+                    emb = det.embedding if det is not None else None
+                else:
+                    fbox = _detect_face_bbox(frame)
+                    emb = _face_identity_embedding(frame, fbox) if fbox is not None else None
+                if fbox is None or emb is None:
+                    face_miss += 1
+                    per_frame_face.append({"frame": idx, "bbox": None, "face_id_cosine": None, "ok": False})
+                else:
+                    sim = cosine_similarity(ref_emb, emb)
+                    face_cosines.append(sim)
+                    face_embs.append(emb)
+                    per_frame_face.append(
+                        {"frame": idx, "bbox": list(fbox), "face_id_cosine": round(sim, 4), "ok": sim >= eff_face_thr}
+                    )
+
+        for bidx in boundary_idx:
+            f_lab = _bgr_to_cie_lab(frames[bidx])
+            p95, area = _wrist_diff_metrics(f_lab, ref_lab, w_rois)
+            wrist_p95s.append(p95)
+            wrist_areas.append(area)
+            if bidx == boundary_idx[0]:
+                state_boundary_masks[state] = _foreground_mask(frames[bidx], ref_bg_lab)
+
+        b_iou_keys = [k for k in (1, n - 2) if k in sil_ious] or [sample_idx[0], sample_idx[-1]]
+        sil_boundary_iou = min(sil_ious[k] for k in b_iou_keys)
+        sil_min_iou = min(sil_ious.values())
+        silhouette_ok = sil_boundary_iou >= silhouette_boundary_iou_min and sil_min_iou >= silhouette_min_iou
+
+        garment_de_max = max(garment_des, default=0.0)
+        garment_tex_min = min(garment_tex_sims, default=1.0)
+        garment_ok = garment_de_max <= garment_delta_e_limit and garment_tex_min >= garment_texture_sim_min
+        state_garment_labs[state] = np.mean(garment_labs, axis=0)
+
+        wrist_p95_max = max(wrist_p95s, default=0.0)
+        wrist_area_max = max(wrist_areas, default=0.0)
+        wrist_ok = wrist_p95_max <= wrist_p95_delta_e_limit and wrist_area_max <= wrist_diff_area_ratio_limit
+
+        if ref_bbox is not None and ref_emb is not None:
+            face_id_min = min(face_cosines) if face_cosines else 0.0
+            face_id_mean = float(np.mean(face_cosines)) if face_cosines else 0.0
+            face_ok = len(face_cosines) > 0 and face_miss <= 1 and face_id_min >= eff_face_thr
+            if face_embs:
+                mean_emb = np.mean(face_embs, axis=0)
+                nrm = float(np.linalg.norm(mean_emb))
+                state_mean_embs[state] = mean_emb / nrm if nrm > 1e-6 else mean_emb
         else:
-            ious[idx] = 1.0
+            face_id_min = None
+            face_id_mean = None
+            face_ok = True
 
-    bg_delta_l_max = round(max(bg_deltas_l, default=0.0), 3)
-    bg_delta_e_max = round(max(bg_deltas_e, default=0.0), 3)
-    bg_p95_delta_e_max = round(max(bg_p95_deltas_e, default=0.0), 3)
-    torso_delta_e_max = round(max(torso_deltas, default=0.0), 3)
-    bg_ok = (
-        bg_delta_l_max <= bg_delta_l_limit
-        and bg_delta_e_max <= bg_delta_e_limit
-        and bg_p95_delta_e_max <= bg_p95_delta_e_limit
-    )
-    color_ok = bg_ok and torso_delta_e_max <= torso_delta_e_limit
+        state_passed = silhouette_ok and garment_ok and wrist_ok and face_ok
+        per_state[state] = {
+            "passed": state_passed,
+            "silhouette_boundary_iou": round(sil_boundary_iou, 4),
+            "silhouette_min_iou": round(sil_min_iou, 4),
+            "silhouette_ok": silhouette_ok,
+            "garment_delta_e_max": round(garment_de_max, 3),
+            "garment_texture_sim_min": round(garment_tex_min, 4),
+            "garment_ok": garment_ok,
+            "wrist_p95_delta_e_max": round(wrist_p95_max, 3),
+            "wrist_diff_area_ratio_max": round(wrist_area_max, 4),
+            "wrist_ok": wrist_ok,
+            "face_backend": face_backend,
+            "face_detected": ref_bbox is not None,
+            "face_miss": face_miss,
+            "face_id_cosine_min": round(face_id_min, 4) if face_id_min is not None else None,
+            "face_id_cosine_mean": round(face_id_mean, 4) if face_id_mean is not None else None,
+            "face_ok": face_ok,
+            "per_frame_face": per_frame_face,
+        }
 
-    boundary_iou_keys = [k for k in (1, n - 2) if k in ious]
-    if not boundary_iou_keys:
-        boundary_iou_keys = [indices[0], indices[-1]]
-    silhouette_iou_boundary = round(min(ious[k] for k in boundary_iou_keys), 4)
-    silhouette_iou_min = round(min(ious.values()), 4)
-    silhouette_ok = (
-        silhouette_iou_boundary >= silhouette_iou_boundary_threshold
-        and silhouette_iou_min >= silhouette_iou_min_threshold
-    )
+    # Cross-clip pairwise comparison across all clips
+    state_names = list(clips_frames.keys())
+    cross_face_min: float | None = None
+    cross_garment_de_max = 0.0
+    cross_sil_iou_min = 1.0
+    for i in range(len(state_names)):
+        for j in range(i + 1, len(state_names)):
+            sa, sb = state_names[i], state_names[j]
+            if sa in state_mean_embs and sb in state_mean_embs:
+                sim = cosine_similarity(state_mean_embs[sa], state_mean_embs[sb])
+                cross_face_min = sim if cross_face_min is None else min(cross_face_min, sim)
+            de = float(np.linalg.norm(state_garment_labs[sa] - state_garment_labs[sb]))
+            if de > cross_garment_de_max:
+                cross_garment_de_max = de
+            if ref_has_fg and sa in state_boundary_masks and sb in state_boundary_masks:
+                iou = _mask_iou(state_boundary_masks[sa], state_boundary_masks[sb])
+                if iou < cross_sil_iou_min:
+                    cross_sil_iou_min = iou
+
+    cross_face_ok = cross_face_min is None or cross_face_min >= eff_face_thr
+    cross_garment_ok = cross_garment_de_max <= garment_delta_e_limit
+    cross_sil_ok = cross_sil_iou_min >= silhouette_boundary_iou_min
+    cross_ok = cross_face_ok and cross_garment_ok and cross_sil_ok
+    all_passed = cross_ok and all(v["passed"] for v in per_state.values())
+
+    return {
+        "gate": "cross_clip_appearance",
+        "passed": all_passed,
+        "face_backend": face_backend,
+        "face_id_cosine_threshold": eff_face_thr,
+        "ref_bbox": list(ref_bbox) if ref_bbox is not None else None,
+        "cross_clip": {
+            "passed": cross_ok,
+            "min_pairwise_face_cosine": round(cross_face_min, 4) if cross_face_min is not None else None,
+            "max_pairwise_garment_delta_e": round(cross_garment_de_max, 3),
+            "min_pairwise_silhouette_iou": round(cross_sil_iou_min, 4),
+            "face_ok": cross_face_ok,
+            "garment_ok": cross_garment_ok,
+            "silhouette_ok": cross_sil_ok,
+        },
+        "states": per_state,
+    }
+
+
+# =============================================================================
+# Hard Gate 4: Endpoint Pose Return (shoulder / head / hand return to anchor)
+# =============================================================================
+def _shoulder_top_y(mask: np.ndarray, y1: int, y2: int) -> float | None:
+    """Estimate shoulder line height from left/right outer shoulder bands (excluding center head/neck)."""
+    h, w = mask.shape[:2]
+    band = mask[y1:y2, :]
+    if not band.any():
+        return None
+    lx1, lx2 = int(w * 0.12), int(w * 0.40)
+    rx1, rx2 = int(w * 0.60), int(w * 0.88)
+    outer = np.concatenate([band[:, lx1:lx2], band[:, rx1:rx2]], axis=1)
+    has_fg = outer.any(axis=0)
+    if int(has_fg.sum()) < 6:
+        has_fg = band.any(axis=0)
+        if int(has_fg.sum()) < 6:
+            return None
+        top_ys = np.argmax(band[:, has_fg], axis=0) + y1
+        return float(np.median(top_ys))
+    top_ys = np.argmax(outer[:, has_fg], axis=0) + y1
+    return float(np.median(top_ys))
+
+
+def check_pose_return_gate(
+    frames: list[np.ndarray],
+    anchor_ref: np.ndarray,
+    *,
+    allow_heuristic_face: bool = False,
+    face_id_model_root: str | Path | None = None,
+    analyzer: Any | None = None,
+    boundary_ssim_min: float = POSE_RETURN_BOUNDARY_SSIM_MIN,
+    head_center_shift_pct_limit: float = POSE_HEAD_CENTER_SHIFT_PCT_LIMIT,
+    head_scale_diff_pct_limit: float = POSE_HEAD_SCALE_DIFF_PCT_LIMIT,
+    shoulder_shift_pct_limit: float = POSE_SHOULDER_SHIFT_PCT_LIMIT,
+    shoulder_iou_min: float = POSE_SHOULDER_IOU_MIN,
+    hand_zone_iou_min: float = POSE_HAND_ZONE_IOU_MIN,
+    hand_zone_mad_limit: float = POSE_HAND_ZONE_MAD_LIMIT,
+) -> dict[str, Any]:
+    """Gate 4: Verify head position, shoulder line, and hand position naturally return to anchor."""
+    n = len(frames)
+    if n < 4:
+        raise InputError("Gate 4 (pose_return) requires at least 4 frames")
+    if anchor_ref.shape[:2] != frames[0].shape[:2]:
+        anchor_ref = cv2.resize(
+            anchor_ref,
+            (frames[0].shape[1], frames[0].shape[0]),
+            interpolation=cv2.INTER_LANCZOS4,
+        )
+
+    h, w = anchor_ref.shape[:2]
+    head_ssim = float(ssim_rgb(frames[1], anchor_ref))
+    tail_ssim = float(ssim_rgb(frames[-2], anchor_ref))
+    boundary_ssim_ok = head_ssim >= boundary_ssim_min and tail_ssim >= boundary_ssim_min
+
+    # Evaluate near-endpoint return frames (excluding hard-locked f[0] / f[-1])
+    check_indices = sorted({i for i in (1, 2, n - 3, n - 2) if 0 < i < n - 1})
+
+    # Head position check
+    face_analyzer = analyzer
+    if not allow_heuristic_face and face_analyzer is None:
+        face_analyzer = get_face_analyzer(model_root=face_id_model_root)
 
     if not allow_heuristic_face:
         ref_det = analyze_primary_face(anchor_ref, analyzer=face_analyzer)
         ref_face = ref_det.bbox if ref_det is not None else None
-        ref_emb = ref_det.embedding if ref_det is not None else None
     else:
-        ref_face = detect_face_bbox(anchor_ref)
-        ref_emb = _face_identity_embedding(anchor_ref, ref_face) if ref_face is not None else None
+        ref_face = _detect_face_bbox(anchor_ref)
 
-    per_frame_records: list[dict[str, Any]] = []
-    if ref_face is not None and ref_emb is not None:
-        rcx = (ref_face[0] + ref_face[2]) / 2.0
-        rcy = (ref_face[1] + ref_face[3]) / 2.0
+    max_head_shift_pct = 0.0
+    max_head_scale_pct = 0.0
+    head_miss = 0
+    if ref_face is not None:
+        rcx = 0.5 * (ref_face[0] + ref_face[2])
+        rcy = 0.5 * (ref_face[1] + ref_face[3])
         rw = max(1.0, float(ref_face[2] - ref_face[0]))
         rh = max(1.0, float(ref_face[3] - ref_face[1]))
-        ref_aspect = rw / rh
-        ref_face_lab, ref_face_p90_l = _face_skin_lab_stats(anchor_ref, ref_face)
-
-        cosines: list[float] = []
-        face_dls: list[float] = []
-        face_p90_dls: list[float] = []
-        face_des: list[float] = []
-        aspect_diffs: list[float] = []
-        boundary_scale_diffs: list[float] = []
-        boundary_center_shifts: list[float] = []
-        all_scale_diffs: list[float] = []
-        all_center_shifts: list[float] = []
-        face_miss = 0
-
-        for idx in indices:
-            bdl, bde, bp95 = per_frame_bg[idx]
+        for idx in check_indices:
             if not allow_heuristic_face:
                 det = analyze_primary_face(frames[idx], analyzer=face_analyzer)
                 fbox = det.bbox if det is not None else None
-                emb = det.embedding if det is not None else None
             else:
-                fbox = detect_face_bbox(frames[idx])
-                emb = _face_identity_embedding(frames[idx], fbox) if fbox is not None else None
-
-            if fbox is None or emb is None:
-                face_miss += 1
-                per_frame_records.append(
-                    {
-                        "frame": idx,
-                        "bbox": None,
-                        "face_id_cosine": None,
-                        "face_lab_delta_l": None,
-                        "face_highlight_delta_l": None,
-                        "face_lab_delta_e": None,
-                        "face_aspect_diff_pct": None,
-                        "bg_lab_delta_l": round(bdl, 3),
-                        "bg_lab_delta_e": round(bde, 3),
-                        "bg_p95_delta_e": round(bp95, 3),
-                        "frame_ok": False,
-                    }
-                )
+                fbox = _detect_face_bbox(frames[idx])
+            if fbox is None:
+                head_miss += 1
                 continue
-
-            sim = cosine_similarity(ref_emb, emb)
-            cosines.append(sim)
-            fcx = (fbox[0] + fbox[2]) / 2.0
-            fcy = (fbox[1] + fbox[3]) / 2.0
+            fcx = 0.5 * (fbox[0] + fbox[2])
+            fcy = 0.5 * (fbox[1] + fbox[3])
             fw = max(1.0, float(fbox[2] - fbox[0]))
             fh = max(1.0, float(fbox[3] - fbox[1]))
-            scale_diff = abs(0.5 * (fw / rw + fh / rh) - 1.0) * 100.0
-            center_shift = float(np.hypot(fcx - rcx, fcy - rcy)) / max(1.0, float(min(w, h))) * 100.0
-            aspect_diff = ((fw / fh) / ref_aspect - 1.0) * 100.0
-            all_scale_diffs.append(scale_diff)
-            all_center_shifts.append(center_shift)
-            aspect_diffs.append(abs(aspect_diff))
-            if idx in (1, n - 2):
-                boundary_scale_diffs.append(scale_diff)
-                boundary_center_shifts.append(center_shift)
-
-            f_lab, f_p90_l = _face_skin_lab_stats(frames[idx], fbox)
-            fdl_signed = float(f_lab[0] - ref_face_lab[0])
-            fp90_signed = float(f_p90_l - ref_face_p90_l)
-            fde = float(np.linalg.norm(f_lab - ref_face_lab))
-            face_dls.append(abs(fdl_signed))
-            face_p90_dls.append(abs(fp90_signed))
-            face_des.append(fde)
-
-            frame_ok = (
-                sim >= effective_face_threshold
-                and abs(fdl_signed) <= face_lab_delta_l_limit
-                and abs(fp90_signed) <= face_highlight_delta_l_limit
-                and fde <= face_lab_delta_e_limit
-                and abs(aspect_diff) <= face_aspect_diff_pct_limit
-                and bdl <= bg_delta_l_limit
-                and bde <= bg_delta_e_limit
-                and bp95 <= bg_p95_delta_e_limit
-            )
-            per_frame_records.append(
-                {
-                    "frame": idx,
-                    "bbox": list(fbox),
-                    "face_id_cosine": round(sim, 4),
-                    "face_lab_delta_l": round(fdl_signed, 3),
-                    "face_highlight_delta_l": round(fp90_signed, 3),
-                    "face_lab_delta_e": round(fde, 3),
-                    "face_aspect_diff_pct": round(aspect_diff, 3),
-                    "bg_lab_delta_l": round(bdl, 3),
-                    "bg_lab_delta_e": round(bde, 3),
-                    "bg_p95_delta_e": round(bp95, 3),
-                    "frame_ok": frame_ok,
-                }
-            )
-
-        face_id_min = round(min(cosines), 4) if cosines else 0.0
-        face_id_mean = round(float(np.mean(cosines)), 4) if cosines else 0.0
-        face_dl_max = round(max(face_dls, default=0.0), 3)
-        face_p90_dl_max = round(max(face_p90_dls, default=0.0), 3)
-        face_de_max = round(max(face_des, default=0.0), 3)
-        face_aspect_max = round(max(aspect_diffs, default=0.0), 3)
-        max_b_scale = round(max(boundary_scale_diffs, default=0.0), 3)
-        max_b_shift = round(max(boundary_center_shifts, default=0.0), 3)
-        max_all_scale = round(max(all_scale_diffs, default=0.0), 3)
-        max_all_shift = round(max(all_center_shifts, default=0.0), 3)
-
-        face_exposure_ok = (
-            face_dl_max <= face_lab_delta_l_limit
-            and face_p90_dl_max <= face_highlight_delta_l_limit
-            and face_de_max <= face_lab_delta_e_limit
+            shift_pct = float(np.hypot(fcx - rcx, fcy - rcy)) / max(1.0, float(min(w, h))) * 100.0
+            scale_pct = abs(0.5 * (fw / rw + fh / rh) - 1.0) * 100.0
+            max_head_shift_pct = max(max_head_shift_pct, shift_pct)
+            max_head_scale_pct = max(max_head_scale_pct, scale_pct)
+        head_ok = (
+            head_miss == 0
+            and max_head_shift_pct <= head_center_shift_pct_limit
+            and max_head_scale_pct <= head_scale_diff_pct_limit
         )
-        face_geometry_ok = (
-            face_aspect_max <= face_aspect_diff_pct_limit
-            and max_b_scale <= boundary_scale_diff_pct_limit
-            and max_b_shift <= boundary_center_shift_pct_limit
-        )
-        face_ok = (
-            len(cosines) > 0
-            and face_miss <= 1
-            and face_id_min >= effective_face_threshold
-            and face_exposure_ok
-            and face_geometry_ok
-        )
-        face_report: dict[str, Any] = {
-            "backend": face_backend,
-            "face_id_cosine_threshold": effective_face_threshold,
-            "face_detected": True,
-            "ref_bbox": list(ref_face),
-            "sampled_frames": indices,
-            "face_miss": face_miss,
-            "face_id_cosine_min": face_id_min,
-            "face_id_cosine_mean": face_id_mean,
-            "face_lab_delta_l_max": face_dl_max,
-            "face_highlight_delta_l_max": face_p90_dl_max,
-            "face_lab_delta_e_max": face_de_max,
-            "face_aspect_diff_pct_max": face_aspect_max,
-            "boundary_face_scale_diff_pct": max_b_scale,
-            "boundary_face_center_shift_pct": max_b_shift,
-            "max_face_scale_diff_pct": max_all_scale,
-            "max_face_center_shift_pct": max_all_shift,
-            "face_exposure_ok": face_exposure_ok,
-            "face_geometry_ok": face_geometry_ok,
-            "face_ok": face_ok,
-        }
     else:
-        for idx in indices:
-            bdl, bde, bp95 = per_frame_bg[idx]
-            per_frame_records.append(
-                {
-                    "frame": idx,
-                    "bbox": None,
-                    "face_id_cosine": None,
-                    "face_lab_delta_l": None,
-                    "face_highlight_delta_l": None,
-                    "face_lab_delta_e": None,
-                    "face_aspect_diff_pct": None,
-                    "bg_lab_delta_l": round(bdl, 3),
-                    "bg_lab_delta_e": round(bde, 3),
-                    "bg_p95_delta_e": round(bp95, 3),
-                    "frame_ok": (
-                        bdl <= bg_delta_l_limit
-                        and bde <= bg_delta_e_limit
-                        and bp95 <= bg_p95_delta_e_limit
-                    ),
-                }
-            )
-        face_report = {
-            "backend": face_backend,
-            "face_id_cosine_threshold": effective_face_threshold,
-            "face_detected": False,
-            "ref_bbox": None,
-            "sampled_frames": indices,
-            "face_miss": 0,
-            "face_id_cosine_min": None,
-            "face_id_cosine_mean": None,
-            "face_lab_delta_l_max": 0.0,
-            "face_highlight_delta_l_max": 0.0,
-            "face_lab_delta_e_max": 0.0,
-            "face_aspect_diff_pct_max": 0.0,
-            "boundary_face_scale_diff_pct": 0.0,
-            "boundary_face_center_shift_pct": 0.0,
-            "max_face_scale_diff_pct": 0.0,
-            "max_face_center_shift_pct": 0.0,
-            "face_exposure_ok": True,
-            "face_geometry_ok": True,
-            "face_ok": True,
-        }
+        head_ok = True
 
-    consistency_ok = pre_overwrite_ok and color_ok and silhouette_ok and bool(face_report["face_ok"])
+    # Shoulder line & hand zone return checks
+    ref_lab = _bgr_to_cie_lab(anchor_ref)
+    ref_bg_lab = _bg_region_mean_lab(ref_lab)
+    ref_mask = _foreground_mask(anchor_ref, ref_bg_lab)
+    ref_has_fg = bool(ref_mask.any())
+
+    if ref_face is not None:
+        fh = max(1, ref_face[3] - ref_face[1])
+        sh_y1 = min(h - 8, max(0, int(round(ref_face[3] - fh * 0.10))))
+        sh_y2 = min(h, max(sh_y1 + 8, int(round(ref_face[3] + fh * 0.75))))
+    else:
+        sh_y1, sh_y2 = int(h * 0.22), int(h * 0.50)
+    hand_y1, hand_y2 = int(h * 0.48), int(h * 0.92)
+
+    ref_sh_y = _shoulder_top_y(ref_mask, sh_y1, sh_y2) if ref_has_fg else None
+    ref_sh_band = ref_mask[sh_y1:sh_y2, :]
+    ref_hand_band = ref_mask[hand_y1:hand_y2, :]
+    ref_hand_bgr = anchor_ref[hand_y1:hand_y2, :]
+
+    max_sh_shift_pct = 0.0
+    min_sh_iou = 1.0
+    min_hand_iou = 1.0
+    max_hand_mad = 0.0
+
+    for idx in check_indices:
+        cur_mask = _foreground_mask(frames[idx], ref_bg_lab)
+        if ref_has_fg:
+            cur_sh_y = _shoulder_top_y(cur_mask, sh_y1, sh_y2)
+            if ref_sh_y is not None and cur_sh_y is not None:
+                sh_shift_pct = abs(cur_sh_y - ref_sh_y) / max(1.0, float(h)) * 100.0
+                max_sh_shift_pct = max(max_sh_shift_pct, sh_shift_pct)
+            min_sh_iou = min(min_sh_iou, _mask_iou(cur_mask[sh_y1:sh_y2, :], ref_sh_band))
+            min_hand_iou = min(min_hand_iou, _mask_iou(cur_mask[hand_y1:hand_y2, :], ref_hand_band))
+        max_hand_mad = max(max_hand_mad, float(mad_rgb(frames[idx][hand_y1:hand_y2, :], ref_hand_bgr)))
+
+    shoulder_ok = max_sh_shift_pct <= shoulder_shift_pct_limit and min_sh_iou >= shoulder_iou_min
+    hand_ok = min_hand_iou >= hand_zone_iou_min and max_hand_mad <= hand_zone_mad_limit
+
+    passed = boundary_ssim_ok and head_ok and shoulder_ok and hand_ok
     return {
-        "pre_overwrite_ssim_head": pre_ssim_head,
-        "pre_overwrite_ssim_tail": pre_ssim_tail,
-        "pre_overwrite_ok": pre_overwrite_ok,
-        "bg_lab_delta_l_max": bg_delta_l_max,
-        "bg_lab_delta_e_max": bg_delta_e_max,
-        "bg_p95_delta_e_max": bg_p95_delta_e_max,
-        "bg_ok": bg_ok,
-        "torso_lab_delta_e_max": torso_delta_e_max,
-        "color_ok": color_ok,
-        "silhouette_iou_boundary": silhouette_iou_boundary,
-        "silhouette_iou_min": silhouette_iou_min,
-        "silhouette_ok": silhouette_ok,
-        "face": face_report,
-        "per_frame": per_frame_records,
-        "consistency_ok": consistency_ok,
+        "gate": "pose_return",
+        "passed": passed,
+        "checked_frames": check_indices,
+        "head_boundary_ssim": round(head_ssim, 6),
+        "tail_boundary_ssim": round(tail_ssim, 6),
+        "boundary_ssim_ok": boundary_ssim_ok,
+        "head_detected": ref_face is not None,
+        "head_miss": head_miss,
+        "head_center_shift_pct_max": round(max_head_shift_pct, 3),
+        "head_scale_diff_pct_max": round(max_head_scale_pct, 3),
+        "head_ok": head_ok,
+        "shoulder_shift_pct_max": round(max_sh_shift_pct, 3),
+        "shoulder_iou_min": round(min_sh_iou, 4),
+        "shoulder_ok": shoulder_ok,
+        "hand_zone_iou_min": round(min_hand_iou, 4),
+        "hand_zone_mad_max": round(max_hand_mad, 4),
+        "hand_ok": hand_ok,
     }
 
 
+# =============================================================================
+# Visual Audit Sheet & Mechanical / Lip-Sync Helpers
+# =============================================================================
 def render_face_audit_sheet(
     anchor: np.ndarray,
     anchor_bbox: tuple[int, int, int, int] | None,
@@ -569,7 +855,7 @@ def render_face_audit_sheet(
     tile_size: int = 256,
     cols: int = 6,
 ) -> Path:
-    """Render a 1:1 face close-up audit contact sheet with per-frame ID/dL/dE/BG overlays."""
+    """Render a 1:1 face close-up audit sheet with Face-ID and mid-sharpness annotations."""
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     footer_h = 44
@@ -578,13 +864,7 @@ def render_face_audit_sheet(
     pad = 8
 
     all_entries: list[dict[str, Any]] = [
-        {
-            "label": "ANCHOR",
-            "frame": anchor,
-            "bbox": anchor_bbox,
-            "is_anchor": True,
-            "ok": True,
-        }
+        {"label": "ANCHOR", "frame": anchor, "bbox": anchor_bbox, "is_anchor": True, "ok": True}
     ] + list(tiles)
 
     n = len(all_entries)
@@ -616,31 +896,23 @@ def render_face_audit_sheet(
 
         label = str(entry.get("label", ""))
         if is_anchor:
-            line1 = f"{label} (canonical ref)"
-            line2 = "ID:1.000  dL:0.0  dE:0.0"
+            line1 = f"{label} (1080p anchor)"
+            line2 = "ID:1.000  Sharp:100%"
         else:
             sim = entry.get("face_id_cosine")
-            ar = entry.get("face_aspect_diff_pct")
-            dl = entry.get("face_lab_delta_l")
-            p90 = entry.get("face_highlight_delta_l")
-            de = entry.get("face_lab_delta_e")
-            bg = entry.get("bg_p95_delta_e")
-            sim_s = f"{sim:.3f}" if sim is not None else "MISS"
-            ar_s = f"{ar:+.1f}%" if ar is not None else "-"
-            dl_s = f"{dl:+.1f}" if dl is not None else "-"
-            p90_s = f"{p90:+.1f}" if p90 is not None else "-"
-            de_s = f"{de:.1f}" if de is not None else "-"
-            bg_s = f"{bg:.1f}" if bg is not None else "-"
+            sharp = entry.get("sharpness_ratio")
+            sim_s = f"{sim:.3f}" if sim is not None else "N/A"
+            sharp_s = f"{sharp * 100:.0f}%" if sharp is not None else "-"
             tag = "OK" if ok else "FAIL"
-            line1 = f"{label} [{tag}] ID:{sim_s} AR:{ar_s}"
-            line2 = f"dL:{dl_s} p90:{p90_s} dE:{de_s} BG:{bg_s}"
+            line1 = f"{label} [{tag}]"
+            line2 = f"ID:{sim_s}  Sharp:{sharp_s}"
 
         cv2.putText(
             tile,
             line1[:34],
             (6, tile_size + 16),
             cv2.FONT_HERSHEY_SIMPLEX,
-            0.39,
+            0.40,
             (240, 244, 248) if ok or is_anchor else (120, 140, 255),
             1,
             cv2.LINE_AA,
@@ -650,7 +922,7 @@ def render_face_audit_sheet(
             line2[:36],
             (6, tile_size + 34),
             cv2.FONT_HERSHEY_SIMPLEX,
-            0.37,
+            0.38,
             (190, 200, 210),
             1,
             cv2.LINE_AA,
@@ -661,81 +933,7 @@ def render_face_audit_sheet(
     return out
 
 
-def audit_video_consistency(
-    video_path: str | Path,
-    anchor_path: str | Path | None,
-    audit_sheet_out: str | Path,
-    *,
-    sample_indices: list[int] | None = None,
-    allow_heuristic_face: bool = False,
-    face_id_model_root: str | Path | None = None,
-) -> dict[str, Any]:
-    """Run real Face-ID + exposure/BG consistency gate on any video and write 1:1 audit sheet."""
-    frames = read_frames(video_path)
-    if len(frames) < 3:
-        raise InputError(f"video has fewer than 3 frames: {video_path}")
-    if anchor_path is not None:
-        anchor = cv2.imread(str(anchor_path), cv2.IMREAD_COLOR)
-        if anchor is None:
-            raise InputError(f"cannot read anchor: {anchor_path}")
-    else:
-        anchor = frames[0].copy()
-
-    indices = (
-        sorted({i for i in sample_indices if 0 <= i < len(frames)})
-        if sample_indices is not None
-        else _dense_sample_indices(len(frames), include_endpoints=True)
-    )
-    cons = consistency_metrics(
-        frames,
-        anchor,
-        allow_heuristic_face=allow_heuristic_face,
-        face_id_model_root=face_id_model_root,
-        sample_indices=indices,
-    )
-    ref_bbox = cons["face"].get("ref_bbox")
-    tiles = []
-    for rec in cons["per_frame"]:
-        fidx = int(rec["frame"])
-        tiles.append(
-            {
-                "label": f"f{fidx}",
-                "frame": frames[fidx],
-                "bbox": rec.get("bbox"),
-                "face_id_cosine": rec.get("face_id_cosine"),
-                "face_lab_delta_l": rec.get("face_lab_delta_l"),
-                "face_highlight_delta_l": rec.get("face_highlight_delta_l"),
-                "face_lab_delta_e": rec.get("face_lab_delta_e"),
-                "face_aspect_diff_pct": rec.get("face_aspect_diff_pct"),
-                "bg_p95_delta_e": rec.get("bg_p95_delta_e"),
-                "ok": bool(rec.get("frame_ok")),
-            }
-        )
-    sheet = render_face_audit_sheet(
-        anchor,
-        tuple(ref_bbox) if ref_bbox else None,
-        tiles,
-        audit_sheet_out,
-    )
-    return {
-        "status": "PASS" if cons["consistency_ok"] else "FAIL",
-        "video": str(Path(video_path).resolve()),
-        "anchor": str(Path(anchor_path).resolve()) if anchor_path else "frame_0",
-        "frame_count": len(frames),
-        "face_audit_sheet": str(sheet.resolve()),
-        "consistency": cons,
-    }
-
-
-def splice_boundaries_are_keyframes(
-    keyframes: list[int], frames: int, segment_count: int
-) -> bool:
-    """True when every concatenated segment starts on a keyframe.
-
-    ffmpeg versions differ on whether an already-keyframed final source frame is
-    re-marked after `-c copy` concat. The lossless-concat invariant is that each
-    segment boundary is seekable, not a fixed number of keyframes per segment.
-    """
+def splice_boundaries_are_keyframes(keyframes: list[int], frames: int, segment_count: int) -> bool:
     if frames <= 0 or segment_count <= 0:
         return False
     boundaries = {index * frames for index in range(segment_count)}
@@ -866,12 +1064,12 @@ def verify_pack(
     width: int = 1080,
     height: int = 1920,
     skip_lipsync_cv: bool = False,
-    skip_consistency: bool = False,
     allow_heuristic_face: bool = False,
     face_id_model_root: str | Path | None = None,
     make_demo: bool = False,
     preset: str = "medium",
 ) -> dict[str, Any]:
+    """Verify a 9-state 1080p I2V avatar pack against mechanical specs and 4 hard quality gates."""
     pack_dir = Path(pack_dir).expanduser().resolve()
     qa_dir = pack_dir / "qa"
     qa_dir.mkdir(parents=True, exist_ok=True)
@@ -882,14 +1080,14 @@ def verify_pack(
     anchor_ref = _codec_reference(anchor, qa_dir, preset=preset)
 
     face_analyzer = None
-    if not skip_consistency and not allow_heuristic_face:
+    if not allow_heuristic_face:
         face_analyzer = get_face_analyzer(model_root=face_id_model_root)
 
     clips: dict[str, Path] = {}
-    per_state: dict[str, dict[str, Any]] = {}
-    failed_states: list[str] = []
-    audit_tiles: list[dict[str, Any]] = []
-    anchor_ref_bbox: tuple[int, int, int, int] | None = None
+    decoded_by_state: dict[str, list[np.ndarray]] = {}
+    codec_by_state: dict[str, dict[str, bool]] = {}
+    info_by_state: dict[str, Any] = {}
+    kf_by_state: dict[str, list[int]] = {}
     run_cv = (not skip_lipsync_cv) and is_mediapipe_available()
 
     for state in STATE_ORDER:
@@ -902,6 +1100,32 @@ def verify_pack(
         decoded = read_frames(clip)
         if not decoded:
             raise InputError(f"clip decoded zero frames: {clip}")
+        decoded_by_state[state] = decoded
+        codec_by_state[state] = codec
+        info_by_state[state] = info
+        kf_by_state[state] = kf
+
+    # Gate 3: Cross-clip full-body appearance + read-only ArcFace Face-ID
+    gate3_report = check_cross_clip_appearance_gate(
+        decoded_by_state,
+        anchor_ref,
+        allow_heuristic_face=allow_heuristic_face,
+        face_id_model_root=face_id_model_root,
+        analyzer=face_analyzer,
+    )
+    ref_bbox = tuple(gate3_report["ref_bbox"]) if gate3_report.get("ref_bbox") else None
+
+    per_state: dict[str, dict[str, Any]] = {}
+    failed_states: list[str] = []
+    audit_tiles: list[dict[str, Any]] = []
+
+    for state in STATE_ORDER:
+        clip = clips[state]
+        decoded = decoded_by_state[state]
+        codec = codec_by_state[state]
+        info = info_by_state[state]
+        kf = kf_by_state[state]
+
         ssim_first = round(ssim_rgb(decoded[0], anchor_ref), 6)
         ssim_last = round(ssim_rgb(decoded[-1], anchor_ref), 6)
         mad_first = round(mad_rgb(decoded[0], anchor_ref), 5)
@@ -912,6 +1136,20 @@ def verify_pack(
             and mad_first <= MAD_THRESHOLD
             and mad_last <= MAD_THRESHOLD
         )
+
+        # Gate 1: Mid-clip sharpness
+        gate1 = check_mid_sharpness_gate(decoded, anchor_ref, face_bbox=ref_bbox)
+        # Gate 3 (per-state slice)
+        gate3_state = gate3_report["states"][state]
+        # Gate 4: Endpoint pose return
+        gate4 = check_pose_return_gate(
+            decoded,
+            anchor_ref,
+            allow_heuristic_face=allow_heuristic_face,
+            face_id_model_root=face_id_model_root,
+            analyzer=face_analyzer,
+        )
+
         if run_cv:
             lip = lipsync_metrics(decoded, state)
         else:
@@ -928,69 +1166,30 @@ def verify_pack(
                 "max_abs_yaw": 0.0,
                 "lipsync_ready": True,
             }
-        if skip_consistency:
-            consistency = {"skipped": True, "consistency_ok": True}
-            mid_idx = len(decoded) // 2
-            audit_tiles.append(
-                {
-                    "label": f"{state}:f{mid_idx}",
-                    "frame": decoded[mid_idx],
-                    "bbox": None,
-                    "ok": True,
-                }
-            )
-        else:
-            consistency = consistency_metrics(
-                decoded,
-                anchor_ref,
-                allow_heuristic_face=allow_heuristic_face,
-                face_id_model_root=face_id_model_root,
-                analyzer=face_analyzer,
-            )
-            if anchor_ref_bbox is None and consistency["face"].get("ref_bbox"):
-                anchor_ref_bbox = tuple(consistency["face"]["ref_bbox"])
-            pf = consistency.get("per_frame", [])
-            if pf:
-                # Pick head, worst/mid, and tail sampled frames for 1:1 visual audit
-                pick_indices = [0, len(pf) // 2, len(pf) - 1]
-                # Also include worst ArcFace frame if different from mid
-                scored = [
-                    (i, rec["face_id_cosine"])
-                    for i, rec in enumerate(pf)
-                    if rec.get("face_id_cosine") is not None
-                ]
-                if scored:
-                    worst_i = min(scored, key=lambda item: item[1])[0]
-                    pick_indices[1] = worst_i
-                seen_pf: set[int] = set()
-                for pi in pick_indices:
-                    if pi in seen_pf:
-                        continue
-                    seen_pf.add(pi)
-                    rec = pf[pi]
-                    fidx = int(rec["frame"])
-                    audit_tiles.append(
-                        {
-                            "label": f"{state}:f{fidx}",
-                            "frame": decoded[fidx],
-                            "bbox": rec.get("bbox"),
-                            "face_id_cosine": rec.get("face_id_cosine"),
-                            "face_lab_delta_l": rec.get("face_lab_delta_l"),
-                            "face_highlight_delta_l": rec.get("face_highlight_delta_l"),
-                            "face_lab_delta_e": rec.get("face_lab_delta_e"),
-                            "face_aspect_diff_pct": rec.get("face_aspect_diff_pct"),
-                            "bg_p95_delta_e": rec.get("bg_p95_delta_e"),
-                            "ok": bool(rec.get("frame_ok")),
-                        }
-                    )
+
         passed = (
             all(codec.values())
             and seam_ok
+            and bool(gate1["passed"])
+            and bool(gate3_state["passed"])
+            and bool(gate4["passed"])
             and bool(lip.get("lipsync_ready"))
-            and bool(consistency.get("consistency_ok"))
         )
         if not passed:
             failed_states.append(state)
+
+        worst_idx = int(gate1["worst_frame"])
+        audit_tiles.append(
+            {
+                "label": f"{state}:f{worst_idx}",
+                "frame": decoded[worst_idx],
+                "bbox": ref_bbox,
+                "face_id_cosine": gate3_state.get("face_id_cosine_min"),
+                "sharpness_ratio": gate1["min_ratio"],
+                "ok": passed,
+            }
+        )
+
         per_state[state] = {
             "path": str(clip),
             "sha256": sha256_file(clip),
@@ -1002,11 +1201,16 @@ def verify_pack(
             "anchor_mad_first": mad_first,
             "anchor_mad_last": mad_last,
             "seam_ok": seam_ok,
-            "consistency": consistency,
+            "gates": {
+                "mid_sharpness": gate1,
+                "appearance": gate3_state,
+                "pose_return": gate4,
+            },
             "lipsync": lip,
             "status": "PASS" if passed else "FAIL",
         }
 
+    # Gate 2: 12-segment lossless splice + +/-12f transition ghosting & residual check
     splice_path = qa_dir / "splice_verify.mp4"
     sequence = [clips[s] for s in SPLICE_SEQUENCE]
     try:
@@ -1017,17 +1221,17 @@ def verify_pack(
             splice_keyframes, frames, len(SPLICE_SEQUENCE)
         )
         cut_metrics = []
-        for i in range(len(sequence) - 1):
-            a = read_frames(sequence[i])[-1]
-            b = read_frames(sequence[i + 1])[0]
-            cut_metrics.append(
-                {
-                    "from": SPLICE_SEQUENCE[i],
-                    "to": SPLICE_SEQUENCE[i + 1],
-                    "cut_ssim": round(ssim_rgb(a, b), 6),
-                    "cut_mad": round(mad_rgb(a, b), 5),
-                }
+        for i in range(len(SPLICE_SEQUENCE) - 1):
+            sa = SPLICE_SEQUENCE[i]
+            sb = SPLICE_SEQUENCE[i + 1]
+            g2 = check_transition_ghosting_gate(
+                decoded_by_state[sa],
+                decoded_by_state[sb],
+                anchor_ref,
+                window_frames=TRANSITION_WINDOW_FRAMES,
             )
+            cut_metrics.append({"from": sa, "to": sb, **g2})
+
         cut_ssims = [c["cut_ssim"] for c in cut_metrics]
         splice_report: dict[str, Any] = {
             "path": str(splice_path),
@@ -1039,33 +1243,46 @@ def verify_pack(
             "cuts": cut_metrics,
             "min_cut_ssim": min(cut_ssims) if cut_ssims else 0.0,
             "max_cut_mad": max((c["cut_mad"] for c in cut_metrics), default=0.0),
+            "max_ghost_score": max((c["max_ghost_score"] for c in cut_metrics), default=0.0),
             "lossless_concat_ok": (
                 splice_info.nb_frames == len(SPLICE_SEQUENCE) * frames and boundary_keyframes_ok
             ),
-            "cut_gate_ok": (
-                all(c["cut_ssim"] >= SSIM_THRESHOLD for c in cut_metrics)
-                and all(c["cut_mad"] <= MAD_THRESHOLD for c in cut_metrics)
-            ),
+            "cut_gate_ok": all(bool(c["passed"]) for c in cut_metrics),
         }
     except Exception as exc:
-        splice_report = {"status": "FAIL", "error": str(exc)}
+        splice_report = {"status": "FAIL", "error": str(exc), "lossless_concat_ok": False, "cut_gate_ok": False}
 
-    items = [(state, read_frames(clips[state])[frames // 2]) for state in STATE_ORDER]
+    items = [(state, decoded_by_state[state][frames // 2]) for state in STATE_ORDER]
     sheet_path = contact_sheet(items, qa_dir / "seam_contact_sheet.png")
     face_audit_path = render_face_audit_sheet(
         anchor_ref,
-        anchor_ref_bbox,
+        ref_bbox,
         audit_tiles,
         qa_dir / "face_audit_sheet.png",
     )
 
+    gate1_ok = all(bool(v["gates"]["mid_sharpness"]["passed"]) for v in per_state.values())
+    gate2_ok = bool(splice_report.get("cut_gate_ok"))
+    gate3_ok = bool(gate3_report["passed"])
+    gate4_ok = all(bool(v["gates"]["pose_return"]["passed"]) for v in per_state.values())
+
+    failed_gates: list[str] = []
+    if not gate1_ok:
+        failed_gates.append("gate1_mid_sharpness")
+    if not gate2_ok:
+        failed_gates.append("gate2_transition_ghosting")
+    if not gate3_ok:
+        failed_gates.append("gate3_cross_clip_appearance")
+    if not gate4_ok:
+        failed_gates.append("gate4_pose_return")
+
     all_ok = (
         not failed_states
+        and not failed_gates
         and bool(splice_report.get("lossless_concat_ok"))
-        and bool(splice_report.get("cut_gate_ok"))
     )
     report: dict[str, Any] = {
-        "schema_version": "1.1",
+        "schema_version": "2.0",
         "status": "PASS" if all_ok else "FAIL",
         "pack_dir": str(pack_dir),
         "anchor": {"path": str(anchor_path), "sha256": sha256_file(anchor_path)},
@@ -1082,6 +1299,21 @@ def verify_pack(
             "has_audio": False,
             "b_frames": 0,
         },
+        "hard_gates": {
+            "gate1_mid_sharpness": {"passed": gate1_ok, "threshold": MID_SHARPNESS_MIN_RATIO},
+            "gate2_transition_ghosting": {
+                "passed": gate2_ok,
+                "window_frames": TRANSITION_WINDOW_FRAMES,
+                "max_ghost_score": splice_report.get("max_ghost_score"),
+            },
+            "gate3_cross_clip_appearance": {
+                "passed": gate3_ok,
+                "face_backend": gate3_report["face_backend"],
+                "cross_clip": gate3_report["cross_clip"],
+            },
+            "gate4_pose_return": {"passed": gate4_ok},
+        },
+        "failed_gates": failed_gates,
         "states": per_state,
         "failed_states": failed_states,
         "splice": splice_report,
@@ -1092,91 +1324,23 @@ def verify_pack(
             "min_anchor_ssim": min(
                 min(v["anchor_ssim_first"], v["anchor_ssim_last"]) for v in per_state.values()
             ),
-            "min_pre_overwrite_ssim": (
-                None
-                if skip_consistency
-                else min(
-                    min(
-                        v["consistency"]["pre_overwrite_ssim_head"],
-                        v["consistency"]["pre_overwrite_ssim_tail"],
-                    )
+            "min_mid_sharpness_ratio": min(
+                v["gates"]["mid_sharpness"]["min_ratio"] for v in per_state.values()
+            ),
+            "max_transition_ghost_score": splice_report.get("max_ghost_score"),
+            "face_id_backend": gate3_report["face_backend"],
+            "min_face_id_cosine": min(
+                (
+                    v["gates"]["appearance"]["face_id_cosine_min"]
                     for v in per_state.values()
-                )
+                    if v["gates"]["appearance"]["face_id_cosine_min"] is not None
+                ),
+                default=None,
             ),
-            "face_id_backend": (
-                None
-                if skip_consistency
-                else next(
-                    (
-                        v["consistency"]["face"].get("backend")
-                        for v in per_state.values()
-                        if isinstance(v["consistency"].get("face"), dict)
-                    ),
-                    None,
-                )
-            ),
-            "min_face_id_cosine": (
-                None
-                if skip_consistency
-                else min(
-                    (
-                        v["consistency"]["face"]["face_id_cosine_min"]
-                        for v in per_state.values()
-                        if v["consistency"]["face"]["face_id_cosine_min"] is not None
-                    ),
-                    default=None,
-                )
-            ),
-            "max_face_lab_delta_l": (
-                None
-                if skip_consistency
-                else max(
-                    v["consistency"]["face"]["face_lab_delta_l_max"]
-                    for v in per_state.values()
-                )
-            ),
-            "max_face_highlight_delta_l": (
-                None
-                if skip_consistency
-                else max(
-                    v["consistency"]["face"]["face_highlight_delta_l_max"]
-                    for v in per_state.values()
-                )
-            ),
-            "max_face_lab_delta_e": (
-                None
-                if skip_consistency
-                else max(
-                    v["consistency"]["face"]["face_lab_delta_e_max"]
-                    for v in per_state.values()
-                )
-            ),
-            "max_face_aspect_diff_pct": (
-                None
-                if skip_consistency
-                else max(
-                    v["consistency"]["face"]["face_aspect_diff_pct_max"]
-                    for v in per_state.values()
-                )
-            ),
-            "max_bg_lab_delta_e": (
-                None
-                if skip_consistency
-                else max(v["consistency"]["bg_lab_delta_e_max"] for v in per_state.values())
-            ),
-            "max_bg_p95_delta_e": (
-                None
-                if skip_consistency
-                else max(v["consistency"]["bg_p95_delta_e_max"] for v in per_state.values())
-            ),
-            "min_silhouette_iou": (
-                None
-                if skip_consistency
-                else min(v["consistency"]["silhouette_iou_min"] for v in per_state.values())
-            ),
-            "consistency_ok": all(
-                bool(v["consistency"].get("consistency_ok")) for v in per_state.values()
-            ),
+            "gate1_mid_sharpness_ok": gate1_ok,
+            "gate2_transition_ghosting_ok": gate2_ok,
+            "gate3_cross_clip_appearance_ok": gate3_ok,
+            "gate4_pose_return_ok": gate4_ok,
             "min_cut_ssim": splice_report.get("min_cut_ssim"),
             "max_cut_mad": splice_report.get("max_cut_mad"),
             "lossless_concat_ok": splice_report.get("lossless_concat_ok"),
