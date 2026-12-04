@@ -56,7 +56,7 @@ def main() -> None:
 @click.argument("image", type=click.Path(exists=True, dir_okay=False))
 @click.option("--mode", type=click.Choice(["photo", "anchor", "state"]), default="photo")
 @click.option("--state", default="idle", help="state id for --mode state")
-@click.option("--skip-cv", is_flag=True, help="skip MediaPipe face/hand checks")
+@click.option("--skip-cv", is_flag=True, help="skip optional MediaPipe face/hand checks")
 def precheck(image: str, mode: str, state: str, skip_cv: bool) -> None:
     """Precheck a source photo, anchor image, or state keyframe."""
 
@@ -118,30 +118,21 @@ def videos(spec_path: str, output_dir: str | None, force: bool, only_states: str
 @click.option("--output-dir", default=None, type=click.Path(file_okay=False))
 @click.option("--reuse-anchor", default=None, type=click.Path(exists=True, dir_okay=False))
 @click.option("--engine", type=click.Choice(SUPPORTED_ENGINES), default=None)
-@click.option("--skip-lipsync-cv", is_flag=True)
-@click.option("--allow-heuristic-face", is_flag=True, help="allow offline HOG+Lab fallback when ArcFace weights are absent")
-@click.option("--face-id-model-root", default=None, type=click.Path(file_okay=False), help="InsightFace cache root containing models/buffalo_l")
 @click.option("--no-demo", is_flag=True)
 def build(
     spec_path: str,
     output_dir: str | None,
     reuse_anchor: str | None,
     engine: str | None,
-    skip_lipsync_cv: bool,
-    allow_heuristic_face: bool,
-    face_id_model_root: str | None,
     no_demo: bool,
 ) -> None:
-    """Normalize, freeze anchor, seam-lock, run 4 hard quality gates, and export 25fps adapter."""
+    """Normalize, freeze anchor, seam-lock, verify ffprobe/keyframe specs, and export 25fps adapter."""
 
     @_guard
     def _run():
         spec = load_spec(spec_path)
         report = Pipeline(spec, output_dir=output_dir).stage_build(
             reuse_anchor=reuse_anchor,
-            skip_lipsync_cv=skip_lipsync_cv,
-            allow_heuristic_face=allow_heuristic_face,
-            face_id_model_root=face_id_model_root,
             make_demo=not no_demo,
             engine=engine,
         )
@@ -155,17 +146,11 @@ def build(
 @click.option("--output-dir", default=None, type=click.Path(file_okay=False))
 @click.option("--only-states", required=True, help="comma-separated states to rebuild")
 @click.option("--engine", type=click.Choice(SUPPORTED_ENGINES), default=None)
-@click.option("--skip-lipsync-cv", is_flag=True)
-@click.option("--allow-heuristic-face", is_flag=True)
-@click.option("--face-id-model-root", default=None, type=click.Path(file_okay=False))
 def rebuild(
     spec_path: str,
     output_dir: str | None,
     only_states: str,
     engine: str | None,
-    skip_lipsync_cv: bool,
-    allow_heuristic_face: bool,
-    face_id_model_root: str | None,
 ) -> None:
     """Rebuild selected states while strictly reusing frozen common_anchor.png."""
 
@@ -175,9 +160,6 @@ def rebuild(
         states = _states(only_states) or []
         report = Pipeline(spec, output_dir=output_dir).stage_rebuild(
             only_states=states,
-            skip_lipsync_cv=skip_lipsync_cv,
-            allow_heuristic_face=allow_heuristic_face,
-            face_id_model_root=face_id_model_root,
             engine=engine,
         )
         _emit(report, 0 if report.get("status") == "PASS" else 3)
@@ -190,21 +172,15 @@ def rebuild(
 @click.option("--anchor", default=None, type=click.Path(exists=True, dir_okay=False))
 @click.option("--prefix", default=None)
 @click.option("--frames", default=96, type=int)
-@click.option("--skip-lipsync-cv", is_flag=True)
-@click.option("--allow-heuristic-face", is_flag=True, help="allow offline HOG+Lab fallback when ArcFace weights are absent")
-@click.option("--face-id-model-root", default=None, type=click.Path(file_okay=False))
 @click.option("--no-demo", is_flag=True)
 def verify(
     pack_dir: str,
     anchor: str | None,
     prefix: str | None,
     frames: int,
-    skip_lipsync_cv: bool,
-    allow_heuristic_face: bool,
-    face_id_model_root: str | None,
     no_demo: bool,
 ) -> None:
-    """Run mechanical codec/seam checks, 4 hard quality gates, lossless splice, and CV checks."""
+    """Run deterministic ffprobe hard-spec checks and 12-segment lossless splice keyframe verification."""
 
     @_guard
     def _run():
@@ -213,9 +189,6 @@ def verify(
             anchor_path=anchor,
             prefix=prefix,
             frames=frames,
-            skip_lipsync_cv=skip_lipsync_cv,
-            allow_heuristic_face=allow_heuristic_face,
-            face_id_model_root=face_id_model_root,
             make_demo=not no_demo,
         )
         _emit(report, 0 if report.get("status") == "PASS" else 3)
@@ -339,7 +312,7 @@ def bake(
 @main.command()
 @click.option("--spec", "spec_path", default=None, type=click.Path(exists=True, dir_okay=False))
 def doctor(spec_path: str | None) -> None:
-    """Check ffmpeg, ffprobe, configured provider, optional MediaPipe CV, read-only ArcFace, and disk space."""
+    """Check ffmpeg, ffprobe, configured provider, and disk space."""
 
     @_guard
     def _run():

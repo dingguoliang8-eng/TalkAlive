@@ -1,25 +1,21 @@
 # TalkAlive `avatar-pack` CLI
 
-9-state seamless digital human avatar pack builder and **4-hard-gate** QA tool for TalkAlive, designed around **native 1080×1920 start-end-locked I2V** (recommended: Vertex `gemini-omni-1.2-flash` native 1080p) with zero-cost `local_import` and pluggable `http_template` providers.
+Minimalist 9-state seamless digital human avatar pack builder for TalkAlive, combining **native 1080×1920 start-end-locked I2V** (recommended: Vertex `gemini-omni-1.2-flash`), **100% deterministic `ffprobe` / lossless-splice spec checks**, and a **multimodal visual-Agent review loop**.
 
-- Full specification, appearance whitelist / accessory blacklist, 4 hard quality gates, and walkthrough: see [SKILL.md](./SKILL.md).
+- Full specification, appearance whitelist / accessory blacklist, and visual-Agent review workflow: see [SKILL.md](./SKILL.md).
 - Recommended video generation route: **native 1080×1920 start-frame = end-frame locked I2V** (e.g., Vertex `gemini-omni-1.2-flash`) using `avatar_pack/resources/prompts_9states.json`.
 - Default provider: `local_import` (zero external paid dependencies). Real dynamic `idle` clips (`raw/<character_id>_idle.mp4` or `raw/idle.mp4`) are preferred when provided; `synth_idle` is used only as a deterministic fallback.
-- **4 Hard Quality Gates (`verify`)** — any single failure marks the pack `FAIL` for targeted re-roll:
-  1. **Mid-clip Sharpness**: every frame's face Laplacian variance must stay `>= 85%` of the endpoint anchor sharpness.
-  2. **Transition Ghosting (`±12f`)**: inspects `±12` frames around every splice cut for double-edge ghosting and pixel residuals (beyond single-frame cut SSIM/MAD).
-  3. **Cross-Clip Full-Body Appearance**: compares full-body silhouette IoU, garment color/texture, wrist accessory regions (bare wrists, no added watches/jewelry), and read-only ArcFace Face-ID across all clips.
-  4. **Endpoint Pose Return**: verifies head position, shoulder line, and hand position naturally return to the idle anchor near clip endpoints rather than relying on long cross-fades.
-
-## External Models & License Notice (Not Committed to Git)
-
-Large third-party weights are **never** stored in this repository:
-
-| Capability | Model | Default Local Path | Env Override | Upstream License |
-| :--- | :--- | :--- | :--- | :--- |
-| Read-only Face-ID QA (`face_id.py` / `verify`) | InsightFace `buffalo_l` (`det_10g.onnx`, `w600k_r50.onnx`) | `~/.insightface/models/buffalo_l/` | `TALKALIVE_INSIGHTFACE_ROOT` | InsightFace (non-commercial research only) |
-
-> `verify` strictly fails with an actionable error when `buffalo_l` weights are absent rather than silently degrading. Pass `--allow-heuristic-face` only for offline synthetic tests.
+- **Code-layer verification (`verify`) — zero fragile pixel heuristics, zero third-party face-ID weights**:
+  1. `ffprobe` stream & container hard specs: `1080×1920`, `24fps` (`96` frames / `4.00s`), H.264 High, `yuv420p`, `bt709`, `-bf 0`, no audio, `faststart` (`moov` before `mdat`), and dual endpoint keyframes `[0, N-1]`.
+  2. 12-segment lossless concat (`ffmpeg -c copy`) with full boundary keyframe integrity (including `ffprobe 4.4.2` SEI compatibility).
+  3. Clean `qa/splice_verify.mp4` preview + `visual_review_targets` manifest handed directly to a multimodal visual Agent.
+- **Visual-Agent open review & re-roll loop**:
+  - Inspect `anchors/common_anchor.png` alongside per-state clips and `qa/splice_verify.mp4` with a video-capable multimodal Agent (e.g., Gemini) across 4 dimensions:
+    1. Identity & full-clip sharpness (no face drift, no mid-clip blur or sharpness flicker);
+    2. Wardrobe, hairstyle, wrists & accessories (consistent with anchor, bare wrists, no hallucinated watch/jewelry);
+    3. Limb/finger naturalness & direct eye contact into the camera;
+    4. Action completion & smooth splice transitions (natural return to idle, no ghosting/cross-fade/hard jumps).
+  - Re-roll only flagged states (within budget), run `avatar-pack rebuild --only-states <state>`, and proceed to `export-adapter` / `bake` + final human sign-off once all states pass review.
 
 ## Quick Start
 

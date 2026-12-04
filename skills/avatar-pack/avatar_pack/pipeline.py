@@ -11,7 +11,6 @@ from typing import Any
 from .adapter import export_adapter, verify_adapter
 from .anchor import extract_common_anchor, normalize_anchor_image, synth_idle
 from .errors import InputError, QAFailure
-from .face_id import check_face_id_models
 from .manifest import build_manifest
 from .media import normalize_video
 from .precheck import precheck_photo
@@ -20,7 +19,6 @@ from .providers import LocalImportProvider, create_provider
 from .seamlock import DEFAULT_BLEND_FRAMES, seamlock_clip
 from .spec import ACTION_STATES, ProjectSpec, STATE_ORDER
 from .verify import verify_pack
-from .vision import is_mediapipe_available
 
 
 def _atomic_json(path: Path, data: dict[str, Any]) -> None:
@@ -193,10 +191,7 @@ class Pipeline:
         self,
         *,
         reuse_anchor: str | Path | None = None,
-        skip_lipsync_cv: bool = False,
-        allow_heuristic_face: bool = False,
-        face_id_model_root: str | Path | None = None,
-        make_demo: bool = False,
+        make_demo: bool = True,
         engine: str | None = None,
         width: int = 1080,
         height: int = 1920,
@@ -266,7 +261,7 @@ class Pipeline:
                 common_anchor,
                 states=ACTION_STATES,
                 report_out=self.qa_dir / "anchor_report.json",
-                skip_face_check=skip_lipsync_cv,
+                skip_face_check=True,
             )
 
         # 3. Prefer real dynamic idle video; fall back to synth_idle only when no raw idle exists
@@ -287,7 +282,7 @@ class Pipeline:
                 frames=master_frames,
                 fps=24,
                 preset=preset,
-                skip_face_check=skip_lipsync_cv,
+                skip_face_check=True,
             )
 
         # 4. Seam-lock all 8 action clips to common_anchor.png
@@ -301,7 +296,7 @@ class Pipeline:
                 fps=24,
             )
 
-        # 5. Master pack verification against 4 hard quality gates
+        # 5. Deterministic ffprobe spec + lossless splice keyframe verification
         qa_report = verify_pack(
             self.pack_dir,
             anchor_path=common_anchor,
@@ -309,11 +304,7 @@ class Pipeline:
             frames=master_frames,
             width=width,
             height=height,
-            skip_lipsync_cv=skip_lipsync_cv,
-            allow_heuristic_face=allow_heuristic_face,
-            face_id_model_root=face_id_model_root,
             make_demo=make_demo,
-            preset=preset,
         )
 
         # 6. Export & verify 25fps/100f LiveTalking adapter
@@ -361,7 +352,8 @@ class Pipeline:
             "qa": str(self.qa_dir / "qa_report.json"),
             "qa_status": qa_report.get("status"),
             "failed_states": qa_report.get("failed_states", []),
-            "failed_gates": qa_report.get("failed_gates", []),
+            "splice_preview": qa_report.get("splice_preview"),
+            "visual_review_targets": qa_report.get("visual_review_targets"),
             "manifest": str(self.pack_dir / "manifest.json"),
             "adapter": str(self.adapter_dir),
             "adapter_verify": adapter_verify.get("status"),
@@ -371,7 +363,7 @@ class Pipeline:
         }
         self._save_state("build_report", result)
         if qa_report.get("status") != "PASS":
-            raise QAFailure("pack QA failed", details=qa_report)
+            raise QAFailure("pack spec verification failed", details=qa_report)
         if adapter_verify.get("status") != "PASS":
             raise QAFailure("25fps adapter verification failed", details=adapter_verify)
         return result
@@ -380,9 +372,6 @@ class Pipeline:
         self,
         *,
         only_states: list[str],
-        skip_lipsync_cv: bool = False,
-        allow_heuristic_face: bool = False,
-        face_id_model_root: str | Path | None = None,
         engine: str | None = None,
         width: int = 1080,
         height: int = 1920,
@@ -409,7 +398,7 @@ class Pipeline:
                     frames=self.spec.frames,
                     fps=24,
                     preset=preset,
-                    skip_face_check=skip_lipsync_cv,
+                    skip_face_check=True,
                 )
             else:
                 if raw_clip is None:
@@ -443,10 +432,6 @@ class Pipeline:
             frames=self.spec.frames,
             width=width,
             height=height,
-            skip_lipsync_cv=skip_lipsync_cv,
-            allow_heuristic_face=allow_heuristic_face,
-            face_id_model_root=face_id_model_root,
-            preset=preset,
         )
         adapter_manifest = export_adapter(
             self.pack_dir,
@@ -485,21 +470,15 @@ class Pipeline:
             "status": "PASS",
             "rebuilt_states": only_states,
             "qa_status": qa_report["status"],
+            "splice_preview": qa_report.get("splice_preview"),
             "adapter_verify": adapter_verify["status"],
         }
 
     def doctor(self) -> dict[str, Any]:
-        face_id_ok, face_id_dir, face_id_msg = check_face_id_models()
         checks: dict[str, Any] = {
             "ffmpeg": shutil.which("ffmpeg"),
             "ffprobe": shutil.which("ffprobe"),
             "provider": self.provider.doctor(),
-            "mediapipe_optional": {"available": is_mediapipe_available()},
-            "face_id_model": {
-                "available": face_id_ok,
-                "path": str(face_id_dir),
-                "message": face_id_msg,
-            },
             "spec": {
                 "character_id": self.spec.character_id,
                 "provider_kind": self.spec.provider.kind,
