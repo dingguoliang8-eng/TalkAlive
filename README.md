@@ -5,6 +5,7 @@
 ### **Talk with Real Motion — Modular Real-Time Digital Human Runtime**
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-38bdf8.svg?style=flat-square)](LICENSE)
+[![Status](https://img.shields.io/badge/Status-Active%200.x%20Development-f59e0b.svg?style=flat-square)](#-roadmap)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776ab.svg?style=flat-square&logo=python&logoColor=white)](pyproject.toml)
 [![Quickstart](https://img.shields.io/badge/Zero--GPU%20Quickstart-60s-34d399.svg?style=flat-square)](#-60-second-zero-gpu-quickstart)
 [![GPU Verified](https://img.shields.io/badge/RTX%204090%20D-25fps%20WebRTC-76b900.svg?style=flat-square&logo=nvidia&logoColor=white)](#-live-demo)
@@ -13,11 +14,14 @@
 
 **English** | [简体中文](README_ZH.md)
 
-[Live Demo](#-live-demo) · [Why TalkAlive](#-key-highlights--why-talkalive) · [Architecture](#️-system-architecture) · [60s Quickstart](#-60-second-zero-gpu-quickstart) · [Hardware](#-hardware--lip-sync-backend-comparison) · [v2.0 White-Model Evolution](#-next-gen-architecture-v20-3d-white-model--offline-motion-transfer) · [Community](#-community--contributing)
+[Live Demo](#-live-demo) · [Why TalkAlive](#-key-highlights--why-talkalive) · [Architecture](#️-system-architecture) · [60s Quickstart](#-60-second-zero-gpu-quickstart) · [Hardware](#-hardware--lip-sync-backend-comparison) · [Gen-2 White-Model Evolution](#-next-gen-architecture-gen-2-pipeline-3d-white-model--offline-motion-transfer) · [Community](#-community--contributing)
 
 </div>
 
 ---
+
+> [!NOTE]
+> **Active Early Development (`0.x`)**: TalkAlive is under rapid iteration — runtime interfaces, CLI options, and the `avatar-pack` pipeline are actively evolving and may change before a formal `v1.0.0`. Earlier `v1.0.0` / `v1.1.0` tags are preserved as `[Early Preview]` releases so existing links keep working; starting with the upcoming **Gen-2 Avatar Pack (`v0.2.0`)**, releases follow `0.x` semantic versioning until core architecture and avatar-pack specs stabilize.
 
 **TalkAlive** is an **Apache-2.0** modular real-time interactive digital human engine that cleanly decouples **low-latency WebRTC lip-sync streaming**, **LLM-driven `[emo:*]` emotion choreography**, and **6 explicit-allowlist pluggable module slots**:
 
@@ -284,11 +288,11 @@ node --test tests/test_emotion_controller.mjs
 
 ---
 
-## 🚀 Next-Gen Architecture (v2.0): 3D White-Model + Offline Motion Transfer
+## 🚀 Next-Gen Architecture (Gen-2 Pipeline): 3D White-Model + Offline Motion Transfer
 
-While v1.0 solves robotic loop stiffness with 9-state anchored clips and frame-anchor transitions, full-body expressive performances (wide gestures, in-place dancing, expo screens, and **cylindrical holographic display pods**) still challenge pure image-to-video generation with scale drift, foot sliding, out-of-frame cropping, and unpredictable expressions.
+While our Gen-1 baseline solves robotic loop stiffness with 9-state anchored clips and frame-anchor transitions, full-body expressive performances (wide gestures, in-place dancing, expo screens, and **cylindrical holographic display pods**) still challenge pure image-to-video generation with scale drift, foot sliding, out-of-frame cropping, and unpredictable expressions.
 
-**TalkAlive v2.0 decouples motion controllability from real-time interaction: use 3D white/gray models for spatial & skeletal precision, offline motion transfer for photorealistic identity, and keep the online GPU focused purely on low-latency 25fps real-time conversation.**
+**TalkAlive's Gen-2 pipeline decouples motion controllability from real-time interaction: use 3D white/gray models for spatial & skeletal precision, offline motion transfer for photorealistic identity, and keep the online GPU focused purely on low-latency 25fps real-time conversation.**
 
 ```mermaid
 flowchart LR
@@ -306,7 +310,7 @@ flowchart LR
 
 ### Why Evolve to "3D White-Model + Offline Motion Transfer"?
 
-| Engineering Challenge | Direct Image-to-Video (v1.0 Baseline) | 3D White-Model + Offline Motion Transfer (v2.0) |
+| Engineering Challenge | Direct Image-to-Video (Gen-1 Baseline) | 3D White-Model + Offline Motion Transfer (Gen-2 Pipeline) |
 | :--- | :--- | :--- |
 | **Unexpected scale drift** | Hard to constrain tightly | **Locked camera & character proportions in 3D** |
 | **Foot sliding / drift** | Hard to eliminate, amplified in holographic pods | **Skeletal IK + foot-ground coordinate anchoring** |
@@ -315,20 +319,23 @@ flowchart LR
 | **Center-of-gravity & physics** | Implicitly guessed by video models | **MoCap motion library + IK balance constraints** |
 | **Facial expression control** | High randomness across generations | **Gray-model BlendShape expression guidance (verified by QA)** |
 
-> Note: Motion-transfer models do not preserve 100% of 3D control precision verbatim, so v2.0 pairs generation with automated photorealistic QA gates (identity consistency, foot stability, seam continuity, matting edges, and lip-sync cache prep) benchmarked against authorized live-action baselines.
+> Note: Motion-transfer models do not preserve 100% of 3D control precision verbatim, so the Gen-2 pipeline pairs generation with automated photorealistic QA gates (identity consistency, foot stability, seam continuity, matting edges, and lip-sync cache prep) benchmarked against authorized live-action baselines.
 
 ---
 
 ## 🗺️ Roadmap
 
-- [x] **v1.0**: 60s zero-GPU quickstart, Scheme A 9-state choreography, 6 pluggable slots, 5 lip-sync adapters, `avatar-pack` CLI/Skill, RTX 4090 D seamless audiovisual verification
-- [ ] **v1.1**: Built-in `f5_tts` / `qwen3_tts` voice cloning plugins, full-duplex browser VAD barge-in, sharper localized lip-sync & inference acceleration (TensorRT / CUDA Graph)
-- [ ] **v2.0 (White-Model Pipeline & Multi-Form Architecture)**:
+> **Versioning Policy**: TalkAlive follows `0.x` semantic versioning during active iteration (`v0.2.x → v0.3.x → ...`) until core runtime interfaces and avatar-pack specs stabilize for a formal `v1.0.0`.
+
+- [x] **v0.1.x (Early Preview · archived as `v1.0.0` / `v1.1.0` pre-releases)**: 60s zero-GPU quickstart (Windows / macOS / Linux), Scheme A 9-state choreography, 6 pluggable slots, 5 lip-sync adapters, minimalist 1080p `avatar-pack` CLI/Skill + visual-Agent review loop, RTX 4090 D seamless audiovisual verification
+- [ ] **v0.2.0 (Gen-2 Avatar Pack)**: Higher-fidelity Gen-2 avatar pack with native 1080p / face-swap-free offline pipeline, upgraded live demo, and unified `0.x` release packaging
+- [ ] **v0.3.x (Voice, Full-Duplex & Acceleration)**: Built-in `f5_tts` / `qwen3_tts` voice cloning plugins, full-duplex browser VAD barge-in, sharper localized lip-sync & inference acceleration (TensorRT / CUDA Graph)
+- [ ] **v0.4.x+ (Gen-2 White-Model Pipeline & Multi-Form Architecture)**:
   - [ ] **Blender Agent Skill + 3D White/Gray Model Pipeline**: Fixed camera, IK foot anchoring, facial BlendShapes, and continuous `Enter / Loop / Exit / Interrupt` timeline choreography
   - [ ] **Offline Motion Transfer Workflows**: Reusable ComfyUI pipelines for `Wan-Animate-2` / `Wan2.2-Animate` plus matting, upscaling, color calibration, and automated QA scripts
   - [ ] **Holographic Display Pod & Multi-Form Adaptation**: Pure-black `#000000` background transparency tuning, dark-wardrobe lift, and in-place safe-bounds motion packs (`Idle / Listening / Speaking / Happy / Thinking / Dance`)
   - [ ] **Single-GPU Async Multimodal Scheduling**: Priority-isolated queues allowing Function Call async tools (e.g., `Z-Image-Turbo` image generation) without degrading live 25fps conversation or barge-in
-- [ ] **Ecosystem**: Additional royalty-free official avatar packs & PyPI release
+- [ ] **v1.0.0 (GA & Ecosystem)**: Stabilized runtime API & avatar-pack v1 specification, additional royalty-free official avatar packs, and PyPI release
 
 ---
 
@@ -336,7 +343,7 @@ flowchart LR
 
 **TalkAlive is actively evolving — contributions, ideas, and technical discussions are warmly welcome!**
 
-Whether you want to optimize real-time lip-sync quality, build v2.0 3D white-model Blender Skills, test holographic displays, or contribute new ASR/TTS/LLM plugins, feel free to open an **Issue / Pull Request** or connect directly on WeChat:
+Whether you want to optimize real-time lip-sync quality, build Gen-2 3D white-model Blender Skills, test holographic displays, or contribute new ASR/TTS/LLM plugins, feel free to open an **Issue / Pull Request** or connect directly on WeChat:
 
 <div align="center">
 
