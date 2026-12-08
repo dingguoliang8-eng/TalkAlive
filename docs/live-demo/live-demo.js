@@ -15,78 +15,114 @@ const ASSET_BASE_URL = './assets/demo-avatar';
 const MANIFEST_URL = `${ASSET_BASE_URL}/manifest.json`;
 const PROFILE_URL = './config/emotions.default.json';
 
+const EMO_LABELS = {
+  zh: {
+    neutral: '待机',
+    welcome: '欢迎',
+    thinking: '思考',
+    explain: '讲解',
+    happy: '开心',
+    nod: '点头',
+  },
+  en: {
+    neutral: 'Idle',
+    welcome: 'Welcome',
+    thinking: 'Thinking',
+    explain: 'Explain',
+    happy: 'Happy',
+    nod: 'Nod',
+  },
+};
+
+const EMO_STATUS_LABELS = {
+  zh: {
+    neutral: '待机中',
+    welcome: '欢迎致意',
+    thinking: '思考中',
+    explain: '讲解中',
+    happy: '开心互动',
+    nod: '点头认可',
+  },
+  en: {
+    neutral: 'Idle',
+    welcome: 'Welcoming',
+    thinking: 'Thinking',
+    explain: 'Explaining',
+    happy: 'Happy',
+    nod: 'Nodding',
+  },
+};
+
+const EMO_ORDER = ['neutral', 'welcome', 'thinking', 'explain', 'happy', 'nod'];
+
 const I18N = {
   zh: {
     htmlLang: 'zh-CN',
-    pageTitle: 'TalkAlive 在线试玩 — 零安装纯浏览器 9 态数字人演示',
-    tagline: '零后端在线试玩 · 9 态情绪编排',
-    staticMode: '纯浏览器 · 0 后端',
-    linkRepo: 'GitHub 仓库',
-    linkQuickstart: '60s 零显卡启动',
-    linkGpu: 'GPU 实时口型模式',
-    bannerText:
-      '纯静态浏览器试玩模式（无需 Python 后端 / 无需 GPU / 无需 API Key）。点击「开始流式演练」体验 9 态动作切换与 [emo:*] 实时剥离，随时点击「打断」测试 <50ms 秒回 idle。',
-    bannerRehearsal: '▶ 开始流式演练',
-    nineStateTitle: '9 态动作底片直切（自动读取 manifest.json）',
-    fsmTitle: '5 核心情绪 + 可选 thinking（状态机直测）',
-    chatPanelTitle: '流式 [emo:*] 对话演练与字幕净化对比',
-    quickHappy: '做个开心表情',
+    pageTitle: 'TalkAlive — 开源实时数字人引擎在线体验',
+    brandSub: '开源实时数字人引擎 · 纯浏览器零安装体验',
+    linkRepo: '★ GitHub',
+    chatPanelTitle: '和她聊两句，看实时表情与毫秒级打断',
+    devToggleLabel: '开发者透视',
+    inlineRehearsal: '✨ 一键完整演示',
+    quickHappy: '😊 夸夸我',
     quickHappyPrompt: '做个开心的表情，并介绍一下 TalkAlive',
-    quickTime: '查一下当前时间',
+    quickTime: '🕒 查一下时间',
     quickTimePrompt: '帮我查一下当前时间',
-    quickExplain: '讲解 9 态架构',
+    quickExplain: '💡 聊聊原理',
     quickExplainPrompt: '讲解一下 TalkAlive 的 9 态动作与打断机制',
-    inlineRehearsal: '▶ 流式演练',
     rawLabel: '原始 LLM 流（含 [emo:*] 与 Emoji）',
-    cleanLabel: '实时净化字幕（0 泄漏到字幕 / TTS）',
+    cleanLabel: '净化字幕（0 泄漏到字幕 / TTS）',
+    nineStateTitle: '9 态底片直切',
     welcomeHtml:
-      '欢迎体验 <strong>TalkAlive</strong> 纯静态在线试玩页！本页直接复用 <code>web/emotion-controller.js</code> 状态机与 <code>assets/demo-avatar/</code> 9 态底片。所有 <code>[emo:*]</code> 控制标签与 Emoji 都在流式分片阶段被彻底剥离，绝不泄漏到字幕。',
-    chatPlaceholder: '输入中文或英文消息测试本地情绪匹配与流式净化...',
+      '你好！我是 <strong>TalkAlive</strong> 演示数字人。点上方「<strong>✨ 一键完整演示</strong>」或直接发消息，观察我的 9 态动作无缝衔接；说话中途随时点「<strong>⏹ 打断</strong>」，体验毫秒级秒回待机。',
+    chatPlaceholder: '输入想说的话，回车发送...',
     sendBtn: '发送',
     interruptBtn: '⏹ 打断',
-    footerNote: 'TalkAlive · Apache-2.0 · 零权重入仓 · 替换 assets/demo-avatar/ 即可零改动升级 v0.2.0 母包',
-    rehearsalUserMsg: '（本地流式演练：9 态切换 + 工具思考触发 + [emo:*] 实时剥离）',
-    toolStartMsg: '[Tool Start] get_current_time({})',
-    toolTriggerMsg: 'Tool 耗时触发 -> [emo: thinking]',
-    interruptedMsg: '⏹ 已打断流式播报并在 {ms}ms 内立即回到 demo_idle',
+    deployLabel: '喜欢这个效果？60 秒在自己电脑跑起来：',
+    copyBtn: '复制',
+    copiedBtn: '已复制 ✓',
+    linkPinokio: 'Pinokio / 零显卡启动',
+    linkGpu: 'GPU 实时口型部署',
+    rehearsalUserMsg: '演示一下完整的表情切换、思考查工具与打断体验',
+    toolStartMsg: '正在调用时间工具...',
+    toolDoneMsg: '已获取当前时间：{time}',
+    interruptedMsg: '⏹ 已打断播报，{ms}ms 秒回待机',
     ready: '就绪',
-    initError: '静态演示初始化失败',
+    initError: '演示初始化失败',
   },
   en: {
     htmlLang: 'en',
-    pageTitle: 'TalkAlive Live Demo — Zero-Install Browser Playground',
-    tagline: 'Zero-Backend Live Demo · 9-State Motion',
-    staticMode: 'Pure Browser · 0 Backend',
-    linkRepo: 'GitHub Repo',
-    linkQuickstart: '60s Quickstart',
-    linkGpu: 'GPU Lip-Sync Mode',
-    bannerText:
-      'Pure static browser playground (no Python backend, no GPU, no API key). Click "Run Streaming Rehearsal" to test 9-state motion & [emo:*] stripping, or hit Interrupt anytime for <50ms snap back to idle.',
-    bannerRehearsal: '▶ Run Streaming Rehearsal',
-    nineStateTitle: '9-State Direct Clip Switcher (from manifest.json)',
-    fsmTitle: '5 Core Emotions + Optional thinking (FSM Inspector)',
-    chatPanelTitle: 'Simulated Streaming [emo:*] Rehearsal & Sanitizer',
-    quickHappy: 'Happy Intro',
+    pageTitle: 'TalkAlive — Open-Source Realtime Avatar Live Demo',
+    brandSub: 'Open-Source Realtime Avatar · Zero-Install Browser Demo',
+    linkRepo: '★ GitHub',
+    chatPanelTitle: 'Chat to see live 9-state motion & instant barge-in',
+    devToggleLabel: 'Dev Inspector',
+    inlineRehearsal: '✨ Play Full Demo',
+    quickHappy: '😊 Smile & Intro',
     quickHappyPrompt: 'Show a happy expression and briefly introduce TalkAlive!',
-    quickTime: 'Check Time',
+    quickTime: '🕒 Check Time',
     quickTimePrompt: 'Let me check the current time right now.',
-    quickExplain: 'Explain 9-State',
+    quickExplain: '💡 How It Works',
     quickExplainPrompt: 'Explain how TalkAlive 9-state motion and barge-in work.',
-    inlineRehearsal: '▶ Rehearsal',
-    rawLabel: 'Raw LLM Stream (with [emo:*] & Emojis)',
-    cleanLabel: 'Sanitized Live Subtitles (0 Tag/Emoji Leak)',
+    rawLabel: 'Raw LLM Stream ([emo:*] & Emojis)',
+    cleanLabel: 'Sanitized Subtitles (0 Tag Leak)',
+    nineStateTitle: '9-State Direct Clips',
     welcomeHtml:
-      'Welcome to the <strong>TalkAlive</strong> zero-backend browser demo! This page runs the real <code>web/emotion-controller.js</code> state machine over <code>assets/demo-avatar/</code>. Every <code>[emo:*]</code> tag and emoji is stripped mid-stream before reaching subtitles or TTS.',
-    chatPlaceholder: 'Type a message in English or Chinese to test local [emo:*] streaming...',
+      'Hi! I\'m the <strong>TalkAlive</strong> demo avatar. Click <strong>"✨ Play Full Demo"</strong> above or send a message to watch seamless 9-state motion — hit <strong>"⏹ Interrupt"</strong> anytime for instant barge-in.',
+    chatPlaceholder: 'Type a message and press Enter...',
     sendBtn: 'Send',
     interruptBtn: '⏹ Interrupt',
-    footerNote: 'TalkAlive · Apache-2.0 · Zero Weights Bundled · Drop-in compatible with v0.2.0 9-state avatar packs',
-    rehearsalUserMsg: '(Simulated Streaming Rehearsal: 9-state motion + tool thinking + [emo:*] stripping)',
-    toolStartMsg: '[Tool Start] get_current_time({})',
-    toolTriggerMsg: 'Tool latency triggered -> [emo: thinking]',
-    interruptedMsg: '⏹ Interrupted stream and snapped back to demo_idle in {ms}ms',
-    ready: 'ready',
-    initError: 'Failed to initialize static demo',
+    deployLabel: 'Like it? Run it locally in 60s:',
+    copyBtn: 'Copy',
+    copiedBtn: 'Copied ✓',
+    linkPinokio: 'Pinokio / Zero-GPU Start',
+    linkGpu: 'GPU Lip-Sync Deploy',
+    rehearsalUserMsg: 'Run the full motion, tool-thinking, and barge-in demo',
+    toolStartMsg: 'Checking local clock...',
+    toolDoneMsg: 'Local time: {time}',
+    interruptedMsg: '⏹ Interrupted and snapped back to idle in {ms}ms',
+    ready: 'Ready',
+    initError: 'Failed to initialize demo',
   },
 };
 
@@ -94,83 +130,71 @@ const REHEARSAL_SCRIPTS = {
   zh: [
     {
       emo: 'welcome',
-      chunks: ['[emo:we', 'lcome] 👋 ', '你好！欢迎来到 ', 'TalkAlive 纯浏览器在线试玩页。'],
-      delayMs: 120,
+      chunks: ['[emo:we', 'lcome] 👋 ', '你好！欢迎来到 ', 'TalkAlive 在线体验页。'],
     },
     {
       emo: 'explain',
-      chunks: ['[emo:explain] ✨ ', '当前完全不依赖 Python 后端与 GPU，', '所有 9 态动作与状态机都在你的浏览器本地实时运行。'],
-      delayMs: 120,
+      chunks: ['[emo:explain] ✨ ', '不用装环境也不用显卡，', '现在你看到的 9 态动作编排完全运行在浏览器里。'],
     },
     {
       tool: 'get_current_time',
       emo: 'thinking',
-      chunks: ['[emo:thinking] 🤔 ', '正在调用本地时间工具核对当前时间……'],
-      delayMs: 140,
+      chunks: ['[emo:thinking] 🤔 ', '让我顺便调用工具，帮你核对一下当前时间……'],
     },
     {
       emo: 'nod',
-      chunks: ['[emo:nod] 👍 ', '可以看到上方「原始流」里的控制标签与 Emoji 已被 100% 剥离，', '绝不会泄漏到字幕或 TTS 播报中。'],
-      delayMs: 120,
+      chunks: ['[emo:nod] 👍 ', '点右上角「开发者透视」可以看到，', '模型输出的控制标签在流式阶段已被完全剥离，字幕零泄漏。'],
     },
     {
       emo: 'happy',
-      chunks: ['[emo:happy] 🎉 ', '演练完成！你也可以随时点击右下角「打断」按钮，', '验证 <50ms 秒回 demo_idle 呼吸待机态。'],
-      delayMs: 120,
+      chunks: ['[emo:happy] 🎉 ', '演示完成！随时可以输入任何话跟我聊，', '或者在我说话时点「打断」测试毫秒级回待机。'],
     },
   ],
   en: [
     {
       emo: 'welcome',
-      chunks: ['[emo:we', 'lcome] 👋 ', 'Hello! Welcome to the ', 'TalkAlive zero-backend browser demo.'],
-      delayMs: 120,
+      chunks: ['[emo:we', 'lcome] 👋 ', 'Hello! Welcome to the ', 'TalkAlive live browser demo.'],
     },
     {
       emo: 'explain',
-      chunks: ['[emo:explain] ✨ ', 'No Python server or GPU is needed here — ', 'the 9-state motion FSM runs natively in your browser.'],
-      delayMs: 120,
+      chunks: ['[emo:explain] ✨ ', 'No Python server or GPU needed here — ', '9-state motion choreography runs smoothly right in your browser.'],
     },
     {
       tool: 'get_current_time',
       emo: 'thinking',
-      chunks: ['[emo:thinking] 🤔 ', 'Checking the local clock via simulated tool call...'],
-      delayMs: 140,
+      chunks: ['[emo:thinking] 🤔 ', 'Let me check your local clock via a simulated tool call...'],
     },
     {
       emo: 'nod',
-      chunks: ['[emo:nod] 👍 ', 'Notice how every [emo:*] control tag and emoji in the raw stream ', 'is stripped cleanly with zero subtitle leakage.'],
-      delayMs: 120,
+      chunks: ['[emo:nod] 👍 ', 'Open Dev Inspector above anytime to inspect live [emo:*] tag stripping ', 'with zero subtitle leakage.'],
     },
     {
       emo: 'happy',
-      chunks: ['[emo:happy] 🎉 ', 'Rehearsal complete! Click Interrupt anytime ', 'to snap back to demo_idle in under 50ms.'],
-      delayMs: 120,
+      chunks: ['[emo:happy] 🎉 ', 'Demo complete! Type anything below to chat, ', 'or hit Interrupt mid-sentence for instant snap-back to idle.'],
     },
   ],
 };
 
 const els = {
-  taglineBadge: document.getElementById('taglineBadge'),
-  staticModeText: document.getElementById('staticModeText'),
+  brandSub: document.getElementById('brandSub'),
   linkRepo: document.getElementById('linkRepo'),
-  linkQuickstart: document.getElementById('linkQuickstart'),
-  linkGpu: document.getElementById('linkGpu'),
   langZhBtn: document.getElementById('langZhBtn'),
   langEnBtn: document.getElementById('langEnBtn'),
-  bannerText: document.getElementById('bannerText'),
-  bannerRehearsalBtn: document.getElementById('bannerRehearsalBtn'),
   avatarVideo: document.getElementById('avatarVideo'),
   avatarCanvas: document.getElementById('avatarCanvas'),
   emoBadge: document.getElementById('emoBadge'),
   clipBadge: document.getElementById('clipBadge'),
   latencyBadge: document.getElementById('latencyBadge'),
-  nineStateTitle: document.getElementById('nineStateTitle'),
-  packInfo: document.getElementById('packInfo'),
-  nineStateChips: document.getElementById('nineStateChips'),
-  fsmTitle: document.getElementById('fsmTitle'),
-  fsmInspector: document.getElementById('fsmInspector'),
   emotionChips: document.getElementById('emotionChips'),
   chatPanelTitle: document.getElementById('chatPanelTitle'),
+  devToggleBtn: document.getElementById('devToggleBtn'),
+  devToggleLabel: document.getElementById('devToggleLabel'),
+  devToggleCaret: document.getElementById('devToggleCaret'),
+  devDrawer: document.getElementById('devDrawer'),
+  nineStateTitle: document.getElementById('nineStateTitle'),
+  packInfo: document.getElementById('packInfo'),
+  fsmInspector: document.getElementById('fsmInspector'),
+  nineStateChips: document.getElementById('nineStateChips'),
   quickHappyBtn: document.getElementById('quickHappyBtn'),
   quickTimeBtn: document.getElementById('quickTimeBtn'),
   quickExplainBtn: document.getElementById('quickExplainBtn'),
@@ -186,7 +210,11 @@ const els = {
   chatInput: document.getElementById('chatInput'),
   sendBtn: document.getElementById('sendBtn'),
   interruptBtn: document.getElementById('interruptBtn'),
-  footerNote: document.getElementById('footerNote'),
+  deployLabel: document.getElementById('deployLabel'),
+  deployCmd: document.getElementById('deployCmd'),
+  copyCmdBtn: document.getElementById('copyCmdBtn'),
+  linkPinokio: document.getElementById('linkPinokio'),
+  linkGpu: document.getElementById('linkGpu'),
 };
 
 let currentLang = (() => {
@@ -208,8 +236,21 @@ let virtualSamples = 0;
 let seqCounter = 0;
 let isManualEmotionPick = false;
 let isUserInterrupting = false;
+let currentDisplayEmo = 'neutral';
 
 const MIN_STEP_HOLD_MS = 4000;
+
+function t(key) {
+  return (I18N[currentLang] || I18N.zh)[key] || key;
+}
+
+function emoLabel(emo) {
+  return (EMO_LABELS[currentLang] || EMO_LABELS.zh)[emo] || emo;
+}
+
+function emoStatusLabel(emo) {
+  return (EMO_STATUS_LABELS[currentLang] || EMO_STATUS_LABELS.zh)[emo] || emo;
+}
 
 function expandStreamChunks(chunks) {
   const out = [];
@@ -239,10 +280,6 @@ function estimateStepChars(chunks) {
   return [...new EmotionTextFilter().feed(chunks.join(''), { final: true }).trim()].length;
 }
 
-function t(key) {
-  return (I18N[currentLang] || I18N.zh)[key] || key;
-}
-
 function clearStreamTimers() {
   for (const id of streamTimers) clearTimeout(id);
   streamTimers = [];
@@ -253,13 +290,15 @@ function clearStreamTimers() {
   media?.setSpeaking(false);
 }
 
-function highlightActiveClips(avatarId, currentEmo) {
+function setStatusDisplay(emo, avatarId) {
+  currentDisplayEmo = emo || 'neutral';
+  els.emoBadge.textContent = emoStatusLabel(currentDisplayEmo);
   els.clipBadge.textContent = avatarId;
   for (const btn of els.nineStateChips.querySelectorAll('button')) {
     btn.classList.toggle('active', btn.dataset.avatarId === avatarId);
   }
   for (const btn of els.emotionChips.querySelectorAll('button')) {
-    btn.classList.toggle('active', btn.dataset.emo === currentEmo);
+    btn.classList.toggle('active', btn.dataset.emo === currentDisplayEmo);
   }
 }
 
@@ -299,31 +338,34 @@ function renderNineStateChips() {
       clearStreamTimers();
       activeTurnId = null;
       const t0 = performance.now();
-      media.setMockAvatar(entry.avatar_id);
+      media.setMockAvatar(entry.avatar_id, { immediate: true });
       const dt = Math.max(0.1, performance.now() - t0).toFixed(1);
       const emoGuess = stateKey.startsWith('explain') ? 'explain' : (stateKey === 'idle' ? 'neutral' : stateKey);
-      els.emoBadge.textContent = `[emo: ${emoGuess}]`;
-      els.latencyBadge.textContent = `switch: ${dt}ms`;
+      els.latencyBadge.textContent = `${dt}ms`;
       els.fsmInspector.textContent = `cur=${entry.avatar_id} · direct=clip`;
-      highlightActiveClips(entry.avatar_id, emoGuess);
+      setStatusDisplay(emoGuess, entry.avatar_id);
     };
     els.nineStateChips.appendChild(btn);
   }
   if (media) {
-    highlightActiveClips(media.currentAvatarId, controller?.currentEmo || 'neutral');
+    setStatusDisplay(currentDisplayEmo, media.currentAvatarId);
   }
 }
 
 function renderEmotionChips() {
   els.emotionChips.innerHTML = '';
   if (!profile?.emotions) return;
-  for (const [emo, action] of Object.entries(profile.emotions)) {
+  const keys = EMO_ORDER.filter((k) => Boolean(profile.emotions[k]));
+  for (const k of Object.keys(profile.emotions)) {
+    if (!keys.includes(k)) keys.push(k);
+  }
+  for (const emo of keys) {
+    const action = profile.emotions[emo];
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'chip';
+    btn.className = 'emo-pill';
     btn.dataset.emo = emo;
-    const vCount = Array.isArray(action.variants) ? action.variants.length : 1;
-    btn.textContent = vCount > 1 ? `${emo} (${vCount})` : emo;
+    btn.textContent = emoLabel(emo);
     btn.title = action.description || emo;
     btn.onclick = () => {
       clearStreamTimers();
@@ -337,6 +379,9 @@ function renderEmotionChips() {
     };
     els.emotionChips.appendChild(btn);
   }
+  if (media) {
+    setStatusDisplay(currentDisplayEmo, media.currentAvatarId);
+  }
 }
 
 function applyLanguage(lang) {
@@ -349,35 +394,38 @@ function applyLanguage(lang) {
   const d = I18N[currentLang];
   document.documentElement.lang = d.htmlLang;
   document.title = d.pageTitle;
-  els.taglineBadge.textContent = d.tagline;
-  els.staticModeText.textContent = d.staticMode;
+  els.brandSub.textContent = d.brandSub;
   els.linkRepo.textContent = d.linkRepo;
-  els.linkQuickstart.textContent = d.linkQuickstart;
-  els.linkGpu.textContent = d.linkGpu;
-  els.bannerText.textContent = d.bannerText;
-  els.bannerRehearsalBtn.textContent = d.bannerRehearsal;
-  els.nineStateTitle.textContent = d.nineStateTitle;
-  els.fsmTitle.textContent = d.fsmTitle;
   els.chatPanelTitle.textContent = d.chatPanelTitle;
+  els.devToggleLabel.textContent = d.devToggleLabel;
+  els.inlineRehearsalBtn.textContent = d.inlineRehearsal;
   els.quickHappyBtn.textContent = d.quickHappy;
   els.quickHappyBtn.dataset.prompt = d.quickHappyPrompt;
   els.quickTimeBtn.textContent = d.quickTime;
   els.quickTimeBtn.dataset.prompt = d.quickTimePrompt;
   els.quickExplainBtn.textContent = d.quickExplain;
   els.quickExplainBtn.dataset.prompt = d.quickExplainPrompt;
-  els.inlineRehearsalBtn.textContent = d.inlineRehearsal;
   els.rawLabel.textContent = d.rawLabel;
   els.cleanLabel.textContent = d.cleanLabel;
+  els.nineStateTitle.textContent = d.nineStateTitle;
   if (els.welcomeNotice) els.welcomeNotice.innerHTML = d.welcomeHtml;
   els.chatInput.placeholder = d.chatPlaceholder;
   els.sendBtn.textContent = d.sendBtn;
   els.interruptBtn.textContent = d.interruptBtn;
-  els.footerNote.textContent = d.footerNote;
+  els.deployLabel.textContent = d.deployLabel;
+  els.copyCmdBtn.textContent = d.copyBtn;
+  els.linkPinokio.textContent = d.linkPinokio;
+  els.linkGpu.textContent = d.linkGpu;
 
   els.langZhBtn.classList.toggle('active', currentLang === 'zh');
   els.langEnBtn.classList.toggle('active', currentLang === 'en');
   media?.setLang(currentLang);
   if (manifest) renderNineStateChips();
+  if (profile) renderEmotionChips();
+  els.emoBadge.textContent = emoStatusLabel(currentDisplayEmo);
+  if (!activeTurnId) {
+    els.latencyBadge.textContent = d.ready;
+  }
 }
 
 function startVirtualPlayback(turnId) {
@@ -409,7 +457,8 @@ function runSimulatedTurn(userText, steps) {
   els.strippedCount.textContent = 'stripped: 0 tags';
   els.leakCheckBadge.textContent = 'leak: 0';
 
-  const assistantSpan = appendMessage('assistant', '', `[emo:${steps[0]?.emo || 'explain'}]`);
+  const firstEmo = steps[0]?.emo || 'explain';
+  const assistantSpan = appendMessage('assistant', '', emoLabel(firstEmo));
   startVirtualPlayback(turnId);
 
   let offsetMs = 40;
@@ -441,8 +490,7 @@ function runSimulatedTurn(userText, steps) {
       streamTimers.push(
         setTimeout(() => {
           if (activeTurnId !== turnId) return;
-          appendMessage('tool', t('toolStartMsg'));
-          appendMessage('tool', t('toolTriggerMsg'));
+          appendMessage('tool', `⏱ ${t('toolStartMsg')}`);
         }, toolStartAt),
       );
       offsetMs += 320;
@@ -478,23 +526,18 @@ function runSimulatedTurn(userText, steps) {
       streamTimers.push(
         setTimeout(() => {
           if (activeTurnId !== turnId) return;
-          const nowStr = new Date().toLocaleString(currentLang === 'en' ? 'en-US' : 'zh-CN');
-          appendMessage('tool', `[Tool Done] get_current_time (320ms): ${nowStr}`);
+          const nowStr = new Date().toLocaleTimeString(currentLang === 'en' ? 'en-US' : 'zh-CN');
+          appendMessage('tool', `✓ ${t('toolDoneMsg').replace('{time}', nowStr)}`);
         }, toolEndAt),
       );
     }
 
-    // Pace each step against the 4.0s clip cycle:
-    // - Intermediate steps trigger the next cue around 3.5s so setMockAvatar queues the
-    //   transition to land cleanly on the current clip's final (4.0s) anchor frame.
-    // - The final step calls ended() around 3.2s (before tail rotation) so tail_return_delay_ms
-    //   queues demo_idle to land cleanly at the end of the 4.0s clip.
+    // Pace each step against the 4.0s clip cycle so transitions land on the final anchor frame.
     const stepLeadMs = isLastStep ? 3200 : (idx === 0 ? 3500 : MIN_STEP_HOLD_MS);
     const minStepEnd = stepStartAt + (step.minHoldMs ?? stepLeadMs);
     offsetMs = Math.max(offsetMs + 200, minStepEnd);
   }
 
-  // Finalize stream after virtual speech finishes
   streamTimers.push(
     setTimeout(() => {
       if (activeTurnId !== turnId) return;
@@ -529,53 +572,53 @@ function matchLocalReply(userText) {
   if (currentLang === 'en') {
     if (matchedEmo === 'thinking') {
       return [
-        { tool: 'get_current_time', emo: 'thinking', chunks: ['[emo:thinking] ⏱️ ', 'Let me check the current local time for you... '], delayMs: 110 },
-        { emo: 'nod', chunks: ['[emo:nod] ✅ ', `It is currently ${nowStr}. All [emo:*] tags were stripped live.`], delayMs: 110 },
+        { tool: 'get_current_time', emo: 'thinking', chunks: ['[emo:thinking] ⏱️ ', 'Let me check the current local time for you... '] },
+        { emo: 'nod', chunks: ['[emo:nod] ✅ ', `It is currently ${nowStr}. All control tags were stripped cleanly.`] },
       ];
     }
     if (matchedEmo === 'happy') {
       return [
-        { emo: 'happy', chunks: ['[emo:hap', 'py] 😊 ', 'Here is a happy smile! TalkAlive decouples 9-state motion choreography from WebRTC lip-sync so you can preview on CPU and scale to RTX GPU.'], delayMs: 105 },
+        { emo: 'happy', chunks: ['[emo:hap', 'py] 😊 ', 'Here is a happy smile! TalkAlive decouples 9-state motion from WebRTC lip-sync so you can try it on CPU and scale to RTX GPU.'] },
       ];
     }
     if (matchedEmo === 'welcome') {
       return [
-        { emo: 'welcome', chunks: ['[emo:welcome] 👋 ', 'Welcome to TalkAlive! Try clicking any of the 9 state chips or hit Interrupt mid-stream.'], delayMs: 105 },
+        { emo: 'welcome', chunks: ['[emo:welcome] 👋 ', 'Welcome to TalkAlive! Try the emotion pills under the video or click Interrupt anytime.'] },
       ];
     }
     if (matchedEmo === 'nod') {
       return [
-        { emo: 'nod', chunks: ['[emo:nod] 👍 ', 'Got it! Nod state triggered cleanly with zero subtitle tag leakage.'], delayMs: 105 },
+        { emo: 'nod', chunks: ['[emo:nod] 👍 ', 'Got it! Nod state triggered smoothly with zero subtitle tag leakage.'] },
       ];
     }
     return [
-      { emo: 'explain', chunks: ['[emo:explain] 💡 ', 'TalkAlive uses Scheme A (5 core emotions + optional thinking across 9 clips) with weighted 6:3:3:1 explain rotation and <50ms barge-in back to idle.'], delayMs: 105 },
+      { emo: 'explain', chunks: ['[emo:explain] 💡 ', 'TalkAlive drives 9 natural motion clips with weighted gesture rotation, zero-leak streaming tag stripping, and <50ms barge-in back to idle.'] },
     ];
   }
 
   if (matchedEmo === 'thinking') {
     return [
-      { tool: 'get_current_time', emo: 'thinking', chunks: ['[emo:thinking] ⏱️ ', '好的，我帮你核对一下当前时间……'], delayMs: 110 },
-      { emo: 'nod', chunks: ['[emo:nod] ✅ ', `现在是 ${nowStr}。所有控制标签与 Emoji 都在流式阶段自动剥离。`], delayMs: 110 },
+      { tool: 'get_current_time', emo: 'thinking', chunks: ['[emo:thinking] ⏱️ ', '好的，我帮你核对一下当前时间……'] },
+      { emo: 'nod', chunks: ['[emo:nod] ✅ ', `现在是 ${nowStr}。所有控制标签都在流式阶段自动剥离，不会泄漏到字幕。`] },
     ];
   }
   if (matchedEmo === 'happy') {
     return [
-      { emo: 'happy', chunks: ['[emo:hap', 'py] 😊 ', '太开心啦！TalkAlive 把 9 态动作编排与底层口型推流彻底解耦，浏览器即可零门槛试玩，一键即可切到 GPU 25fps 实时推流。'], delayMs: 105 },
+      { emo: 'happy', chunks: ['[emo:hap', 'py] 😊 ', '太开心啦！TalkAlive 把 9 态动作编排与底层口型推流解耦，浏览器即可零门槛体验，一键就能切到 GPU 25fps 实时口型。'] },
     ];
   }
   if (matchedEmo === 'welcome') {
     return [
-      { emo: 'welcome', chunks: ['[emo:welcome] 👋 ', '你好，欢迎体验 TalkAlive！可以随时点选左侧 9 态底片或点击打断按钮。'], delayMs: 105 },
+      { emo: 'welcome', chunks: ['[emo:welcome] 👋 ', '你好，欢迎体验 TalkAlive！点视频下方的情绪按钮可以即时切换动作，也可以随时打断我。'] },
     ];
   }
   if (matchedEmo === 'nod') {
     return [
-      { emo: 'nod', chunks: ['[emo:nod] 👍 ', '收到明白！已切换至点头认可态，字幕全程零标签泄漏。'], delayMs: 105 },
+      { emo: 'nod', chunks: ['[emo:nod] 👍 ', '收到明白！已切换至点头认可动作，字幕全程零标签泄漏。'] },
     ];
   }
   return [
-    { emo: 'explain', chunks: ['[emo:explain] 💡 ', 'TalkAlive 采用方案 A 9 态动作编排（5 核心情绪 + 可选 thinking），支持 4 种讲解手势加权防重轮换与 <50ms 实时打断回待机。'], delayMs: 105 },
+    { emo: 'explain', chunks: ['[emo:explain] 💡 ', 'TalkAlive 用 9 态动作底片配合加权防重手势轮换，每段完整播完尾帧锚点再无缝衔接，同时支持毫秒级打断回待机。'] },
   ];
 }
 
@@ -606,11 +649,37 @@ function triggerInterrupt() {
     isUserInterrupting = false;
   }
   const elapsedMs = Math.max(0.1, performance.now() - t0).toFixed(1);
-  els.latencyBadge.textContent = `interrupt: ${elapsedMs}ms`;
-  els.emoBadge.textContent = '[emo: neutral]';
+  els.latencyBadge.textContent = `${elapsedMs}ms`;
   els.fsmInspector.textContent = `cur=${profile?.idle_avatar_id || 'demo_idle'} · interrupted (${elapsedMs}ms)`;
-  highlightActiveClips(profile?.idle_avatar_id || 'demo_idle', 'neutral');
+  setStatusDisplay('neutral', profile?.idle_avatar_id || 'demo_idle');
   appendMessage('interrupt', t('interruptedMsg').replace('{ms}', elapsedMs));
+}
+
+function toggleDevDrawer() {
+  const willOpen = els.devDrawer.classList.contains('hidden');
+  els.devDrawer.classList.toggle('hidden', !willOpen);
+  els.devToggleBtn.classList.toggle('open', willOpen);
+  els.devToggleBtn.setAttribute('aria-expanded', String(willOpen));
+  els.devToggleCaret.textContent = willOpen ? '▴' : '▾';
+}
+
+async function copyDeployCmd() {
+  const cmd = els.deployCmd?.textContent?.trim() || 'docker compose up';
+  try {
+    await navigator.clipboard.writeText(cmd);
+  } catch {
+    // Fallback for non-HTTPS local preview
+    const ta = document.createElement('textarea');
+    ta.value = cmd;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+  }
+  els.copyCmdBtn.textContent = t('copiedBtn');
+  setTimeout(() => {
+    els.copyCmdBtn.textContent = t('copyBtn');
+  }, 1600);
 }
 
 async function bootstrap() {
@@ -642,9 +711,8 @@ async function bootstrap() {
       const snap = controller?.snapshot();
       const pending = media?.pendingAvatarId || snap?.queuedAvatarId || 'none';
       const emo = appliedAvatarId === profile?.idle_avatar_id ? 'neutral' : (snap?.currentEmo || 'neutral');
-      els.emoBadge.textContent = `[emo: ${emo}]`;
-      els.fsmInspector.textContent = `cur=${appliedAvatarId} · next=${pending} · heavy=${snap?.lastHeavy ? 'guard' : 'ok'}`;
-      highlightActiveClips(appliedAvatarId, emo);
+      els.fsmInspector.textContent = `cur=${appliedAvatarId} · next=${pending}`;
+      setStatusDisplay(emo, appliedAvatarId);
     },
   });
 
@@ -655,20 +723,18 @@ async function bootstrap() {
       media.setMockAvatar(avatarId, { immediate: shouldSwitchImmediately });
     },
     onStateChange: (snap) => {
-      els.emoBadge.textContent = `[emo: ${snap.currentEmo}]`;
       const pending = media?.pendingAvatarId || snap.queuedAvatarId || 'none';
-      els.fsmInspector.textContent = `cur=${media?.currentAvatarId || snap.currentAvatarId} · next=${pending} · heavy=${snap.lastHeavy ? 'guard' : 'ok'}`;
-      highlightActiveClips(media?.currentAvatarId || snap.currentAvatarId, snap.currentEmo);
+      els.fsmInspector.textContent = `cur=${media?.currentAvatarId || snap.currentAvatarId} · next=${pending}`;
+      setStatusDisplay(snap.currentEmo, media?.currentAvatarId || snap.currentAvatarId);
     },
   });
 
   renderNineStateChips();
   renderEmotionChips();
-  media.setMockAvatar(profile.idle_avatar_id);
-  highlightActiveClips(profile.idle_avatar_id, 'neutral');
+  media.setMockAvatar(profile.idle_avatar_id, { immediate: true });
+  setStatusDisplay('neutral', profile.idle_avatar_id);
   els.latencyBadge.textContent = t('ready');
 
-  // Expose lightweight read-only debug handle for automated verification
   window.__TALKALIVE_DEMO__ = {
     getState: () => ({
       lang: currentLang,
@@ -679,16 +745,18 @@ async function bootstrap() {
       videoPaused: els.avatarVideo?.paused ?? true,
       rawStream: els.rawStreamView?.textContent || '',
       cleanStream: els.cleanStreamView?.textContent || '',
+      devDrawerOpen: !els.devDrawer.classList.contains('hidden'),
     }),
   };
 }
 
 els.langZhBtn.onclick = () => applyLanguage('zh');
 els.langEnBtn.onclick = () => applyLanguage('en');
-els.bannerRehearsalBtn.onclick = triggerRehearsal;
+els.devToggleBtn.onclick = toggleDevDrawer;
 els.inlineRehearsalBtn.onclick = triggerRehearsal;
 els.sendBtn.onclick = () => triggerSend(els.chatInput.value);
 els.interruptBtn.onclick = triggerInterrupt;
+els.copyCmdBtn.onclick = copyDeployCmd;
 els.chatInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
