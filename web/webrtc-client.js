@@ -33,6 +33,10 @@ export class TalkAliveMediaClient {
     this.pendingAvatarId = null;
     this._endedHandler = null;
     this._endedVideoEl = null;
+    this._spokenEndedHandler = null;
+    this._spokenEndedVideoEl = null;
+    this._isPlayingSpokenClip = false;
+    this.soundEnabled = true;
     this._switchToken = 0;
     this._blobCache = new Map();
     this._blobPending = new Map();
@@ -169,10 +173,120 @@ export class TalkAliveMediaClient {
       this._endedHandler = null;
       this._endedVideoEl = null;
     }
+    if (this._spokenEndedHandler && this._spokenEndedVideoEl) {
+      this._spokenEndedVideoEl.removeEventListener('ended', this._spokenEndedHandler);
+      this._spokenEndedHandler = null;
+      this._spokenEndedVideoEl = null;
+    }
+  }
+
+  setSoundEnabled(enabled) {
+    this.soundEnabled = Boolean(enabled);
+    if (this._isPlayingSpokenClip && this.activeVideoEl) {
+      this.activeVideoEl.muted = !this.soundEnabled;
+    }
+  }
+
+  preloadUrls(urls) {
+    if (!Array.isArray(urls)) return;
+    for (const url of urls) {
+      if (url) this._ensureClipBlob(url);
+    }
+  }
+
+  playSpokenClip(clipUrl, { avatarId = null, onEnded = null, onError = null } = {}) {
+    if (this.mode !== 'mock' || !clipUrl) {
+      onError?.();
+      return;
+    }
+    this._clearPendingMockSwitch();
+    if (avatarId) this.currentAvatarId = avatarId;
+    this._isPlayingSpokenClip = true;
+    const token = ++this._switchToken;
+    const src = this._resolvedSrc(clipUrl);
+    const active = this.activeVideoEl;
+    const standby = this.standbyVideoEl || active;
+
+    // Silence previous spoken audio immediately if switching mid-sentence
+    if (active && active !== standby) {
+      active.muted = true;
+    }
+
+    standby.classList.remove('hidden');
+    if (standby !== active) {
+      standby.style.opacity = '0';
+    }
+    standby.loop = false;
+    standby.muted = !this.soundEnabled;
+    standby.dataset.rawSrc = clipUrl;
+    standby.dataset.src = clipUrl;
+    standby.onerror = () => {
+      if (token === this._switchToken) {
+        this._isPlayingSpokenClip = false;
+        onError?.();
+      }
+    };
+    standby.src = src;
+
+    const startAndSwap = async () => {
+      try {
+        await standby.play();
+      } catch {
+        // Autoplay with audio blocked: retry muted so lip-sync video still plays
+        standby.muted = true;
+        try {
+          await standby.play();
+        } catch {
+          if (token === this._switchToken) {
+            this._isPlayingSpokenClip = false;
+            onError?.();
+          }
+          return;
+        }
+      }
+      const ok = await this._waitFirstFramePainted(standby, token);
+      if (!ok || this.mode !== 'mock') {
+        standby.pause();
+        standby.muted = true;
+        return;
+      }
+
+      if (standby !== active) {
+        standby.style.opacity = '1';
+        active.style.opacity = '0';
+        this.canvasEl.classList.add('hidden');
+        this.activeVideoEl = standby;
+        this.standbyVideoEl = active;
+        requestAnimationFrame(() => {
+          if (this.standbyVideoEl === active && this.mode === 'mock') {
+            active.pause();
+            active.muted = true;
+          }
+        });
+      } else {
+        standby.style.opacity = '1';
+        this.canvasEl.classList.add('hidden');
+      }
+
+      this._spokenEndedVideoEl = standby;
+      this._spokenEndedHandler = () => {
+        if (token !== this._switchToken) return;
+        this._spokenEndedHandler = null;
+        this._spokenEndedVideoEl = null;
+        this._isPlayingSpokenClip = false;
+        onEnded?.();
+      };
+      standby.addEventListener('ended', this._spokenEndedHandler, { once: true });
+      if (avatarId) this.onAvatarApplied?.(avatarId);
+    };
+
+    startAndSwap();
   }
 
   _applyMockAvatarNow(avatarId) {
     this._clearPendingMockSwitch();
+    this._isPlayingSpokenClip = false;
+    if (this.activeVideoEl) this.activeVideoEl.muted = true;
     this.currentAvatarId = avatarId;
     const rawUrl = this._videoForAvatar(avatarId);
     const token = ++this._switchToken;
