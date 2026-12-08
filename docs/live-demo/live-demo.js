@@ -736,17 +736,21 @@ async function bootstrap() {
   els.latencyBadge.textContent = t('ready');
 
   window.__TALKALIVE_DEMO__ = {
-    getState: () => ({
-      lang: currentLang,
-      currentAvatarId: media?.currentAvatarId,
-      currentEmo: controller?.currentEmo,
-      stateCount: Object.keys(manifest?.states || {}).length,
-      videoSrc: els.avatarVideo?.getAttribute('src') || '',
-      videoPaused: els.avatarVideo?.paused ?? true,
-      rawStream: els.rawStreamView?.textContent || '',
-      cleanStream: els.cleanStreamView?.textContent || '',
-      devDrawerOpen: !els.devDrawer.classList.contains('hidden'),
-    }),
+    getState: () => {
+      const activeVid = media?.activeVideoEl || els.avatarVideo;
+      return {
+        lang: currentLang,
+        currentAvatarId: media?.currentAvatarId,
+        currentEmo: controller?.currentEmo,
+        stateCount: Object.keys(manifest?.states || {}).length,
+        videoSrc: activeVid?.dataset?.rawSrc || activeVid?.getAttribute('src') || '',
+        videoPaused: activeVid?.paused ?? true,
+        preloadedClips: media?._blobCache?.size || 0,
+        rawStream: els.rawStreamView?.textContent || '',
+        cleanStream: els.cleanStreamView?.textContent || '',
+        devDrawerOpen: !els.devDrawer.classList.contains('hidden'),
+      };
+    },
   };
 }
 

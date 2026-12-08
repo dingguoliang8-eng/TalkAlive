@@ -32,6 +32,15 @@ export class TalkAliveMediaClient {
     this.currentAvatarId = 'demo_idle';
     this.pendingAvatarId = null;
     this._endedHandler = null;
+    this._endedVideoEl = null;
+    this._switchToken = 0;
+    this._blobCache = new Map();
+    this._blobPending = new Map();
+
+    // Double-buffered <video> pair for zero-flash mock clip transitions
+    this.activeVideoEl = videoEl;
+    this.standbyVideoEl = this._createStandbyVideo(videoEl);
+
     this.speaking = false;
     this.frame = 0;
     this.fps = 25;
@@ -42,40 +51,231 @@ export class TalkAliveMediaClient {
     this.audioQueue = [];
     this.playingAudio = false;
     this._startCanvasLoop();
+    this._preloadAllClips();
+  }
+
+  _createStandbyVideo(primaryEl) {
+    if (!primaryEl || !primaryEl.parentElement) return null;
+    const fit = window.getComputedStyle?.(primaryEl)?.objectFit || 'cover';
+    const applyLayerStyle = (el, visible) => {
+      el.style.position = 'absolute';
+      el.style.inset = '0';
+      el.style.width = '100%';
+      el.style.height = '100%';
+      el.style.objectFit = fit === 'fill' ? 'cover' : fit;
+      el.style.opacity = visible ? '1' : '0';
+      el.style.pointerEvents = 'none';
+    };
+    applyLayerStyle(primaryEl, true);
+
+    const standby = document.createElement('video');
+    standby.className = primaryEl.className;
+    standby.classList.add('hidden');
+    standby.autoplay = false;
+    standby.playsInline = true;
+    standby.muted = true;
+    standby.loop = true;
+    standby.preload = 'auto';
+    standby.setAttribute('playsinline', '');
+    standby.setAttribute('muted', '');
+    applyLayerStyle(standby, false);
+    primaryEl.insertAdjacentElement('afterend', standby);
+    return standby;
+  }
+
+  _preloadAllClips() {
+    if (this.mode !== 'mock' || typeof fetch !== 'function') return;
+    const states = this.manifest?.states || {};
+    for (const entry of Object.values(states)) {
+      if (!entry?.video) continue;
+      const url = `${this.assetBaseUrl}/${entry.video}`;
+      this._ensureClipBlob(url);
+    }
+  }
+
+  _ensureClipBlob(url) {
+    if (this._blobCache.has(url) || this._blobPending.has(url)) return;
+    const p = fetch(url)
+      .then((resp) => (resp.ok ? resp.blob() : null))
+      .then((blob) => {
+        if (blob) {
+          const blobUrl = URL.createObjectURL(blob);
+          this._blobCache.set(url, blobUrl);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        this._blobPending.delete(url);
+      });
+    this._blobPending.set(url, p);
+  }
+
+  _resolvedSrc(url) {
+    return this._blobCache.get(url) || url;
+  }
+
+  _waitFirstFramePainted(videoEl, token) {
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        resolve(token === this._switchToken);
+      };
+      const timer = setTimeout(finish, 450);
+      const wrapFinish = () => {
+        clearTimeout(timer);
+        finish();
+      };
+      if (typeof videoEl.requestVideoFrameCallback === 'function') {
+        videoEl.requestVideoFrameCallback(() => wrapFinish());
+      } else if (videoEl.readyState >= 2) {
+        requestAnimationFrame(() => requestAnimationFrame(wrapFinish));
+      } else {
+        videoEl.addEventListener('loadeddata', () => {
+          requestAnimationFrame(() => requestAnimationFrame(wrapFinish));
+        }, { once: true });
+      }
+    });
+  }
+
+  _stageStandbyClip(avatarId) {
+    const standby = this.standbyVideoEl;
+    if (!standby || this.mode !== 'mock') return;
+    const rawUrl = this._videoForAvatar(avatarId);
+    if (!rawUrl) return;
+    const src = this._resolvedSrc(rawUrl);
+    standby.classList.remove('hidden');
+    standby.style.opacity = '0';
+    standby.muted = true;
+    standby.loop = true;
+    if (standby.dataset.rawSrc !== rawUrl) {
+      standby.dataset.rawSrc = rawUrl;
+      standby.src = src;
+      standby.load();
+    } else {
+      try {
+        standby.currentTime = 0;
+      } catch {
+        // ignore seek error before metadata
+      }
+    }
   }
 
   _clearPendingMockSwitch() {
     this.pendingAvatarId = null;
-    if (this._endedHandler) {
-      this.videoEl.removeEventListener('ended', this._endedHandler);
+    if (this._endedHandler && this._endedVideoEl) {
+      this._endedVideoEl.removeEventListener('ended', this._endedHandler);
       this._endedHandler = null;
+      this._endedVideoEl = null;
     }
   }
 
   _applyMockAvatarNow(avatarId) {
     this._clearPendingMockSwitch();
     this.currentAvatarId = avatarId;
-    const videoSrc = this._videoForAvatar(avatarId);
-    if (videoSrc && this.mode === 'mock') {
-      this.videoEl.classList.remove('hidden');
-      this.canvasEl.classList.add('hidden');
-      this.videoEl.loop = true;
-      this.videoEl.muted = true;
-      if (this.videoEl.dataset.src !== videoSrc) {
-        this.videoEl.dataset.src = videoSrc;
-        this.videoEl.onerror = () => {
-          if (this.mode === 'mock') {
-            this.videoEl.classList.add('hidden');
+    const rawUrl = this._videoForAvatar(avatarId);
+    const token = ++this._switchToken;
+
+    if (rawUrl && this.mode === 'mock') {
+      const src = this._resolvedSrc(rawUrl);
+      const active = this.activeVideoEl;
+      const standby = this.standbyVideoEl;
+
+      // Fast path: already displaying this exact clip on the active layer
+      if (!active.classList.contains('hidden') && active.dataset.rawSrc === rawUrl) {
+        active.loop = true;
+        active.muted = true;
+        active.style.opacity = '1';
+        if (active.paused || active.ended) {
+          active.play().catch(() => {});
+        }
+        this.onAvatarApplied?.(avatarId);
+        return;
+      }
+
+      // Initial load (no visible clip yet) or no standby element: load directly into active
+      const hasVisibleActive =
+        !active.classList.contains('hidden') &&
+        Boolean(active.dataset.rawSrc) &&
+        active.readyState >= 2;
+
+      if (!standby || !hasVisibleActive) {
+        active.classList.remove('hidden');
+        this.canvasEl.classList.add('hidden');
+        active.style.opacity = '1';
+        active.loop = true;
+        active.muted = true;
+        active.dataset.rawSrc = rawUrl;
+        active.dataset.src = rawUrl;
+        active.onerror = () => {
+          if (this.mode === 'mock' && token === this._switchToken) {
+            active.classList.add('hidden');
+            if (standby) standby.classList.add('hidden');
             this.canvasEl.classList.remove('hidden');
           }
         };
-        this.videoEl.src = videoSrc;
-        this.videoEl.play().catch(() => {});
-      } else if (this.videoEl.paused || this.videoEl.ended) {
-        this.videoEl.play().catch(() => {});
+        active.src = src;
+        active.play().catch(() => {});
+        this.onAvatarApplied?.(avatarId);
+        return;
       }
+
+      // Double-buffered zero-flash swap: decode & paint frame 0 on standby, then atomically swap
+      standby.classList.remove('hidden');
+      standby.style.opacity = '0';
+      standby.loop = true;
+      standby.muted = true;
+      standby.onerror = () => {
+        if (this.mode === 'mock' && token === this._switchToken) {
+          standby.classList.add('hidden');
+          active.classList.add('hidden');
+          this.canvasEl.classList.remove('hidden');
+        }
+      };
+
+      if (standby.dataset.rawSrc !== rawUrl) {
+        standby.dataset.rawSrc = rawUrl;
+        standby.dataset.src = rawUrl;
+        standby.src = src;
+      } else {
+        try {
+          standby.currentTime = 0;
+        } catch {
+          // ignore
+        }
+      }
+
+      const startAndSwap = async () => {
+        try {
+          await standby.play();
+        } catch {
+          // autoplay policy fallback handled gracefully
+        }
+        const ok = await this._waitFirstFramePainted(standby, token);
+        if (!ok || this.mode !== 'mock') return;
+
+        // Atomic single-tick visibility flip while both layers hold valid decoded frames
+        standby.style.opacity = '1';
+        active.style.opacity = '0';
+        this.canvasEl.classList.add('hidden');
+
+        // Swap references so activeVideoEl always points to the currently visible video
+        this.activeVideoEl = standby;
+        this.standbyVideoEl = active;
+
+        // Pause the old layer on the next frame so it never flashes black during the flip
+        requestAnimationFrame(() => {
+          if (this.standbyVideoEl === active && this.mode === 'mock') {
+            active.pause();
+          }
+        });
+      };
+
+      startAndSwap();
     } else if (this.mode === 'mock') {
-      this.videoEl.classList.add('hidden');
+      this.activeVideoEl.classList.add('hidden');
+      if (this.standbyVideoEl) this.standbyVideoEl.classList.add('hidden');
       this.canvasEl.classList.remove('hidden');
     }
     this.onAvatarApplied?.(avatarId);
@@ -106,26 +306,31 @@ export class TalkAliveMediaClient {
       return;
     }
 
+    const active = this.activeVideoEl;
+
     if (!immediate && avatarId === this.currentAvatarId) {
       this._clearPendingMockSwitch();
-      this.videoEl.loop = true;
+      active.loop = true;
       return;
     }
 
     const canWaitForClipEnd =
       !immediate &&
       this._videoForAvatar(avatarId) &&
-      !this.videoEl.classList.contains('hidden') &&
-      !this.videoEl.paused &&
-      !this.videoEl.ended &&
-      Number.isFinite(this.videoEl.duration) &&
-      this.videoEl.duration > 0.5 &&
-      this.videoEl.duration - this.videoEl.currentTime > 0.12;
+      !active.classList.contains('hidden') &&
+      !active.paused &&
+      !active.ended &&
+      Number.isFinite(active.duration) &&
+      active.duration > 0.5 &&
+      active.duration - active.currentTime > 0.12;
 
     if (canWaitForClipEnd) {
       this._clearPendingMockSwitch();
       this.pendingAvatarId = avatarId;
-      this.videoEl.loop = false;
+      active.loop = false;
+      // Pre-stage the next clip into standby while the current 4s clip finishes playing
+      this._stageStandbyClip(avatarId);
+      this._endedVideoEl = active;
       this._endedHandler = () => {
         const nextId = this.pendingAvatarId;
         this._clearPendingMockSwitch();
@@ -133,7 +338,7 @@ export class TalkAliveMediaClient {
           this._applyMockAvatarNow(nextId);
         }
       };
-      this.videoEl.addEventListener('ended', this._endedHandler, { once: true });
+      active.addEventListener('ended', this._endedHandler, { once: true });
       return;
     }
 
@@ -202,10 +407,20 @@ export class TalkAliveMediaClient {
 
     pc.ontrack = (event) => {
       if (event.streams && event.streams[0]) {
+        this._clearPendingMockSwitch();
+        this._switchToken += 1;
+        if (this.standbyVideoEl) {
+          this.standbyVideoEl.pause();
+          this.standbyVideoEl.classList.add('hidden');
+          this.standbyVideoEl.style.opacity = '0';
+        }
+        this.activeVideoEl = this.videoEl;
         delete this.videoEl.dataset.src;
+        delete this.videoEl.dataset.rawSrc;
         this.videoEl.onerror = null;
         this.videoEl.loop = false;
         this.videoEl.muted = false;
+        this.videoEl.style.opacity = '1';
         this.videoEl.srcObject = event.streams[0];
         this.videoEl.classList.remove('hidden');
         this.canvasEl.classList.add('hidden');
