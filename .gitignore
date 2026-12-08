@@ -6,8 +6,10 @@ __pycache__/
 .eggs/
 build/
 dist/
+_site/
 .venv/
 venv/
+env/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/

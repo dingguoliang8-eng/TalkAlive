@@ -1,0 +1,20 @@
+{
+  "title": "TalkAlive",
+  "description": "Talk with Real Motion — Modular real-time digital human runtime with 9-state [emo:*] choreography. One-click Zero-GPU Local Rehearsal on macOS, Windows, and Linux; zero model weights bundled.",
+  "icon": "assets/demo/demo-ui-screenshot.png",
+  "links": [
+    {
+      "title": "TalkAlive",
+      "links": [
+        {
+          "title": "GitHub",
+          "value": "https://github.com/dingguoliang8-eng/TalkAlive"
+        },
+        {
+          "title": "Live Browser Demo",
+          "value": "https://dingguoliang8-eng.github.io/TalkAlive/"
+        }
+      ]
+    }
+  ]
+}

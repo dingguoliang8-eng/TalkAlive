@@ -18,13 +18,14 @@ const STATE_PALETTE = {
 };
 
 export class TalkAliveMediaClient {
-  constructor({ videoEl, canvasEl, manifest = {}, iceServers = [], lang = 'zh' }) {
+  constructor({ videoEl, canvasEl, manifest = {}, iceServers = [], lang = 'zh', assetBaseUrl = '/assets/demo-avatar' }) {
     this.videoEl = videoEl;
     this.canvasEl = canvasEl;
     this.ctx = canvasEl.getContext('2d');
     this.manifest = manifest;
     this.iceServers = iceServers;
     this.lang = lang === 'en' ? 'en' : 'zh';
+    this.assetBaseUrl = String(assetBaseUrl || '/assets/demo-avatar').replace(/\/+$/, '');
 
     this.mode = 'mock';
     this.currentAvatarId = 'demo_idle';
@@ -44,7 +45,7 @@ export class TalkAliveMediaClient {
     const states = this.manifest?.states || {};
     for (const entry of Object.values(states)) {
       if (entry.avatar_id === avatarId && entry.video) {
-        return `/assets/demo-avatar/${entry.video}`;
+        return `${this.assetBaseUrl}/${entry.video}`;
       }
     }
     return null;
