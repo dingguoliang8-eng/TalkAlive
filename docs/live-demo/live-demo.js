@@ -206,6 +206,38 @@ let streamTimers = [];
 let progressTimer = null;
 let virtualSamples = 0;
 let seqCounter = 0;
+let isManualEmotionPick = false;
+let isUserInterrupting = false;
+
+const MIN_STEP_HOLD_MS = 4000;
+
+function expandStreamChunks(chunks) {
+  const out = [];
+  for (const raw of chunks) {
+    const str = String(raw);
+    if (/^\[emo:/i.test(str) || str.length <= 10) {
+      out.push(str);
+      continue;
+    }
+    const isAscii = /^[\x00-\x7F]+$/.test(str);
+    if (isAscii) {
+      const words = str.match(/\S+\s*/g) || [str];
+      for (let i = 0; i < words.length; i += 2) {
+        out.push(words.slice(i, i + 2).join(''));
+      }
+    } else {
+      const chars = [...str];
+      for (let i = 0; i < chars.length; i += 4) {
+        out.push(chars.slice(i, i + 4).join(''));
+      }
+    }
+  }
+  return out;
+}
+
+function estimateStepChars(chunks) {
+  return [...new EmotionTextFilter().feed(chunks.join(''), { final: true }).trim()].length;
+}
 
 function t(key) {
   return (I18N[currentLang] || I18N.zh)[key] || key;
@@ -296,7 +328,12 @@ function renderEmotionChips() {
     btn.onclick = () => {
       clearStreamTimers();
       activeTurnId = null;
-      controller?.manualSelect(emo);
+      isManualEmotionPick = true;
+      try {
+        controller?.manualSelect(emo);
+      } finally {
+        isManualEmotionPick = false;
+      }
     };
     els.emotionChips.appendChild(btn);
   }
@@ -376,7 +413,13 @@ function runSimulatedTurn(userText, steps) {
   startVirtualPlayback(turnId);
 
   let offsetMs = 40;
-  for (const step of steps) {
+  for (let idx = 0; idx < steps.length; idx += 1) {
+    const step = steps[idx];
+    const isLastStep = idx === steps.length - 1;
+    const stepStartAt = offsetMs;
+    const expandedChunks = expandStreamChunks(step.chunks);
+    const stepChars = estimateStepChars(step.chunks);
+
     if (step.tool) {
       const toolStartAt = offsetMs;
       streamTimers.push(
@@ -400,12 +443,14 @@ function runSimulatedTurn(userText, steps) {
           turn_id: turnId,
           seq: seqCounter,
           emo: step.emo,
+          text_chars: stepChars,
         });
       }, emoTriggerAt),
     );
 
-    for (const chunk of step.chunks) {
-      offsetMs += step.delayMs || 110;
+    const perChunkDelay = Math.max(70, Math.min(130, Math.round(1800 / Math.max(1, expandedChunks.length))));
+    for (const chunk of expandedChunks) {
+      offsetMs += perChunkDelay;
       const chunkAt = offsetMs;
       streamTimers.push(
         setTimeout(() => {
@@ -439,10 +484,17 @@ function runSimulatedTurn(userText, steps) {
       );
     }
 
-    offsetMs += 260;
+    // Pace each step against the 4.0s clip cycle:
+    // - Intermediate steps trigger the next cue around 3.5s so setMockAvatar queues the
+    //   transition to land cleanly on the current clip's final (4.0s) anchor frame.
+    // - The final step calls ended() around 3.2s (before tail rotation) so tail_return_delay_ms
+    //   queues demo_idle to land cleanly at the end of the 4.0s clip.
+    const stepLeadMs = isLastStep ? 3200 : (idx === 0 ? 3500 : MIN_STEP_HOLD_MS);
+    const minStepEnd = stepStartAt + (step.minHoldMs ?? stepLeadMs);
+    offsetMs = Math.max(offsetMs + 200, minStepEnd);
   }
 
-  // Finalize stream
+  // Finalize stream after virtual speech finishes
   streamTimers.push(
     setTimeout(() => {
       if (activeTurnId !== turnId) return;
@@ -455,7 +507,7 @@ function runSimulatedTurn(userText, steps) {
       clearStreamTimers();
       controller.ended(turnId);
       activeTurnId = null;
-    }, offsetMs + 150),
+    }, offsetMs),
   );
 }
 
@@ -544,9 +596,14 @@ function triggerInterrupt() {
   const prevTurn = activeTurnId;
   clearStreamTimers();
   activeTurnId = null;
-  controller?.interrupt(prevTurn, { hard: true });
-  if (media && profile) {
-    media.setMockAvatar(profile.idle_avatar_id);
+  isUserInterrupting = true;
+  try {
+    controller?.interrupt(prevTurn, { hard: true });
+    if (media && profile) {
+      media.setMockAvatar(profile.idle_avatar_id, { immediate: true });
+    }
+  } finally {
+    isUserInterrupting = false;
   }
   const elapsedMs = Math.max(0.1, performance.now() - t0).toFixed(1);
   els.latencyBadge.textContent = `interrupt: ${elapsedMs}ms`;
@@ -581,16 +638,22 @@ async function bootstrap() {
     manifest,
     lang: currentLang,
     assetBaseUrl: ASSET_BASE_URL,
+    onAvatarApplied: (appliedAvatarId) => {
+      highlightActiveClips(appliedAvatarId, controller?.currentEmo || 'neutral');
+    },
   });
 
   controller = new EmotionController(profile, {
-    setAvatar: async (avatarId) => {
-      media.setMockAvatar(avatarId);
+    setAvatar: async (avatarId, _opts = {}) => {
+      const fromIdle = media.currentAvatarId === profile.idle_avatar_id;
+      const shouldSwitchImmediately = isUserInterrupting || isManualEmotionPick || fromIdle;
+      media.setMockAvatar(avatarId, { immediate: shouldSwitchImmediately });
     },
     onStateChange: (snap) => {
       els.emoBadge.textContent = `[emo: ${snap.currentEmo}]`;
-      els.fsmInspector.textContent = `cur=${snap.currentAvatarId} · next=${snap.queuedAvatarId || 'none'} · heavy=${snap.lastHeavy ? 'guard' : 'ok'}`;
-      highlightActiveClips(snap.currentAvatarId, snap.currentEmo);
+      const pending = media?.pendingAvatarId || snap.queuedAvatarId || 'none';
+      els.fsmInspector.textContent = `cur=${media?.currentAvatarId || snap.currentAvatarId} · next=${pending} · heavy=${snap.lastHeavy ? 'guard' : 'ok'}`;
+      highlightActiveClips(media?.currentAvatarId || snap.currentAvatarId, snap.currentEmo);
     },
   });
 
