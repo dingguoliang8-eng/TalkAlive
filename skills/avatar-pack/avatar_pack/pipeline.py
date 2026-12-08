@@ -193,9 +193,9 @@ class Pipeline:
         reuse_anchor: str | Path | None = None,
         make_demo: bool = True,
         engine: str | None = None,
-        width: int = 1080,
-        height: int = 1920,
-        adapter_frames: int = 100,
+        width: int | None = None,
+        height: int | None = None,
+        adapter_frames: int | None = None,
         blend_frames: int = DEFAULT_BLEND_FRAMES,
         preset: str = "medium",
     ) -> dict[str, Any]:
@@ -205,6 +205,11 @@ class Pipeline:
         char_id = self.spec.character_id
         master_frames = self.spec.frames
         target_engine = engine or self.spec.bake.engine
+        target_width = width if width is not None else self.spec.width
+        target_height = height if height is not None else self.spec.height
+        target_adapter_frames = (
+            adapter_frames if adapter_frames is not None else self.spec.resolved_adapter_frames
+        )
 
         # 1. Normalize 8 action clips (plus real dynamic idle when provided)
         for state in ACTION_STATES:
@@ -216,8 +221,8 @@ class Pipeline:
                 self.normalized_dir / f"{state}.mp4",
                 frames=master_frames,
                 fps=24,
-                width=width,
-                height=height,
+                width=target_width,
+                height=target_height,
                 preset=preset,
             )
 
@@ -229,15 +234,15 @@ class Pipeline:
                 self.normalized_dir / "idle.mp4",
                 frames=master_frames,
                 fps=24,
-                width=width,
-                height=height,
+                width=target_width,
+                height=target_height,
                 preset=preset,
             )
 
         # 2. Freeze common_anchor.png (start=end I2V anchor image or median composite)
         common_anchor = self.anchors / "common_anchor.png"
         if reuse_anchor:
-            normalize_anchor_image(reuse_anchor, common_anchor, width=width, height=height)
+            normalize_anchor_image(reuse_anchor, common_anchor, width=target_width, height=target_height)
             anchor_method = "reused"
             anchor_report: dict[str, Any] = {
                 "status": "PASS",
@@ -246,7 +251,10 @@ class Pipeline:
             }
         elif self.spec.provider.anchor_image is not None:
             normalize_anchor_image(
-                self.spec.provider.anchor_image, common_anchor, width=width, height=height
+                self.spec.provider.anchor_image,
+                common_anchor,
+                width=target_width,
+                height=target_height,
             )
             anchor_method = "explicit_anchor"
             anchor_report = {
@@ -302,12 +310,12 @@ class Pipeline:
             anchor_path=common_anchor,
             prefix=char_id,
             frames=master_frames,
-            width=width,
-            height=height,
+            width=target_width,
+            height=target_height,
             make_demo=make_demo,
         )
 
-        # 6. Export & verify 25fps/100f LiveTalking adapter
+        # 6. Export & verify 25fps LiveTalking adapter (auto-computed integer frames, e.g. 96->100, 73->76)
         adapter_manifest = export_adapter(
             self.pack_dir,
             self.adapter_dir,
@@ -315,7 +323,7 @@ class Pipeline:
             worker_model=target_engine,
             anchor_path=common_anchor,
             prefix=char_id,
-            frames_count=adapter_frames,
+            frames_count=target_adapter_frames,
             preset=preset,
         )
         adapter_verify = verify_adapter(
@@ -323,9 +331,9 @@ class Pipeline:
             avatar_id=char_id,
             engine=target_engine,
             anchor_path=common_anchor,
-            frames=adapter_frames,
-            width=width,
-            height=height,
+            frames=target_adapter_frames,
+            width=target_width,
+            height=target_height,
             preset=preset,
         )
 
@@ -373,9 +381,9 @@ class Pipeline:
         *,
         only_states: list[str],
         engine: str | None = None,
-        width: int = 1080,
-        height: int = 1920,
-        adapter_frames: int = 100,
+        width: int | None = None,
+        height: int | None = None,
+        adapter_frames: int | None = None,
         blend_frames: int = DEFAULT_BLEND_FRAMES,
         preset: str = "medium",
     ) -> dict[str, Any]:
@@ -388,6 +396,11 @@ class Pipeline:
             raise InputError(f"unknown states: {unknown}")
 
         char_id = self.spec.character_id
+        target_width = width if width is not None else self.spec.width
+        target_height = height if height is not None else self.spec.height
+        target_adapter_frames = (
+            adapter_frames if adapter_frames is not None else self.spec.resolved_adapter_frames
+        )
         self._stage_raw_inputs_if_local()
         for state in only_states:
             raw_clip = self._find_raw_clip(state)
@@ -411,8 +424,8 @@ class Pipeline:
                     norm,
                     frames=self.spec.frames,
                     fps=24,
-                    width=width,
-                    height=height,
+                    width=target_width,
+                    height=target_height,
                     preset=preset,
                 )
                 seamlock_clip(
@@ -430,8 +443,8 @@ class Pipeline:
             anchor_path=common_anchor,
             prefix=char_id,
             frames=self.spec.frames,
-            width=width,
-            height=height,
+            width=target_width,
+            height=target_height,
         )
         adapter_manifest = export_adapter(
             self.pack_dir,
@@ -440,7 +453,7 @@ class Pipeline:
             worker_model=target_engine,
             anchor_path=common_anchor,
             prefix=char_id,
-            frames_count=adapter_frames,
+            frames_count=target_adapter_frames,
             preset=preset,
         )
         adapter_verify = verify_adapter(
@@ -448,9 +461,9 @@ class Pipeline:
             avatar_id=char_id,
             engine=target_engine,
             anchor_path=common_anchor,
-            frames=adapter_frames,
-            width=width,
-            height=height,
+            frames=target_adapter_frames,
+            width=target_width,
+            height=target_height,
             preset=preset,
         )
         build_manifest(
@@ -482,6 +495,10 @@ class Pipeline:
             "spec": {
                 "character_id": self.spec.character_id,
                 "provider_kind": self.spec.provider.kind,
+                "width": self.spec.width,
+                "height": self.spec.height,
+                "frames": self.spec.frames,
+                "adapter_frames": self.spec.resolved_adapter_frames,
                 "pack_dir": str(self.pack_dir),
             },
         }

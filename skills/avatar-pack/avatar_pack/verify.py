@@ -108,9 +108,9 @@ def verify_pack(
     *,
     anchor_path: str | Path | None = None,
     prefix: str | None = None,
-    frames: int = 96,
-    width: int = 1080,
-    height: int = 1920,
+    frames: int | None = None,
+    width: int | None = None,
+    height: int | None = None,
     fps: int = 24,
     make_demo: bool = True,
 ) -> dict[str, Any]:
@@ -125,6 +125,26 @@ def verify_pack(
     anchor_path = Path(anchor_path) if anchor_path else pack_dir / "anchors" / "common_anchor.png"
     if not anchor_path.is_file():
         raise InputError(f"missing common anchor: {anchor_path}")
+
+    manifest_media: dict[str, Any] = {}
+    manifest_path = pack_dir / "manifest.json"
+    if manifest_path.is_file():
+        try:
+            manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if isinstance(manifest_data.get("media_spec"), dict):
+                manifest_media = manifest_data["media_spec"]
+        except Exception:
+            manifest_media = {}
+
+    if frames is None:
+        frames = int(manifest_media.get("frame_count") or 96)
+    if width is None or height is None:
+        mw = manifest_media.get("width")
+        mh = manifest_media.get("height")
+        if width is None:
+            width = int(mw) if mw else 1080
+        if height is None:
+            height = int(mh) if mh else 1920
 
     clips: dict[str, Path] = {}
     per_state: dict[str, dict[str, Any]] = {}

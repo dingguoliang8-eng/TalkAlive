@@ -5,7 +5,9 @@ description: Build, seam-lock, run deterministic ffprobe/keyframe spec verificat
 
 # TalkAlive 9-State Seamless Avatar Pack Skill (`avatar-pack`)
 
-`avatar-pack` 采用 **「原生 1080×1920 首尾同帧硬锁 I2V + 极简代码硬规格校验 + 视觉 Agent 审片闭环」** 路线（推荐 Vertex `gemini-omni-1.2-flash` 原生 1080p，保留 `local_import` 通用本地导入与 `http_template` 接口）。
+`avatar-pack` 支持 **两条开箱即用主路线 + 通用扩展接口**，统一配合 **100% 确定性 `ffprobe` 硬规格校验 + 视觉 Agent 审片闭环**：
+1. **本地开源 GPU 路线（`Wan2.1-VACE-14B` + `LightX2V` 4-step 蒸馏）**：`720×1280` 原生竖版、`73` 帧（`4n+1` @ `24fps` → 自动适配 `76` 帧 @ `25fps`），通过白模首尾零位硬锁 + DWPose 骨骼驱动 + `src_mask` 首尾锚点硬锁，实现 9 态全程闭嘴、零配饰漂移、跨态无缝直拼（内置脚本 `scripts/wan_vace/run_vace_9states.py` 与示例 `examples/project.wan_vace.yaml`）；
+2. **云端原生异步 API 路线（`minimax_h3` / `http_template`）**：内置原生异步 `MiniMaxH3Provider`（支持 `MiniMax-H3` / `MiniMax-H3-Highspeed` / `MiniMax-H3-Lite` / `MiniMax-Hailuo-02`，支持国际 `api.minimax.io` 与国内 `api.minimaxi.com` 端点及 `first_frame/last_frame` 硬锁），同时保留 `local_import` 通用本地导入与 `http_template` 网关适配。
 
 代码层只做 **100% 确定性的封装/流硬规格与无损拼接关键帧校验**（零误杀、无脆弱像素启发式规则、无第三方换脸/人脸识别权重依赖）；所有画质、身份、服饰手腕与过渡自然度体检全部交由具备视频理解能力的多模态视觉 Agent（如 Gemini）目视审片并驱动单态重抽。
 
@@ -45,7 +47,7 @@ description: Build, seam-lock, run deterministic ffprobe/keyframe spec verificat
 
 | 校验项 | 24fps 母带 (`qa/qa_report.json`) | 25fps 适配器 (`qa/adapter_report.json`) |
 | :--- | :--- | :--- |
-| 分辨率 / 帧率 / 帧数与时长 | `1080x1920`, `24/1`, `96` 帧 (`4.00s`) | `1080x1920`, `25/1`, `100` 帧 (`4.00s`) |
+| 分辨率 / 帧率 / 帧数与时长 | 默认 `1080x1920`, `24/1`, `96` 帧 (`4.00s`)；**支持可配置分辨率与 `4n+1` 帧数**（如 Wan VACE 原生竖版 `720x1280`, `24/1`, `73` 帧 `3.04s`） | 默认 `1080x1920`, `25/1`, `100` 帧 (`4.00s`)；按 `round(master_frames * 25 / 24)` 自动导出整数帧（如 `73f -> 76f`） |
 | 编码与封装规范 | H.264 High, `yuv420p`, `bt709`, `-bf 0`, 无音轨, `faststart` (`moov` 在 `mdat` 之前) | H.264, `yuv420p`, `-bf 0`, 无音轨 |
 | 关键帧与无损直拼 | 每态仅首尾双 I 帧 (`[0, N-1]`)；12 段 `ffmpeg -c copy` 无损直拼帧数精确匹配且每个切点边界均为关键帧（兼容 `ffprobe 4.4.2` SEI 输出） | 同左，且路由覆盖全 9 态、`worker_model` 与目标引擎一致 |
 | 审片产物输出 | 输出 `qa/splice_verify.mp4`（12 段拼接预览）与 `qa/seam_contact_sheet.png`（9 态中帧总览），并在 `qa_report.json` 的 `visual_review_targets` 列出锚点图、拼接预览与全部单态路径 | — |
@@ -66,12 +68,19 @@ description: Build, seam-lock, run deterministic ffprobe/keyframe spec verificat
 - **单态无漂移替换**：替换失败状态的原始视频后，运行 `avatar-pack rebuild --spec <spec.yaml> --only-states <state>`（严格复用已冻结的 `anchors/common_anchor.png`），再次交由视觉 Agent 复审；
 - **过审后烘焙与人工终审**：全部 9 态及 12 段拼接预览经视觉 Agent 审片通过后，再执行 `export-adapter` / `verify-adapter` / `bake`，最终呈人工终审验收。
 
-## 四、可插拔 `VideoGenProvider`
+## 四、可插拔 `VideoGenProvider` 与本地 Wan2.1-VACE-14B 工作流
 
 `avatar_pack` 通过标准 Protocol `VideoGenProvider` 解耦外部素材来源：
 
-1. **`local_import`（默认，零成本本地闭环）**：导入由原生 1080p 首尾同帧 I2V（推荐 Vertex `gemini-omni-1.2-flash`）或其他本地来源产出的 9 段视频（`demo_<state>.mp4` 或 `<state>.mp4`）与定妆锚点图 `anchor.png`。
-2. **`http_template`（社区扩展模板）**：标准 HTTP JSON 适配器，在 YAML 中配置 `endpoint_url`、`api_key_env` 与请求路径，即可对接 Vertex / Kling / Veo / Wan 或自建网关。
+1. **`local_import`（默认，零成本本地闭环）**：导入本地 `Wan2.1-VACE-14B` 产出片（`examples/project.wan_vace.yaml`，`720×1280 / 73f`）或任意外部首尾锁 I2V 产出片（`examples/project.local_import.yaml`，默认 `1080×1920 / 96f`）。
+2. **`minimax_h3`（原生异步 MiniMax H3 API）**：支持 `MiniMax-H3`、`MiniMax-H3-Highspeed`、`MiniMax-H3-Lite` 与 `MiniMax-Hailuo-02`；通过 `region: intl | cn` 一键切换 `https://api.minimax.io` / `https://api.minimaxi.com`（默认读取 `MINIMAX_API_KEY`）；自动完成 `POST /v2/video_generation` → 轮询 `GET /v2/query/video_generation/{task_id}` → 下载 `task.content.url`，默认按 `first_frame` + `last_frame` 硬锁，并内置 `first_frame/last_frame` 与 `reference_*` 互斥校验（见 `examples/project.minimax_h3.yaml`）。
+3. **`http_template`（社区扩展模板）**：标准 HTTP JSON 适配器，在 YAML 中配置 `endpoint_url`、`api_key_env` 与请求路径，即可对接自定义或第三方网关。
+
+### 本地 `Wan2.1-VACE-14B` + `LightX2V` 4-step 闭环（零云端 API 费用）
+
+- **白模首尾自动锁零位**：使用 `avatar-pack lock-mannequin` 将任意长度白模动作片自动对齐为 `720×1280`、`24fps`、`73` 帧（`4n+1` 潜空间对齐）并硬锁首尾零位帧，免手动切帧；
+- **4-step 蒸馏生视频**：在 CUDA GPU 机器安装 `skills/avatar-pack/scripts/wan_vace/requirements.txt` 后，运行 `skills/avatar-pack/scripts/wan_vace/run_vace_9states.py`（自动执行 DWPose 提取 + `src_mask=[0, 1, ..., 1, 0]` 首尾锚点硬锁 + `Wan2.1-VACE-14B` + `LightX2V` 4-step LoRA，支持 `--dry-run` 在 CPU 预检计划）；
+- **统一建包与质检**：产出的 9 条 `720×1280 / 73f` 无声底片直接喂入 `avatar-pack build --spec ./skills/avatar-pack/examples/project.wan_vace.yaml`，自动完成 `verify (73f) → export-adapter (76f @ 25fps) → verify-adapter → bake --dry-run`。
 
 ## 五、实操步骤（默认样例前缀 `demo`）
 
@@ -80,7 +89,20 @@ description: Build, seam-lock, run deterministic ffprobe/keyframe spec verificat
 pip install -e ./skills/avatar-pack
 avatar-pack doctor
 
-# 2. 导入原始视频并构建母带 + 极简硬规格校验 + 导出拼接预览与 25fps 适配器
+# 2A. [本地 Wan2.1-VACE-14B 路线] 白模自动锁零位 -> GPU 生 9 态 -> 720p/73f 建包（自动转 76f @ 25fps）
+avatar-pack lock-mannequin --input-dir ./raw_mannequins --output-dir ./locked_mannequins --frames 73 --width 720 --height 1280
+python skills/avatar-pack/scripts/wan_vace/run_vace_9states.py \
+  --character-id demo --anchor ./anchor.png --mannequin-dir ./locked_mannequins --output-dir ./vace_outputs
+avatar-pack build --spec ./skills/avatar-pack/examples/project.wan_vace.yaml
+
+# 2B. [云端 MiniMax H3 API 路线] 配置 MINIMAX_API_KEY 后一键异步生成 9 态并建包
+export MINIMAX_API_KEY="your-minimax-api-key"
+avatar-pack doctor --spec ./skills/avatar-pack/examples/project.minimax_h3.yaml
+avatar-pack images --spec ./skills/avatar-pack/examples/project.minimax_h3.yaml
+avatar-pack videos --spec ./skills/avatar-pack/examples/project.minimax_h3.yaml
+avatar-pack build  --spec ./skills/avatar-pack/examples/project.minimax_h3.yaml
+
+# 2C. [通用本地导入路线] 导入外部 1080p/96f 原片并构建母带
 avatar-pack build --spec ./skills/avatar-pack/examples/project.local_import.yaml
 
 # 3. 将 anchors/common_anchor.png + qa/splice_verify.mp4（及异常单态 clips/demo_<state>.mp4）
