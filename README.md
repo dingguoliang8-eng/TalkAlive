@@ -23,7 +23,7 @@
 ---
 
 > [!NOTE]
-> **Active Early Development (`0.x`)**: TalkAlive is under rapid iteration — runtime interfaces, CLI options, and the `avatar-pack` pipeline are actively evolving and may change before a formal `v1.0.0`. Earlier `v1.0.0` / `v1.1.0` tags are preserved as `[Early Preview]` releases so existing links keep working; starting with the upcoming **Gen-2 Avatar Pack (`v0.2.0`)**, releases follow `0.x` semantic versioning until core architecture and avatar-pack specs stabilize.
+> **Active Early Development (`0.x`)**: TalkAlive is under rapid iteration — runtime interfaces, CLI options, and the `avatar-pack` pipeline are actively evolving and may change before a formal `v1.0.0`. Earlier `v1.0.0` / `v1.1.0` tags are preserved as `[Early Preview]` releases so existing links keep working; starting with **`v0.2.0`**, releases follow `0.x` semantic versioning until core architecture and avatar-pack specs stabilize.
 
 **TalkAlive** is an **Apache-2.0** modular real-time interactive digital human engine that cleanly decouples **low-latency WebRTC lip-sync streaming**, **LLM-driven `[emo:*]` emotion choreography**, and **6 explicit-allowlist pluggable module slots**:
 
@@ -340,8 +340,8 @@ flowchart LR
 > **Versioning Policy**: TalkAlive follows `0.x` semantic versioning during active iteration (`v0.2.x → v0.3.x → ...`) until core runtime interfaces and avatar-pack specs stabilize for a formal `v1.0.0`.
 
 - [x] **v0.1.x (Early Preview · archived as `v1.0.0` / `v1.1.0` pre-releases)**: 60s zero-GPU quickstart (Windows / macOS / Linux), Scheme A 9-state choreography, 6 pluggable slots, 5 lip-sync adapters, minimalist 1080p `avatar-pack` CLI/Skill + visual-Agent review loop, RTX 4090 D seamless audiovisual verification
-- [ ] **v0.2.0 (Gen-2 Avatar Pack)**: Higher-fidelity Gen-2 avatar pack with native 1080p / face-swap-free offline pipeline, upgraded live demo, and unified `0.x` release packaging
-- [ ] **v0.3.x (Voice, Full-Duplex & Acceleration)**: Built-in `f5_tts` / `qwen3_tts` voice cloning plugins, full-duplex browser VAD barge-in, sharper localized lip-sync & inference acceleration (TensorRT / CUDA Graph)
+- [x] **v0.2.0 (Zero-Install Live Demo, Pinokio & GHCR Release)**: Browser-based zero-backend Live Demo with zero-flash double-buffered playback and 16 RTX 4090 D MuseTalk 1.5 lip-synced audiovisual clips, Pinokio 1-click installer, multi-arch GHCR Docker image (`linux/amd64`, `linux/arm64`), and unified `0.x` release alignment
+- [ ] **v0.3.x (Gen-2 Avatar Pack, Voice Cloning, Full-Duplex & Acceleration)**: High-consistency first/last-frame-locked Gen-2 avatar pack, built-in `f5_tts` / `qwen3_tts` voice cloning plugins, full-duplex browser VAD barge-in, sharper localized lip-sync & inference acceleration (TensorRT / CUDA Graph)
 - [ ] **v0.4.x+ (Gen-2 White-Model Pipeline & Multi-Form Architecture)**:
   - [ ] **Blender Agent Skill + 3D White/Gray Model Pipeline**: Fixed camera, IK foot anchoring, facial BlendShapes, and continuous `Enter / Loop / Exit / Interrupt` timeline choreography
   - [ ] **Offline Motion Transfer Workflows**: Reusable ComfyUI pipelines for `Wan-Animate-2` / `Wan2.2-Animate` plus matting, upscaling, color calibration, and automated QA scripts
