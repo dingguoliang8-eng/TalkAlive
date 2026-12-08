@@ -4,7 +4,8 @@
  * Reuses web/emotion-controller.js (EmotionController + EmotionTextFilter)
  * and web/webrtc-client.js (TalkAliveMediaClient) directly against
  * ./config/emotions.default.json and ./assets/demo-avatar/manifest.json.
- * Replacing assets/demo-avatar/ with v0.2.0 avatar packs requires zero code changes.
+ * Spoken showcase clips in ./assets/demo-avatar/showcase/ are real model-inferred
+ * MuseTalk 1.5 lip-sync + voice recordings played via double-buffered <video>.
  */
 
 import { EmotionController, EmotionTextFilter } from './web/emotion-controller.js';
@@ -12,6 +13,7 @@ import { TalkAliveMediaClient } from './web/webrtc-client.js';
 
 const LANG_STORAGE_KEY = 'talkalive_live_demo_lang';
 const ASSET_BASE_URL = './assets/demo-avatar';
+const SHOWCASE_BASE_URL = `${ASSET_BASE_URL}/showcase`;
 const MANIFEST_URL = `${ASSET_BASE_URL}/manifest.json`;
 const PROFILE_URL = './config/emotions.default.json';
 
@@ -59,9 +61,12 @@ const I18N = {
   zh: {
     htmlLang: 'zh-CN',
     pageTitle: 'TalkAlive — 开源实时数字人引擎在线体验',
-    brandSub: '开源实时数字人引擎 · 纯浏览器零安装体验',
+    brandSub: '开源实时数字人引擎 · 真实口型与语音在线体验',
+    soundOn: '🔊 声音开',
+    soundOff: '🔇 已静音',
+    lipSyncTag: 'MuseTalk 1.5 实拍',
     linkRepo: '★ GitHub',
-    chatPanelTitle: '和她聊两句，看实时表情与毫秒级打断',
+    chatPanelTitle: '和她聊两句，看实时口型、表情与毫秒级打断',
     devToggleLabel: '开发者透视',
     inlineRehearsal: '✨ 一键完整演示',
     quickHappy: '😊 夸夸我',
@@ -74,7 +79,7 @@ const I18N = {
     cleanLabel: '净化字幕（0 泄漏到字幕 / TTS）',
     nineStateTitle: '9 态底片直切',
     welcomeHtml:
-      '你好！我是 <strong>TalkAlive</strong> 演示数字人。点上方「<strong>✨ 一键完整演示</strong>」或直接发消息，观察我的 9 态动作无缝衔接；说话中途随时点「<strong>⏹ 打断</strong>」，体验毫秒级秒回待机。',
+      '你好！我是 <strong>TalkAlive</strong> 演示数字人。点上方「<strong>✨ 一键完整演示</strong>」或任意场景按钮，体验 <strong>MuseTalk 1.5 真实口型 + 语音驱动</strong>；说话中途随时点「<strong>⏹ 打断</strong>」秒回待机。',
     chatPlaceholder: '输入想说的话，回车发送...',
     sendBtn: '发送',
     interruptBtn: '⏹ 打断',
@@ -83,7 +88,7 @@ const I18N = {
     copiedBtn: '已复制 ✓',
     linkPinokio: 'Pinokio / 零显卡启动',
     linkGpu: 'GPU 实时口型部署',
-    rehearsalUserMsg: '演示一下完整的表情切换、思考查工具与打断体验',
+    rehearsalUserMsg: '演示一下完整的有声口型、表情切换与打断体验',
     toolStartMsg: '正在调用时间工具...',
     toolDoneMsg: '已获取当前时间：{time}',
     interruptedMsg: '⏹ 已打断播报，{ms}ms 秒回待机',
@@ -93,9 +98,12 @@ const I18N = {
   en: {
     htmlLang: 'en',
     pageTitle: 'TalkAlive — Open-Source Realtime Avatar Live Demo',
-    brandSub: 'Open-Source Realtime Avatar · Zero-Install Browser Demo',
+    brandSub: 'Open-Source Realtime Avatar · Live Lip-Sync & Voice Demo',
+    soundOn: '🔊 Sound On',
+    soundOff: '🔇 Muted',
+    lipSyncTag: 'MuseTalk 1.5 Live',
     linkRepo: '★ GitHub',
-    chatPanelTitle: 'Chat to see live 9-state motion & instant barge-in',
+    chatPanelTitle: 'Chat to see real lip-sync, 9-state motion & instant barge-in',
     devToggleLabel: 'Dev Inspector',
     inlineRehearsal: '✨ Play Full Demo',
     quickHappy: '😊 Smile & Intro',
@@ -108,7 +116,7 @@ const I18N = {
     cleanLabel: 'Sanitized Subtitles (0 Tag Leak)',
     nineStateTitle: '9-State Direct Clips',
     welcomeHtml:
-      'Hi! I\'m the <strong>TalkAlive</strong> demo avatar. Click <strong>"✨ Play Full Demo"</strong> above or send a message to watch seamless 9-state motion — hit <strong>"⏹ Interrupt"</strong> anytime for instant barge-in.',
+      'Hi! I\'m the <strong>TalkAlive</strong> demo avatar. Click <strong>"✨ Play Full Demo"</strong> or any scenario above for <strong>real MuseTalk 1.5 lip-sync + voice</strong> — hit <strong>"⏹ Interrupt"</strong> anytime to snap back to idle.',
     chatPlaceholder: 'Type a message and press Enter...',
     sendBtn: 'Send',
     interruptBtn: '⏹ Interrupt',
@@ -117,7 +125,7 @@ const I18N = {
     copiedBtn: 'Copied ✓',
     linkPinokio: 'Pinokio / Zero-GPU Start',
     linkGpu: 'GPU Lip-Sync Deploy',
-    rehearsalUserMsg: 'Run the full motion, tool-thinking, and barge-in demo',
+    rehearsalUserMsg: 'Run the full voice, lip-sync, motion, and barge-in demo',
     toolStartMsg: 'Checking local clock...',
     toolDoneMsg: 'Local time: {time}',
     interruptedMsg: '⏹ Interrupted and snapped back to idle in {ms}ms',
@@ -130,53 +138,74 @@ const REHEARSAL_SCRIPTS = {
   zh: [
     {
       emo: 'welcome',
+      avatarId: 'demo_welcome',
+      clip: 'zh_rehearsal_1_welcome.mp4',
       chunks: ['[emo:we', 'lcome] 👋 ', '你好！欢迎来到 ', 'TalkAlive 在线体验页。'],
     },
     {
       emo: 'explain',
-      chunks: ['[emo:explain] ✨ ', '不用装环境也不用显卡，', '现在你看到的 9 态动作编排完全运行在浏览器里。'],
+      avatarId: 'demo_explain_base',
+      clip: 'zh_rehearsal_2_explain.mp4',
+      chunks: ['[emo:explain] ✨ ', '不用装环境也不用显卡，', '现在你看到的 9 态动作与真实口型都在实时驱动。'],
     },
     {
       tool: 'get_current_time',
       emo: 'thinking',
-      chunks: ['[emo:thinking] 🤔 ', '让我顺便调用工具，帮你核对一下当前时间……'],
+      avatarId: 'demo_thinking',
+      clip: 'zh_rehearsal_3_thinking.mp4',
+      chunks: ['[emo:thinking] 🤔 ', '让我顺便调用工具，帮你核对一下当前时间。'],
     },
     {
       emo: 'nod',
-      chunks: ['[emo:nod] 👍 ', '点右上角「开发者透视」可以看到，', '模型输出的控制标签在流式阶段已被完全剥离，字幕零泄漏。'],
+      avatarId: 'demo_nod',
+      clip: 'zh_rehearsal_4_nod.mp4',
+      chunks: ['[emo:nod] 👍 ', '点右上角「开发者透视」可以看到，', '模型输出的控制标签已被完全剥离，字幕零泄漏。'],
     },
     {
       emo: 'happy',
+      avatarId: 'demo_happy',
+      clip: 'zh_rehearsal_5_happy.mp4',
       chunks: ['[emo:happy] 🎉 ', '演示完成！随时可以输入任何话跟我聊，', '或者在我说话时点「打断」测试毫秒级回待机。'],
     },
   ],
   en: [
     {
       emo: 'welcome',
+      avatarId: 'demo_welcome',
+      clip: 'en_rehearsal_1_welcome.mp4',
       chunks: ['[emo:we', 'lcome] 👋 ', 'Hello! Welcome to the ', 'TalkAlive live browser demo.'],
     },
     {
       emo: 'explain',
-      chunks: ['[emo:explain] ✨ ', 'No Python server or GPU needed here — ', '9-state motion choreography runs smoothly right in your browser.'],
+      avatarId: 'demo_explain_base',
+      clip: 'en_rehearsal_2_explain.mp4',
+      chunks: ['[emo:explain] ✨ ', 'No Python server or GPU needed here — ', '9-state motion and lip-sync run seamlessly.'],
     },
     {
       tool: 'get_current_time',
       emo: 'thinking',
-      chunks: ['[emo:thinking] 🤔 ', 'Let me check your local clock via a simulated tool call...'],
+      avatarId: 'demo_thinking',
+      clip: 'en_rehearsal_3_thinking.mp4',
+      chunks: ['[emo:thinking] 🤔 ', 'Let me check your local clock via a simulated tool call.'],
     },
     {
       emo: 'nod',
-      chunks: ['[emo:nod] 👍 ', 'Open Dev Inspector above anytime to inspect live [emo:*] tag stripping ', 'with zero subtitle leakage.'],
+      avatarId: 'demo_nod',
+      clip: 'en_rehearsal_4_nod.mp4',
+      chunks: ['[emo:nod] 👍 ', 'Open Dev Inspector anytime to inspect live [emo:*] tag stripping ', 'with zero subtitle leakage.'],
     },
     {
       emo: 'happy',
-      chunks: ['[emo:happy] 🎉 ', 'Demo complete! Type anything below to chat, ', 'or hit Interrupt mid-sentence for instant snap-back to idle.'],
+      avatarId: 'demo_happy',
+      clip: 'en_rehearsal_5_happy.mp4',
+      chunks: ['[emo:happy] 🎉 ', 'Demo complete! Type anything below to chat, ', 'or hit Interrupt mid-sentence to snap back to idle.'],
     },
   ],
 };
 
 const els = {
   brandSub: document.getElementById('brandSub'),
+  soundToggleBtn: document.getElementById('soundToggleBtn'),
   linkRepo: document.getElementById('linkRepo'),
   langZhBtn: document.getElementById('langZhBtn'),
   langEnBtn: document.getElementById('langEnBtn'),
@@ -237,8 +266,7 @@ let seqCounter = 0;
 let isManualEmotionPick = false;
 let isUserInterrupting = false;
 let currentDisplayEmo = 'neutral';
-
-const MIN_STEP_HOLD_MS = 4000;
+let soundEnabled = true;
 
 function t(key) {
   return (I18N[currentLang] || I18N.zh)[key] || key;
@@ -250,6 +278,13 @@ function emoLabel(emo) {
 
 function emoStatusLabel(emo) {
   return (EMO_STATUS_LABELS[currentLang] || EMO_STATUS_LABELS.zh)[emo] || emo;
+}
+
+function updateSoundButton() {
+  if (!els.soundToggleBtn) return;
+  els.soundToggleBtn.textContent = soundEnabled ? t('soundOn') : t('soundOff');
+  els.soundToggleBtn.classList.toggle('muted', !soundEnabled);
+  els.soundToggleBtn.setAttribute('aria-pressed', String(soundEnabled));
 }
 
 function expandStreamChunks(chunks) {
@@ -274,10 +309,6 @@ function expandStreamChunks(chunks) {
     }
   }
   return out;
-}
-
-function estimateStepChars(chunks) {
-  return [...new EmotionTextFilter().feed(chunks.join(''), { final: true }).trim()].length;
 }
 
 function clearStreamTimers() {
@@ -384,6 +415,22 @@ function renderEmotionChips() {
   }
 }
 
+function preloadLanguageShowcaseClips(lang) {
+  if (!media) return;
+  const prefix = lang === 'en' ? 'en' : 'zh';
+  const files = [
+    `${prefix}_rehearsal_1_welcome.mp4`,
+    `${prefix}_rehearsal_2_explain.mp4`,
+    `${prefix}_rehearsal_3_thinking.mp4`,
+    `${prefix}_rehearsal_4_nod.mp4`,
+    `${prefix}_rehearsal_5_happy.mp4`,
+    `${prefix}_quick_happy.mp4`,
+    `${prefix}_quick_explain.mp4`,
+    `${prefix}_quick_nod.mp4`,
+  ];
+  media.preloadUrls(files.map((f) => `${SHOWCASE_BASE_URL}/${f}`));
+}
+
 function applyLanguage(lang) {
   currentLang = lang === 'en' ? 'en' : 'zh';
   try {
@@ -395,6 +442,7 @@ function applyLanguage(lang) {
   document.documentElement.lang = d.htmlLang;
   document.title = d.pageTitle;
   els.brandSub.textContent = d.brandSub;
+  updateSoundButton();
   els.linkRepo.textContent = d.linkRepo;
   els.chatPanelTitle.textContent = d.chatPanelTitle;
   els.devToggleLabel.textContent = d.devToggleLabel;
@@ -422,6 +470,7 @@ function applyLanguage(lang) {
   media?.setLang(currentLang);
   if (manifest) renderNineStateChips();
   if (profile) renderEmotionChips();
+  preloadLanguageShowcaseClips(currentLang);
   els.emoBadge.textContent = emoStatusLabel(currentDisplayEmo);
   if (!activeTurnId) {
     els.latencyBadge.textContent = d.ready;
@@ -443,7 +492,6 @@ function runSimulatedTurn(userText, steps) {
   clearStreamTimers();
   const turnId = `static-${Date.now()}`;
   activeTurnId = turnId;
-  const turnStartedAt = performance.now();
   controller.begin(turnId);
   appendMessage('user', userText);
 
@@ -461,45 +509,54 @@ function runSimulatedTurn(userText, steps) {
   const assistantSpan = appendMessage('assistant', '', emoLabel(firstEmo));
   startVirtualPlayback(turnId);
 
-  let offsetMs = 40;
-  for (let idx = 0; idx < steps.length; idx += 1) {
-    const step = steps[idx];
-    const isLastStep = idx === steps.length - 1;
-    const stepStartAt = offsetMs;
-    const expandedChunks = expandStreamChunks(step.chunks);
-    const stepChars = estimateStepChars(step.chunks);
+  const finishTurn = () => {
+    if (activeTurnId !== turnId) return;
+    const tail = filter.feed('', { final: true });
+    if (tail) {
+      cleanAcc += tail;
+      els.cleanStreamView.textContent = cleanAcc;
+      assistantSpan.textContent = cleanAcc;
+    }
+    clearStreamTimers();
+    activeTurnId = null;
+    media.setMockAvatar(profile.idle_avatar_id, { immediate: true });
+    setStatusDisplay('neutral', profile.idle_avatar_id);
+    els.latencyBadge.textContent = t('ready');
+    els.fsmInspector.textContent = `cur=${profile.idle_avatar_id} · next=none`;
+  };
 
-    const emoTriggerAt = offsetMs;
-    streamTimers.push(
-      setTimeout(() => {
-        if (activeTurnId !== turnId) return;
-        seqCounter += 1;
-        const lat = Math.round(performance.now() - turnStartedAt);
-        els.latencyBadge.textContent = `${lat}ms`;
-        controller.emotion({
-          turn_id: turnId,
-          seq: seqCounter,
-          emo: step.emo,
-          text_chars: stepChars,
-        });
-      }, emoTriggerAt),
-    );
-
-    if (step.tool) {
-      const toolStartAt = offsetMs;
-      streamTimers.push(
-        setTimeout(() => {
-          if (activeTurnId !== turnId) return;
-          appendMessage('tool', `⏱ ${t('toolStartMsg')}`);
-        }, toolStartAt),
-      );
-      offsetMs += 320;
+  const playStep = (idx) => {
+    if (activeTurnId !== turnId) return;
+    if (idx >= steps.length) {
+      finishTurn();
+      return;
     }
 
-    const perChunkDelay = Math.max(70, Math.min(130, Math.round(1800 / Math.max(1, expandedChunks.length))));
+    const step = steps[idx];
+    const avatarId = step.avatarId || profile?.emotions?.[step.emo]?.avatar_id || 'demo_explain_base';
+    seqCounter += 1;
+
+    // Pre-warm the next step's spoken clip while current step plays
+    const nextStep = steps[idx + 1];
+    if (nextStep?.clip) {
+      media.preloadUrls([`${SHOWCASE_BASE_URL}/${nextStep.clip}`]);
+    }
+
+    setStatusDisplay(step.emo, avatarId);
+    els.latencyBadge.textContent = t('lipSyncTag');
+    els.fsmInspector.textContent = `cur=${avatarId} · lipsync=musetalk1.5`;
+
+    if (step.tool) {
+      appendMessage('tool', `⏱ ${t('toolStartMsg')}`);
+    }
+
+    // Stream text chunks smoothly while the real MuseTalk 1.5 audio+video clip plays
+    const expandedChunks = expandStreamChunks(step.chunks);
+    const perChunkDelay = Math.max(80, Math.min(180, Math.round(2600 / Math.max(1, expandedChunks.length))));
+    let chunkOffset = 60;
     for (const chunk of expandedChunks) {
-      offsetMs += perChunkDelay;
-      const chunkAt = offsetMs;
+      chunkOffset += perChunkDelay;
+      const fireAt = chunkOffset;
       streamTimers.push(
         setTimeout(() => {
           if (activeTurnId !== turnId) return;
@@ -516,42 +573,38 @@ function runSimulatedTurn(userText, steps) {
           assistantSpan.textContent = cleanAcc;
           controller.updateText(turnId, cleanAcc);
           els.chatLog.scrollTop = els.chatLog.scrollHeight;
-        }, chunkAt),
+        }, fireAt),
       );
     }
 
-    if (step.tool) {
-      offsetMs += 180;
-      const toolEndAt = offsetMs;
-      streamTimers.push(
-        setTimeout(() => {
-          if (activeTurnId !== turnId) return;
-          const nowStr = new Date().toLocaleTimeString(currentLang === 'en' ? 'en-US' : 'zh-CN');
-          appendMessage('tool', `✓ ${t('toolDoneMsg').replace('{time}', nowStr)}`);
-        }, toolEndAt),
-      );
-    }
-
-    // Pace each step against the 4.0s clip cycle so transitions land on the final anchor frame.
-    const stepLeadMs = isLastStep ? 3200 : (idx === 0 ? 3500 : MIN_STEP_HOLD_MS);
-    const minStepEnd = stepStartAt + (step.minHoldMs ?? stepLeadMs);
-    offsetMs = Math.max(offsetMs + 200, minStepEnd);
-  }
-
-  streamTimers.push(
-    setTimeout(() => {
+    const advanceToNext = () => {
       if (activeTurnId !== turnId) return;
-      const tail = filter.feed('', { final: true });
-      if (tail) {
-        cleanAcc += tail;
-        els.cleanStreamView.textContent = cleanAcc;
-        assistantSpan.textContent = cleanAcc;
+      if (step.tool) {
+        const nowStr = new Date().toLocaleTimeString(currentLang === 'en' ? 'en-US' : 'zh-CN');
+        appendMessage('tool', `✓ ${t('toolDoneMsg').replace('{time}', nowStr)}`);
       }
-      clearStreamTimers();
-      controller.ended(turnId);
-      activeTurnId = null;
-    }, offsetMs),
-  );
+      playStep(idx + 1);
+    };
+
+    if (step.clip) {
+      const clipUrl = `${SHOWCASE_BASE_URL}/${step.clip}`;
+      media.playSpokenClip(clipUrl, {
+        avatarId,
+        onEnded: advanceToNext,
+        onError: () => {
+          // Graceful fallback to silent 9-state base clip if showcase clip missing
+          if (activeTurnId !== turnId) return;
+          media.setMockAvatar(avatarId, { immediate: true });
+          streamTimers.push(setTimeout(advanceToNext, 4000));
+        },
+      });
+    } else {
+      media.setMockAvatar(avatarId, { immediate: true });
+      streamTimers.push(setTimeout(advanceToNext, 4000));
+    }
+  };
+
+  playStep(0);
 }
 
 function matchLocalReply(userText) {
@@ -568,57 +621,56 @@ function matchLocalReply(userText) {
     }
   }
 
-  const nowStr = new Date().toLocaleTimeString(currentLang === 'en' ? 'en-US' : 'zh-CN');
   if (currentLang === 'en') {
     if (matchedEmo === 'thinking') {
       return [
-        { tool: 'get_current_time', emo: 'thinking', chunks: ['[emo:thinking] ⏱️ ', 'Let me check the current local time for you... '] },
-        { emo: 'nod', chunks: ['[emo:nod] ✅ ', `It is currently ${nowStr}. All control tags were stripped cleanly.`] },
+        { tool: 'get_current_time', emo: 'thinking', avatarId: 'demo_thinking', clip: 'en_rehearsal_3_thinking.mp4', chunks: ['[emo:thinking] ⏱️ ', 'Let me check your local clock via a simulated tool call. '] },
+        { emo: 'nod', avatarId: 'demo_nod', clip: 'en_quick_nod.mp4', chunks: ['[emo:nod] ✅ ', 'Got it! All set, and every control tag was stripped cleanly mid-stream.'] },
       ];
     }
     if (matchedEmo === 'happy') {
       return [
-        { emo: 'happy', chunks: ['[emo:hap', 'py] 😊 ', 'Here is a happy smile! TalkAlive decouples 9-state motion from WebRTC lip-sync so you can try it on CPU and scale to RTX GPU.'] },
+        { emo: 'happy', avatarId: 'demo_happy', clip: 'en_quick_happy.mp4', chunks: ['[emo:hap', 'py] 😊 ', 'Here is a happy smile! TalkAlive decouples 9-state motion from WebRTC lip-sync so you can try it on CPU and scale to RTX GPU.'] },
       ];
     }
     if (matchedEmo === 'welcome') {
       return [
-        { emo: 'welcome', chunks: ['[emo:welcome] 👋 ', 'Welcome to TalkAlive! Try the emotion pills under the video or click Interrupt anytime.'] },
+        { emo: 'welcome', avatarId: 'demo_welcome', clip: 'en_rehearsal_1_welcome.mp4', chunks: ['[emo:welcome] 👋 ', 'Hello! Welcome to the TalkAlive live browser demo.'] },
       ];
     }
     if (matchedEmo === 'nod') {
       return [
-        { emo: 'nod', chunks: ['[emo:nod] 👍 ', 'Got it! Nod state triggered smoothly with zero subtitle tag leakage.'] },
+        { emo: 'nod', avatarId: 'demo_nod', clip: 'en_quick_nod.mp4', chunks: ['[emo:nod] 👍 ', 'Got it! All set, and every control tag was stripped cleanly mid-stream.'] },
       ];
     }
     return [
-      { emo: 'explain', chunks: ['[emo:explain] 💡 ', 'TalkAlive drives 9 natural motion clips with weighted gesture rotation, zero-leak streaming tag stripping, and <50ms barge-in back to idle.'] },
+      { emo: 'explain', avatarId: 'demo_explain', clip: 'en_quick_explain.mp4', chunks: ['[emo:explain] 💡 ', 'TalkAlive drives 9 natural motion clips with weighted gesture rotation, zero-leak streaming tag stripping, and instant barge-in.'] },
     ];
   }
 
   if (matchedEmo === 'thinking') {
     return [
-      { tool: 'get_current_time', emo: 'thinking', chunks: ['[emo:thinking] ⏱️ ', '好的，我帮你核对一下当前时间……'] },
-      { emo: 'nod', chunks: ['[emo:nod] ✅ ', `现在是 ${nowStr}。所有控制标签都在流式阶段自动剥离，不会泄漏到字幕。`] },
+      { tool: 'get_current_time', emo: 'thinking', avatarId: 'demo_thinking', clip: 'zh_rehearsal_3_thinking.mp4', chunks: ['[emo:thinking] ⏱️ ', '让我顺便调用工具，帮你核对一下当前时间。'] },
+      { emo: 'nod', avatarId: 'demo_nod', clip: 'zh_quick_nod.mp4', chunks: ['[emo:nod] ✅ ', '收到明白！时间已经核对好了，所有控制标签都在流式阶段自动剥离。'] },
     ];
   }
   if (matchedEmo === 'happy') {
     return [
-      { emo: 'happy', chunks: ['[emo:hap', 'py] 😊 ', '太开心啦！TalkAlive 把 9 态动作编排与底层口型推流解耦，浏览器即可零门槛体验，一键就能切到 GPU 25fps 实时口型。'] },
+      { emo: 'happy', avatarId: 'demo_happy', clip: 'zh_quick_happy.mp4', chunks: ['[emo:hap', 'py] 😊 ', '太开心啦！TalkAlive 把 9 态动作编排与底层口型推流解耦，浏览器即可零门槛体验，一键就能切到 GPU 25fps 实时口型。'] },
     ];
   }
   if (matchedEmo === 'welcome') {
     return [
-      { emo: 'welcome', chunks: ['[emo:welcome] 👋 ', '你好，欢迎体验 TalkAlive！点视频下方的情绪按钮可以即时切换动作，也可以随时打断我。'] },
+      { emo: 'welcome', avatarId: 'demo_welcome', clip: 'zh_rehearsal_1_welcome.mp4', chunks: ['[emo:welcome] 👋 ', '你好！欢迎来到 TalkAlive 在线体验页。'] },
     ];
   }
   if (matchedEmo === 'nod') {
     return [
-      { emo: 'nod', chunks: ['[emo:nod] 👍 ', '收到明白！已切换至点头认可动作，字幕全程零标签泄漏。'] },
+      { emo: 'nod', avatarId: 'demo_nod', clip: 'zh_quick_nod.mp4', chunks: ['[emo:nod] 👍 ', '收到明白！时间已经核对好了，所有控制标签都在流式阶段自动剥离。'] },
     ];
   }
   return [
-    { emo: 'explain', chunks: ['[emo:explain] 💡 ', 'TalkAlive 用 9 态动作底片配合加权防重手势轮换，每段完整播完尾帧锚点再无缝衔接，同时支持毫秒级打断回待机。'] },
+    { emo: 'explain', avatarId: 'demo_explain', clip: 'zh_quick_explain.mp4', chunks: ['[emo:explain] 💡 ', 'TalkAlive 用 9 态动作底片配合加权防重手势轮换，每段完整播完尾帧锚点再无缝衔接，同时支持毫秒级打断回待机。'] },
   ];
 }
 
@@ -663,12 +715,17 @@ function toggleDevDrawer() {
   els.devToggleCaret.textContent = willOpen ? '▴' : '▾';
 }
 
+function toggleSound() {
+  soundEnabled = !soundEnabled;
+  media?.setSoundEnabled(soundEnabled);
+  updateSoundButton();
+}
+
 async function copyDeployCmd() {
   const cmd = els.deployCmd?.textContent?.trim() || 'docker compose up';
   try {
     await navigator.clipboard.writeText(cmd);
   } catch {
-    // Fallback for non-HTTPS local preview
     const ta = document.createElement('textarea');
     ta.value = cmd;
     document.body.appendChild(ta);
@@ -710,19 +767,24 @@ async function bootstrap() {
     onAvatarApplied: (appliedAvatarId) => {
       const snap = controller?.snapshot();
       const pending = media?.pendingAvatarId || snap?.queuedAvatarId || 'none';
-      const emo = appliedAvatarId === profile?.idle_avatar_id ? 'neutral' : (snap?.currentEmo || 'neutral');
+      const emo = appliedAvatarId === profile?.idle_avatar_id ? 'neutral' : (currentDisplayEmo || snap?.currentEmo || 'neutral');
       els.fsmInspector.textContent = `cur=${appliedAvatarId} · next=${pending}`;
       setStatusDisplay(emo, appliedAvatarId);
     },
   });
+  media.setSoundEnabled(soundEnabled);
 
   controller = new EmotionController(profile, {
     setAvatar: async (avatarId, _opts = {}) => {
+      if (media?._isPlayingSpokenClip && !isUserInterrupting && !isManualEmotionPick) {
+        return;
+      }
       const fromIdle = media.currentAvatarId === profile.idle_avatar_id;
       const shouldSwitchImmediately = isUserInterrupting || isManualEmotionPick || fromIdle;
       media.setMockAvatar(avatarId, { immediate: shouldSwitchImmediately });
     },
     onStateChange: (snap) => {
+      if (activeTurnId) return;
       const pending = media?.pendingAvatarId || snap.queuedAvatarId || 'none';
       els.fsmInspector.textContent = `cur=${media?.currentAvatarId || snap.currentAvatarId} · next=${pending}`;
       setStatusDisplay(snap.currentEmo, media?.currentAvatarId || snap.currentAvatarId);
@@ -734,16 +796,20 @@ async function bootstrap() {
   media.setMockAvatar(profile.idle_avatar_id, { immediate: true });
   setStatusDisplay('neutral', profile.idle_avatar_id);
   els.latencyBadge.textContent = t('ready');
+  preloadLanguageShowcaseClips(currentLang);
 
   window.__TALKALIVE_DEMO__ = {
     getState: () => {
       const activeVid = media?.activeVideoEl || els.avatarVideo;
       return {
         lang: currentLang,
+        soundEnabled,
+        playingSpokenClip: Boolean(media?._isPlayingSpokenClip),
         currentAvatarId: media?.currentAvatarId,
-        currentEmo: controller?.currentEmo,
+        currentEmo: currentDisplayEmo,
         stateCount: Object.keys(manifest?.states || {}).length,
         videoSrc: activeVid?.dataset?.rawSrc || activeVid?.getAttribute('src') || '',
+        videoMuted: activeVid?.muted ?? true,
         videoPaused: activeVid?.paused ?? true,
         preloadedClips: media?._blobCache?.size || 0,
         rawStream: els.rawStreamView?.textContent || '',
@@ -756,6 +822,7 @@ async function bootstrap() {
 
 els.langZhBtn.onclick = () => applyLanguage('zh');
 els.langEnBtn.onclick = () => applyLanguage('en');
+els.soundToggleBtn.onclick = toggleSound;
 els.devToggleBtn.onclick = toggleDevDrawer;
 els.inlineRehearsalBtn.onclick = triggerRehearsal;
 els.sendBtn.onclick = () => triggerSend(els.chatInput.value);

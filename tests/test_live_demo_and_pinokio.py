@@ -31,6 +31,11 @@ def test_build_live_demo_packages_all_nine_states(tmp_path: Path) -> None:
         clip_path = out_dir / "assets" / "demo-avatar" / entry["video"]
         assert clip_path.is_file(), f"Missing clip for {state_key}: {clip_path}"
 
+    showcase_clips = summary.get("showcase_clips", [])
+    assert len(showcase_clips) >= 16
+    for clip_name in showcase_clips:
+        assert (out_dir / "assets" / "demo-avatar" / "showcase" / clip_name).is_file()
+
 
 def test_pinokio_manifest_and_scripts_are_valid() -> None:
     meta = json.loads((REPO_ROOT / "pinokio.json").read_text(encoding="utf-8"))

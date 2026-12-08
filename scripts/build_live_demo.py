@@ -96,6 +96,16 @@ def build_live_demo(out_dir: Path, repo_root: Path = REPO_ROOT) -> dict[str, obj
         shutil.copy2(clip_src, avatar_out / video_name)
         copied_clips.append(video_name)
 
+    # 4b. Optional pre-baked model-inferred lip-synced showcase clips (with audio)
+    showcase_src = avatar_src / "showcase"
+    showcase_clips: list[str] = []
+    if showcase_src.is_dir():
+        showcase_out = avatar_out / "showcase"
+        showcase_out.mkdir(parents=True, exist_ok=True)
+        for clip_file in sorted(showcase_src.glob("*.mp4")):
+            shutil.copy2(clip_file, showcase_out / clip_file.name)
+            showcase_clips.append(clip_file.name)
+
     # 5. Disable Jekyll processing on GitHub Pages
     (out_dir / ".nojekyll").write_text("", encoding="utf-8")
 
@@ -104,6 +114,7 @@ def build_live_demo(out_dir: Path, repo_root: Path = REPO_ROOT) -> dict[str, obj
         "avatar_pack": manifest.get("avatar_pack", "unknown"),
         "state_count": len(states),
         "clips": copied_clips,
+        "showcase_clips": showcase_clips,
     }
 
 
