@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "talkalive"
-version = "0.1.0"
+version = "0.2.0"
 description = "Talk with Real Motion — Modular real-time digital human runtime with 9-state [emo:*] choreography"
 readme = "README.md"
 license = { file = "LICENSE" }

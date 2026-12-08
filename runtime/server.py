@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from runtime import __version__
 from runtime.config import TalkAliveConfig, load_config, resolve_repo_path
 from runtime.contracts import AgentEvent, AgentRequest, AudioChunk, PCMFormat
 from runtime.emotions import EmotionProfile, load_emotion_profile
@@ -247,7 +248,7 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
         yield
         await state.aclose()
 
-    app = FastAPI(title="TalkAlive Runtime", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="TalkAlive Runtime", version=__version__, lifespan=lifespan)
     app.state.runtime = state
 
     app.add_middleware(
@@ -262,7 +263,7 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
     def health() -> dict[str, Any]:
         return {
             "ok": True,
-            "version": "0.1.0",
+            "version": __version__,
             "backend": state.config.lipsync.backend,
             "sessions": len(state.sessions),
         }
@@ -276,7 +277,7 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
             else (state.config.tts.openai_tts.voice if active_tts == "openai_tts" else "")
         )
         return {
-            "version": "0.1.0",
+            "version": __version__,
             "has_llm_key": state.llm.is_configured,
             "llm": {
                 "provider": state.config.llm.provider,
