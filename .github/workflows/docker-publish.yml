@@ -61,9 +61,13 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Normalize lowercase repository name for GHCR
+        id: repo
+        run: echo "lower=$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
       - name: Generate artifact attestation
         uses: actions/attest-build-provenance@v2
         with:
-          subject-name: ${{ env.REGISTRY }}/${{ github.repository_owner }}/talkalive
+          subject-name: ${{ env.REGISTRY }}/${{ steps.repo.outputs.lower }}
           subject-digest: ${{ steps.build-and-push.outputs.digest }}
           push-to-registry: true

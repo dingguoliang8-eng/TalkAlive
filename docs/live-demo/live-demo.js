@@ -69,7 +69,7 @@ const I18N = {
     quickHappy: 'Happy Intro',
     quickHappyPrompt: 'Show a happy expression and briefly introduce TalkAlive!',
     quickTime: 'Check Time',
-    quickTimePrompt: 'What is the current time right now?',
+    quickTimePrompt: 'Let me check the current time right now.',
     quickExplain: 'Explain 9-State',
     quickExplainPrompt: 'Explain how TalkAlive 9-state motion and barge-in work.',
     inlineRehearsal: '▶ Rehearsal',
