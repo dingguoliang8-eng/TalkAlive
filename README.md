@@ -6,6 +6,8 @@
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-38bdf8.svg?style=flat-square)](LICENSE)
 [![Status](https://img.shields.io/badge/Status-Active%200.x%20Development-f59e0b.svg?style=flat-square)](#-roadmap)
+[![Try Live Demo](https://img.shields.io/badge/Try%20Live%20Demo-In%20Browser-0ea5e9.svg?style=flat-square&logo=googlechrome&logoColor=white)](https://dingguoliang8-eng.github.io/TalkAlive/)
+[![Pinokio](https://img.shields.io/badge/Pinokio-1--Click%20Install-a855f7.svg?style=flat-square)](#0-try-in-browser-zero-install-or-1-click-install-via-pinokio--prebuilt-docker)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776ab.svg?style=flat-square&logo=python&logoColor=white)](pyproject.toml)
 [![Quickstart](https://img.shields.io/badge/Zero--GPU%20Quickstart-60s-34d399.svg?style=flat-square)](#-60-second-zero-gpu-quickstart)
 [![GPU Verified](https://img.shields.io/badge/RTX%204090%20D-25fps%20WebRTC-76b900.svg?style=flat-square&logo=nvidia&logoColor=white)](#-live-demo)
@@ -25,6 +27,7 @@
 
 **TalkAlive** is an **Apache-2.0** modular real-time interactive digital human engine that cleanly decouples **low-latency WebRTC lip-sync streaming**, **LLM-driven `[emo:*]` emotion choreography**, and **6 explicit-allowlist pluggable module slots**:
 
+- 🌐 **[Try Live Demo in Browser](https://dingguoliang8-eng.github.io/TalkAlive/)**: Zero install, zero Python backend, zero GPU — test 9-state motion switching, `[emo:*]` subtitle sanitization, and `<50ms` barge-in directly in your browser.
 - 💻 **60-Second Zero-GPU Quickstart**: Run the full interactive web console, 9-state motion choreography, and streaming subtitle sanitizer on any Windows / macOS / Linux laptop with zero GPU and no API key.
 - 🚀 **Seamless Switch to NVIDIA GPU Streaming**: Unified adapters for MuseTalk 1.5, Wav2Lip-256/384, and QuickTalk — verified on RTX 4090 D at **25fps live WebRTC, ~850ms first-emotion latency, and ~3.4 GB steady VRAM**.
 
@@ -138,6 +141,15 @@ flowchart LR
 ---
 
 ## 🚀 60-Second Zero-GPU Quickstart
+
+### 0. Try in Browser (Zero Install) or 1-Click Install via Pinokio / Prebuilt Docker
+
+- **Browser Playground (Zero Install)**: Open **[TalkAlive Live Demo](https://dingguoliang8-eng.github.io/TalkAlive/)** to preview all 9 avatar states, simulated bilingual `[emo:*]` streaming tag stripping, and instant `<50ms` interrupt without installing anything.
+- **Pinokio 1-Click Install (macOS / Windows / Linux)**: In [Pinokio](https://pinokio.computer/), click **Discover → Download from URL** and paste `https://github.com/dingguoliang8-eng/TalkAlive`, then click **Install → Start (Zero-GPU Rehearsal)**.
+- **Prebuilt GHCR Docker (Zero-GPU Runtime)**:
+  ```bash
+  docker run --rm -p 8000:8000 ghcr.io/dingguoliang8-eng/talkalive:latest
+  ```
 
 ### 1. One-Line Launch (Python `>= 3.11`)
 

@@ -1,0 +1,103 @@
+"""Tests for TalkAlive v0.2.0 static Live Demo bundle, Pinokio scripts, Dockerfile, and CI workflows."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+import yaml
+
+from scripts.build_live_demo import build_live_demo
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def test_build_live_demo_packages_all_nine_states(tmp_path: Path) -> None:
+    out_dir = tmp_path / "_site"
+    summary = build_live_demo(out_dir, repo_root=REPO_ROOT)
+
+    assert summary["state_count"] == 9
+    assert (out_dir / "index.html").is_file()
+    assert (out_dir / "live-demo.js").is_file()
+    assert (out_dir / "web" / "emotion-controller.js").is_file()
+    assert (out_dir / "web" / "webrtc-client.js").is_file()
+    assert (out_dir / "config" / "emotions.default.json").is_file()
+    assert (out_dir / "assets" / "demo-avatar" / "manifest.json").is_file()
+    assert (out_dir / ".nojekyll").is_file()
+
+    manifest = json.loads((out_dir / "assets" / "demo-avatar" / "manifest.json").read_text(encoding="utf-8"))
+    for state_key, entry in manifest["states"].items():
+        clip_path = out_dir / "assets" / "demo-avatar" / entry["video"]
+        assert clip_path.is_file(), f"Missing clip for {state_key}: {clip_path}"
+
+
+def test_pinokio_manifest_and_scripts_are_valid() -> None:
+    meta = json.loads((REPO_ROOT / "pinokio.json").read_text(encoding="utf-8"))
+    assert meta["title"] == "TalkAlive"
+    assert (REPO_ROOT / meta["icon"]).is_file()
+
+    # Validate CommonJS syntax and Pinokio 3.7 menu state transitions using Node.js
+    node_check = r"""
+const pinokio = require('./pinokio.js');
+const install = require('./install.js');
+const start = require('./start.js');
+const update = require('./update.js');
+const reset = require('./reset.js');
+
+if (!pinokio.version || typeof pinokio.menu !== 'function') {
+  throw new Error('Invalid pinokio.js export');
+}
+if (!Array.isArray(install.run) || !install.run.length) throw new Error('Invalid install.js');
+if (start.daemon !== true || !Array.isArray(start.run)) throw new Error('Invalid start.js');
+if (!Array.isArray(update.run) || !update.run.length) throw new Error('Invalid update.js');
+if (!Array.isArray(reset.run) || !reset.run.length) throw new Error('Invalid reset.js');
+
+(async () => {
+  const notInstalledMenu = await pinokio.menu({}, {
+    exists: () => false,
+    running: () => false,
+    local: () => ({}),
+  });
+  if (notInstalledMenu[0].href !== 'install.js') throw new Error('Expected install.js when uninstalled');
+
+  const readyMenu = await pinokio.menu({}, {
+    exists: (p) => p === 'env',
+    running: () => false,
+    local: () => ({}),
+  });
+  if (readyMenu[0].href !== 'start.js') throw new Error('Expected start.js when installed');
+
+  const runningMenu = await pinokio.menu({}, {
+    exists: (p) => p === 'env',
+    running: (s) => s === 'start.js',
+    local: () => ({ url: 'http://127.0.0.1:42001' }),
+  });
+  if (runningMenu[0].href !== 'http://127.0.0.1:42001') throw new Error('Expected Open Web UI link');
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+    res = subprocess.run(
+        ["node", "-e", node_check],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, f"Pinokio node validation failed: {res.stderr}"
+
+
+def test_dockerfile_and_github_workflows_valid() -> None:
+    dockerfile = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert "FROM python:3.12-slim" in dockerfile
+    assert "uvicorn" in dockerfile
+    assert "LIPSYNC_BACKEND=mock" in dockerfile
+    assert "weights" not in dockerfile.lower().split("zero model weights")[-1] or "COPY weights" not in dockerfile
+
+    pages_wf = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8"))
+    assert "jobs" in pages_wf and "build" in pages_wf["jobs"] and "deploy" in pages_wf["jobs"]
+
+    docker_wf = yaml.safe_load(
+        (REPO_ROOT / ".github" / "workflows" / "docker-publish.yml").read_text(encoding="utf-8")
+    )
+    assert "jobs" in docker_wf and "build-and-push" in docker_wf["jobs"]
+    assert docker_wf["env"]["REGISTRY"] == "ghcr.io"

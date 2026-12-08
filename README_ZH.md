@@ -6,6 +6,8 @@
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-38bdf8.svg?style=flat-square)](LICENSE)
 [![Status](https://img.shields.io/badge/Status-0.x%20快速迭代中-f59e0b.svg?style=flat-square)](#-roadmap)
+[![Try Live Demo](https://img.shields.io/badge/在线试玩-零安装浏览器体验-0ea5e9.svg?style=flat-square&logo=googlechrome&logoColor=white)](https://dingguoliang8-eng.github.io/TalkAlive/)
+[![Pinokio](https://img.shields.io/badge/Pinokio-一键安装-a855f7.svg?style=flat-square)](#0-零安装浏览器试玩--pinokio-一键启动--ghcr-镜像)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776ab.svg?style=flat-square&logo=python&logoColor=white)](pyproject.toml)
 [![Quickstart](https://img.shields.io/badge/Zero--GPU%20Quickstart-60s-34d399.svg?style=flat-square)](#-60-秒零显卡快速开始)
 [![GPU Verified](https://img.shields.io/badge/RTX%204090%20D-25fps%20WebRTC-76b900.svg?style=flat-square&logo=nvidia&logoColor=white)](#-实机效果演示demo)
@@ -25,6 +27,7 @@
 
 **TalkAlive** 是一款基于 **Apache-2.0** 协议的模块化实时交互数字人引擎。它将 **低延迟 WebRTC 口型同步推流**、**LLM 流式 `[emo:*]` 情绪动作编排** 与 **6 大显式白名单可插拔槽位** 彻底解耦：
 
+- 🌐 **[浏览器零安装在线试玩](https://dingguoliang8-eng.github.io/TalkAlive/)**：免 Python 后端、免 GPU、免 API Key，打开即测 9 态动作切换、`[emo:*]` 字幕实时净化与 `<50ms` 秒回待机打断。
 - 💻 **普通 Windows / macOS / Linux 笔记本 60 秒零显卡冷启动**：免 GPU、免 API Key 即可跑通完整 Web 交互界面、9 态情绪编排与流式字幕净化。
 - 🚀 **一键切换 NVIDIA GPU 生产推流**：内置 MuseTalk 1.5 / Wav2Lip-256 / Wav2Lip-384 / QuickTalk 统一适配，RTX 4090 D 实测 **25fps 实时 WebRTC、首情绪响应 ~850ms、常驻显存 ~3.4 GB**。
 
@@ -138,6 +141,15 @@ flowchart LR
 ---
 
 ## 🚀 60 秒零显卡快速开始
+
+### 0. 零安装浏览器试玩 / Pinokio 一键启动 / GHCR 镜像
+
+- **浏览器在线试玩（零安装）**：直接访问 **[TalkAlive Live Demo](https://dingguoliang8-eng.github.io/TalkAlive/)**，纯静态体验 9 态动作切换、中英双语 `[emo:*]` 流式剥离与 `<50ms` 打断回待机。
+- **Pinokio 一键安装（macOS / Windows / Linux）**：打开 [Pinokio](https://pinokio.computer/)，点击 **Discover → Download from URL** 填入 `https://github.com/dingguoliang8-eng/TalkAlive`，随后点击 **Install → Start (Zero-GPU Rehearsal)** 即可一键拉起。
+- **GHCR 预构建镜像（零显卡 Runtime）**：
+  ```bash
+  docker run --rm -p 8000:8000 ghcr.io/dingguoliang8-eng/talkalive:latest
+  ```
 
 ### 1. 一行冷启动（需 Python `>= 3.11`）
 
