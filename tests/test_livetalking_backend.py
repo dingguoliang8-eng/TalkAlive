@@ -194,6 +194,47 @@ def test_frame_anchor_avatar_transition_state_machine():
     assert avatar._reset_index_pending is True
 
 
+def test_pcm_begin_preserves_manual_avatar_and_empty_choreography():
+    """pcm.begin (begin_auto_choreography) must never snap a manually chosen avatar back to idle."""
+    opt = SimpleNamespace(
+        fps=25,
+        sessionid="test-choreo-preserve",
+        avatar_id="demo_idle",
+        batch_size=4,
+        transport="none",
+        customopt=[],
+    )
+    avatar = BaseAvatar(opt)
+    bundles = {
+        f"demo_{s}": ([np.zeros((16, 16, 3), dtype=np.uint8)] * 10,)
+        for s in ("idle", "welcome", "happy")
+    }
+    avatar.configure_multi_avatar("demo_idle", bundles["demo_idle"], loader=lambda aid: bundles[aid])
+
+    # 1. Empty auto-choreography sequence + manual override -> pcm.begin keeps demo_welcome
+    avatar.set_active_avatar("demo_welcome", immediate=True)
+    avatar.begin_auto_choreography()
+    assert avatar._start_auto_speech() is False
+    assert avatar._advance_auto_speech(4, 10) is False
+    assert avatar._reset_auto_speech() is False
+    assert avatar._active_avatar_id == "demo_welcome"
+
+    # 2. Populated auto-choreography sequence still yields to explicit manual override until flush_talk
+    avatar.configure_auto_avatars(["demo_happy", "demo_welcome"])
+    avatar.set_active_avatar("demo_happy", immediate=True)
+    avatar.begin_auto_choreography()
+    assert avatar._start_auto_speech() is False
+    assert avatar._advance_auto_speech(4, 10) is False
+    assert avatar._active_avatar_id == "demo_happy"
+
+    # 3. After flush_talk(), auto-choreography resumes normally on the next speaking turn
+    avatar.flush_talk()
+    assert avatar._active_avatar_id == "demo_idle"
+    avatar.begin_auto_choreography()
+    assert avatar._start_auto_speech() is True
+    assert avatar._active_avatar_id == "demo_happy"
+
+
 def test_pcm_v1_stream_protocol_and_backpressure(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.delenv("PCM_ALLOWED_MODELS", raising=False)
     monkeypatch.delenv("PCM_ALLOWED_AVATAR_PREFIXES", raising=False)
