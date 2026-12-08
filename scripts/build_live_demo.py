@@ -10,12 +10,17 @@ code changes.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import shutil
 import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _file_version(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:8]
 
 
 def build_live_demo(out_dir: Path, repo_root: Path = REPO_ROOT) -> dict[str, object]:
@@ -52,6 +57,24 @@ def build_live_demo(out_dir: Path, repo_root: Path = REPO_ROOT) -> dict[str, obj
         if not src.is_file():
             raise FileNotFoundError(f"Missing web module: {src}")
         shutil.copy2(src, web_out / name)
+
+    # 2b. Cache-bust ES module imports so GitHub Pages max-age=600 never serves stale JS
+    ec_ver = _file_version(web_out / "emotion-controller.js")
+    wc_ver = _file_version(web_out / "webrtc-client.js")
+    live_js_path = out_dir / "live-demo.js"
+    live_js_text = live_js_path.read_text(encoding="utf-8")
+    live_js_text = live_js_text.replace(
+        "./web/emotion-controller.js", f"./web/emotion-controller.js?v={ec_ver}"
+    ).replace(
+        "./web/webrtc-client.js", f"./web/webrtc-client.js?v={wc_ver}"
+    )
+    live_js_path.write_text(live_js_text, encoding="utf-8")
+
+    live_ver = _file_version(live_js_path)
+    index_path = out_dir / "index.html"
+    index_text = index_path.read_text(encoding="utf-8")
+    index_text = index_text.replace("./live-demo.js", f"./live-demo.js?v={live_ver}")
+    index_path.write_text(index_text, encoding="utf-8")
 
     # 3. Emotion schema config
     cfg_out = out_dir / "config"

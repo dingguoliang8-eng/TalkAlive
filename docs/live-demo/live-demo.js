@@ -420,18 +420,6 @@ function runSimulatedTurn(userText, steps) {
     const expandedChunks = expandStreamChunks(step.chunks);
     const stepChars = estimateStepChars(step.chunks);
 
-    if (step.tool) {
-      const toolStartAt = offsetMs;
-      streamTimers.push(
-        setTimeout(() => {
-          if (activeTurnId !== turnId) return;
-          appendMessage('tool', t('toolStartMsg'));
-          appendMessage('tool', t('toolTriggerMsg'));
-        }, toolStartAt),
-      );
-      offsetMs += 320;
-    }
-
     const emoTriggerAt = offsetMs;
     streamTimers.push(
       setTimeout(() => {
@@ -447,6 +435,18 @@ function runSimulatedTurn(userText, steps) {
         });
       }, emoTriggerAt),
     );
+
+    if (step.tool) {
+      const toolStartAt = offsetMs;
+      streamTimers.push(
+        setTimeout(() => {
+          if (activeTurnId !== turnId) return;
+          appendMessage('tool', t('toolStartMsg'));
+          appendMessage('tool', t('toolTriggerMsg'));
+        }, toolStartAt),
+      );
+      offsetMs += 320;
+    }
 
     const perChunkDelay = Math.max(70, Math.min(130, Math.round(1800 / Math.max(1, expandedChunks.length))));
     for (const chunk of expandedChunks) {
@@ -639,7 +639,12 @@ async function bootstrap() {
     lang: currentLang,
     assetBaseUrl: ASSET_BASE_URL,
     onAvatarApplied: (appliedAvatarId) => {
-      highlightActiveClips(appliedAvatarId, controller?.currentEmo || 'neutral');
+      const snap = controller?.snapshot();
+      const pending = media?.pendingAvatarId || snap?.queuedAvatarId || 'none';
+      const emo = appliedAvatarId === profile?.idle_avatar_id ? 'neutral' : (snap?.currentEmo || 'neutral');
+      els.emoBadge.textContent = `[emo: ${emo}]`;
+      els.fsmInspector.textContent = `cur=${appliedAvatarId} · next=${pending} · heavy=${snap?.lastHeavy ? 'guard' : 'ok'}`;
+      highlightActiveClips(appliedAvatarId, emo);
     },
   });
 
