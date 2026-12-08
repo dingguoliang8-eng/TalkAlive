@@ -18,7 +18,7 @@ const STATE_PALETTE = {
 };
 
 export class TalkAliveMediaClient {
-  constructor({ videoEl, canvasEl, manifest = {}, iceServers = [], lang = 'zh', assetBaseUrl = '/assets/demo-avatar' }) {
+  constructor({ videoEl, canvasEl, manifest = {}, iceServers = [], lang = 'zh', assetBaseUrl = '/assets/demo-avatar', onAvatarApplied = null }) {
     this.videoEl = videoEl;
     this.canvasEl = canvasEl;
     this.ctx = canvasEl.getContext('2d');
@@ -26,9 +26,12 @@ export class TalkAliveMediaClient {
     this.iceServers = iceServers;
     this.lang = lang === 'en' ? 'en' : 'zh';
     this.assetBaseUrl = String(assetBaseUrl || '/assets/demo-avatar').replace(/\/+$/, '');
+    this.onAvatarApplied = typeof onAvatarApplied === 'function' ? onAvatarApplied : null;
 
     this.mode = 'mock';
     this.currentAvatarId = 'demo_idle';
+    this.pendingAvatarId = null;
+    this._endedHandler = null;
     this.speaking = false;
     this.frame = 0;
     this.fps = 25;
@@ -39,6 +42,43 @@ export class TalkAliveMediaClient {
     this.audioQueue = [];
     this.playingAudio = false;
     this._startCanvasLoop();
+  }
+
+  _clearPendingMockSwitch() {
+    this.pendingAvatarId = null;
+    if (this._endedHandler) {
+      this.videoEl.removeEventListener('ended', this._endedHandler);
+      this._endedHandler = null;
+    }
+  }
+
+  _applyMockAvatarNow(avatarId) {
+    this._clearPendingMockSwitch();
+    this.currentAvatarId = avatarId;
+    const videoSrc = this._videoForAvatar(avatarId);
+    if (videoSrc && this.mode === 'mock') {
+      this.videoEl.classList.remove('hidden');
+      this.canvasEl.classList.add('hidden');
+      this.videoEl.loop = true;
+      this.videoEl.muted = true;
+      if (this.videoEl.dataset.src !== videoSrc) {
+        this.videoEl.dataset.src = videoSrc;
+        this.videoEl.onerror = () => {
+          if (this.mode === 'mock') {
+            this.videoEl.classList.add('hidden');
+            this.canvasEl.classList.remove('hidden');
+          }
+        };
+        this.videoEl.src = videoSrc;
+        this.videoEl.play().catch(() => {});
+      } else if (this.videoEl.paused || this.videoEl.ended) {
+        this.videoEl.play().catch(() => {});
+      }
+    } else if (this.mode === 'mock') {
+      this.videoEl.classList.add('hidden');
+      this.canvasEl.classList.remove('hidden');
+    }
+    this.onAvatarApplied?.(avatarId);
   }
 
   _videoForAvatar(avatarId) {
@@ -59,29 +99,45 @@ export class TalkAliveMediaClient {
     this.speaking = Boolean(isSpeaking);
   }
 
-  setMockAvatar(avatarId) {
-    this.currentAvatarId = avatarId;
-    const videoSrc = this._videoForAvatar(avatarId);
-    if (videoSrc && this.mode === 'mock') {
-      this.videoEl.classList.remove('hidden');
-      this.canvasEl.classList.add('hidden');
-      if (this.videoEl.dataset.src !== videoSrc) {
-        this.videoEl.dataset.src = videoSrc;
-        this.videoEl.loop = true;
-        this.videoEl.muted = true;
-        this.videoEl.onerror = () => {
-          if (this.mode === 'mock') {
-            this.videoEl.classList.add('hidden');
-            this.canvasEl.classList.remove('hidden');
-          }
-        };
-        this.videoEl.src = videoSrc;
-        this.videoEl.play().catch(() => {});
-      }
-    } else if (this.mode === 'mock') {
-      this.videoEl.classList.add('hidden');
-      this.canvasEl.classList.remove('hidden');
+  setMockAvatar(avatarId, { immediate = true } = {}) {
+    if (this.mode !== 'mock') {
+      this._clearPendingMockSwitch();
+      this.currentAvatarId = avatarId;
+      return;
     }
+
+    if (!immediate && avatarId === this.currentAvatarId) {
+      this._clearPendingMockSwitch();
+      this.videoEl.loop = true;
+      return;
+    }
+
+    const canWaitForClipEnd =
+      !immediate &&
+      this._videoForAvatar(avatarId) &&
+      !this.videoEl.classList.contains('hidden') &&
+      !this.videoEl.paused &&
+      !this.videoEl.ended &&
+      Number.isFinite(this.videoEl.duration) &&
+      this.videoEl.duration > 0.5 &&
+      this.videoEl.duration - this.videoEl.currentTime > 0.12;
+
+    if (canWaitForClipEnd) {
+      this._clearPendingMockSwitch();
+      this.pendingAvatarId = avatarId;
+      this.videoEl.loop = false;
+      this._endedHandler = () => {
+        const nextId = this.pendingAvatarId;
+        this._clearPendingMockSwitch();
+        if (nextId && this.mode === 'mock') {
+          this._applyMockAvatarNow(nextId);
+        }
+      };
+      this.videoEl.addEventListener('ended', this._endedHandler, { once: true });
+      return;
+    }
+
+    this._applyMockAvatarNow(avatarId);
   }
 
   async playTTSPreview(text, enabled = true) {

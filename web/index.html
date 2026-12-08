@@ -468,7 +468,7 @@
     }
 
     async function pushAvatarToServer(avatarId, { immediate = false, seq } = {}) {
-      media.setMockAvatar(avatarId);
+      media.setMockAvatar(avatarId, { immediate });
       if (!sessionId) return;
       await fetch(`/api/v1/session/${encodeURIComponent(sessionId)}/avatar`, {
         method: 'POST',
