@@ -265,13 +265,16 @@ class BaseAvatar:
 
     def begin_auto_choreography(self) -> None:
         with self._avatar_lock:
-            if not self._auto_choreography_enabled:
-                self._auto_avatars.cancel()
+            if (
+                not self._auto_choreography_enabled
+                or not self._auto_avatars.has_sequence
+                or self._manual_avatar_override
+            ):
+                if not self._auto_choreography_enabled or not self._auto_avatars.has_sequence:
+                    self._auto_avatars.cancel()
                 return
-            self._manual_avatar_override = False
             self._auto_avatars.begin_turn()
-        if self._auto_avatars.has_sequence:
-            logger.info("[AutoAvatar] new speaking turn: %s", list(self._auto_avatars.avatar_ids))
+        logger.info("[AutoAvatar] new speaking turn: %s", list(self._auto_avatars.avatar_ids))
 
     def set_auto_choreography(self, enabled: bool = True) -> None:
         with self._avatar_lock:
@@ -379,7 +382,11 @@ class BaseAvatar:
 
     def _start_auto_speech(self) -> bool:
         with self._avatar_lock:
-            if not self._auto_choreography_enabled or self._manual_avatar_override:
+            if (
+                not self._auto_choreography_enabled
+                or self._manual_avatar_override
+                or not self._auto_avatars.has_sequence
+            ):
                 return False
             target = self._auto_avatars.on_speech_started()
             if target is None or target == self._active_avatar_id:
@@ -389,7 +396,11 @@ class BaseAvatar:
 
     def _advance_auto_speech(self, frame_count: int, step_frame_count: int) -> bool:
         with self._avatar_lock:
-            if not self._auto_choreography_enabled or self._manual_avatar_override:
+            if (
+                not self._auto_choreography_enabled
+                or self._manual_avatar_override
+                or not self._auto_avatars.has_sequence
+            ):
                 return False
             previous = self._active_avatar_id
             target = self._auto_avatars.on_speech_frames(frame_count, step_frame_count)
@@ -403,7 +414,11 @@ class BaseAvatar:
     def _reset_auto_speech(self) -> bool:
         with self._avatar_lock:
             self._auto_avatars.on_silence()
-            if not self._auto_choreography_enabled or self._manual_avatar_override:
+            if (
+                not self._auto_choreography_enabled
+                or self._manual_avatar_override
+                or not self._auto_avatars.has_sequence
+            ):
                 return False
             previous = self._active_avatar_id
             target, switched_now = self._schedule_avatar_transition_locked("", immediate=False)
