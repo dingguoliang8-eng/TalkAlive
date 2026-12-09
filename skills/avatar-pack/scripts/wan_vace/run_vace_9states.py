@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Local Wan2.1-VACE-14B + LightX2V 4-step distilled 9-state digital human generator.
 
-End-to-end local GPU pipeline verified on RTX PRO 6000 (96 GB, ~121s/clip, ~68 GB peak VRAM)
-and optional Wan2.1-VACE-1.3B + SelfForcing 4-step fallback (~68s/clip, ~37 GB VRAM):
+Local GPU pipeline (previously measured at ~121s per clip and ~68 GB peak VRAM
+on RTX PRO 6000):
 
   1. Auto-lock 9 white-model mannequin driving clips head/tail to a shared zero-pose rest frame
      at 720x1280, 24fps, 73 frames (Wan VACE 3D Causal VAE 4n+1 alignment).
@@ -14,7 +14,7 @@ and optional Wan2.1-VACE-1.3B + SelfForcing 4-step fallback (~68s/clip, ~37 GB V
   4. Run Wan2.1-VACE-14B with LightX2V 4-step step+CFG distillation LoRA (steps=4, cfg=1.0).
   5. Export 9 silent 720x1280 24fps 73f clips ready for `avatar-pack build --spec project.wan_vace.yaml`.
 
-Zero model weights are bundled in TalkAlive; download weights separately from Hugging Face.
+Download Wan and DWPose weights with the repository scripts/download_weights.py.
 """
 
 from __future__ import annotations
@@ -24,33 +24,20 @@ import json
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import cv2
 import numpy as np
 
+from avatar_pack.errors import InputError
 from avatar_pack.mannequin import lock_mannequin_dir
 from avatar_pack.media import read_frames, write_frames
 from avatar_pack.prompts import load_prompts, state_video_prompt
-from avatar_pack.spec import STATE_ORDER, is_vace_frame_count
+from avatar_pack.spec import STATE_ORDER, is_vace_frame_count, validate_character_id, validate_state_subset
 
 
 DEFAULT_PRESETS: dict[str, dict[str, Any]] = {
     "vace-14b-lightx2v": {
-        "model_id": "Wan-AI/Wan2.1-VACE-14B-diffusers",
-        "lora_repo": "lightx2v/Wan2.1-T2V-14B-StepDistill-CfgDistill-Lightx2v",
-        "lora_weight_name": "loras/Wan21_T2V_14B_lightx2v_cfg_step_distill_lora_rank64.safetensors",
-        "steps": 4,
-        "guidance_scale": 1.0,
-        "flow_shift": 5.0,
-        "width": 720,
-        "height": 1280,
-        "frames": 73,
-    },
-    "vace-1.3b-selfforcing": {
-        "model_id": "Wan-AI/Wan2.1-VACE-1.3B-diffusers",
-        "lora_repo": "Kijai/WanVideo_comfy",
-        "lora_weight_name": "Wan21_T2V_1_3B_SelfForcing_lora_rank64.safetensors",
         "steps": 4,
         "guidance_scale": 1.0,
         "flow_shift": 5.0,
@@ -103,6 +90,68 @@ def build_vace_conditioning_frames(
     return src_video, src_mask
 
 
+_LORA_FILE = "Wan21_T2V_14B_lightx2v_cfg_step_distill_lora_rank64.safetensors"
+_DWPOSE_FILE = "dw-ll_ucoco_384.onnx"
+_YOLOX_FILE = "yolox_l.onnx"
+
+
+def _yolox_people(
+    outputs: np.ndarray, ratio: float, input_size: tuple[int, int], score_threshold: float,
+) -> list[list[float]]:
+    """Decode the official DWPose release's raw YOLOX head for the person class."""
+    predictions = outputs[0]
+    scores = predictions[:, 4] * predictions[:, 5]
+    keep = scores >= score_threshold
+    if not keep.any():
+        return []
+
+    height, width = input_size
+    cells = []
+    strides = []
+    for stride in (8, 16, 32):
+        y, x = np.mgrid[: height // stride, : width // stride]
+        cells.append(np.column_stack((x.ravel(), y.ravel())))
+        strides.append(np.full((x.size, 1), stride))
+    grid = np.concatenate(cells)[keep]
+    step = np.concatenate(strides)[keep]
+    centers = (predictions[keep, :2] + grid) * step
+    sizes = np.exp(predictions[keep, 2:4]) * step
+    top_left = centers - sizes / 2
+    xywh = np.column_stack((top_left, sizes)) / ratio
+    indices = cv2.dnn.NMSBoxes(xywh.tolist(), scores[keep].tolist(), score_threshold, 0.45)
+    xyxy = np.column_stack((top_left, top_left + sizes)) / ratio
+    return xyxy[np.asarray(indices, dtype=int).ravel()].tolist()
+
+
+def create_dwpose_renderer(weights_dir: Path) -> Callable[[np.ndarray], np.ndarray]:
+    try:
+        from rtmlib import RTMPose, YOLOX, draw_skeleton
+    except ImportError as exc:
+        raise RuntimeError("Install the Wan requirements.txt to use rtmlib and ONNX Runtime.") from exc
+
+    detector_size = (640, 640)
+    detector = YOLOX(
+        str(weights_dir / _YOLOX_FILE), model_input_size=detector_size, backend="onnxruntime", device="cpu",
+    )
+    pose = RTMPose(
+        str(weights_dir / _DWPOSE_FILE),
+        model_input_size=(288, 384),
+        to_openpose=True,
+        backend="onnxruntime",
+        device="cpu",
+    )
+
+    def render(frame: np.ndarray) -> np.ndarray:
+        padded, ratio = detector.preprocess(frame)
+        boxes = _yolox_people(detector.inference(padded)[0], ratio, detector_size, score_threshold=0.3)
+        keypoints, scores = pose(frame, bboxes=boxes)
+        return draw_skeleton(
+            np.zeros_like(frame), keypoints, scores, openpose_skeleton=True, kpt_thr=0.3,
+        )
+
+    return render
+
+
 def extract_dwpose_video(
     mannequin_video: Path,
     pose_video_out: Path,
@@ -110,43 +159,26 @@ def extract_dwpose_video(
     width: int,
     height: int,
     fps: int = 24,
-    backend: str = "dwpose",
+    render_pose: Callable[[np.ndarray], np.ndarray] | None = None,
 ) -> Path:
-    """Extract per-frame DWPose skeletons from a locked mannequin clip (or passthrough pre-extracted pose)."""
+    """Render OpenPose-style controls, or normalize pre-rendered skeleton frames."""
     if pose_video_out.is_file():
         return pose_video_out
     frames_bgr = read_frames(mannequin_video)
-    if backend == "passthrough":
-        write_frames(frames_bgr, pose_video_out, fps=fps, preset="veryfast", crf=12)
-        return pose_video_out
-
-    try:
-        from PIL import Image
-        from controlnet_aux import DWposeDetector
-    except ImportError as exc:
-        raise RuntimeError(
-            "DWPose extraction requires `controlnet-aux` and `onnxruntime-gpu`. "
-            "Install requirements from skills/avatar-pack/scripts/wan_vace/requirements.txt "
-            "or pass --pose-backend passthrough with pre-rendered skeleton videos."
-        ) from exc
-
-    detector = DWposeDetector()
-    pose_bgr_frames: list[np.ndarray] = []
-    for bgr in frames_bgr:
-        rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
-        pil_pose = detector(Image.fromarray(rgb), detect_resolution=min(width, height), image_resolution=min(width, height))
-        pose_rgb = np.array(pil_pose.resize((width, height), Image.Resampling.LANCZOS))
-        pose_bgr_frames.append(cv2.cvtColor(pose_rgb, cv2.COLOR_RGB2BGR))
-    write_frames(pose_bgr_frames, pose_video_out, fps=fps, preset="veryfast", crf=12)
-    return pose_video_out
+    pose_frames = []
+    for frame in frames_bgr:
+        if frame.shape[:2] != (height, width):
+            frame = cv2.resize(frame, (width, height), interpolation=cv2.INTER_LANCZOS4)
+        pose_frames.append(render_pose(frame) if render_pose else frame)
+    return write_frames(pose_frames, pose_video_out, fps=fps, preset="veryfast", crf=12)
 
 
 def build_execution_plan(args: argparse.Namespace) -> dict[str, Any]:
     preset = DEFAULT_PRESETS[args.preset]
     states = [s.strip() for s in args.states.split(",") if s.strip()] if args.states else list(STATE_ORDER)
-    unknown = [s for s in states if s not in STATE_ORDER]
-    if unknown:
-        raise ValueError(f"unknown states: {unknown}")
+    validate_state_subset(states)
+    character_id = validate_character_id(args.character_id)
+    weights_dir = Path(args.weights_dir).expanduser().resolve()
     frames = args.frames or preset["frames"]
     if not is_vace_frame_count(frames):
         raise ValueError(f"Wan VACE requires 4n+1 frames (e.g. 73, 81), got {frames}")
@@ -159,9 +191,9 @@ def build_execution_plan(args: argparse.Namespace) -> dict[str, Any]:
     }
     return {
         "preset": args.preset,
-        "model_id": args.model_id or preset["model_id"],
-        "lora_repo": args.lora_repo or preset["lora_repo"],
-        "lora_weight_name": args.lora_weight_name or preset["lora_weight_name"],
+        "model_dir": str(weights_dir / "wan-vace-14b"),
+        "lora_file": str(weights_dir / "lightx2v" / "loras" / _LORA_FILE),
+        "dwpose_dir": str(weights_dir / "dwpose"),
         "steps": args.steps or preset["steps"],
         "guidance_scale": args.cfg if args.cfg is not None else preset["guidance_scale"],
         "flow_shift": args.shift if args.shift is not None else preset["flow_shift"],
@@ -169,7 +201,7 @@ def build_execution_plan(args: argparse.Namespace) -> dict[str, Any]:
         "height": height,
         "frames": frames,
         "fps": 24,
-        "character_id": args.character_id,
+        "character_id": character_id,
         "anchor_image": str(Path(args.anchor).expanduser().resolve()),
         "mannequin_dir": str(Path(args.mannequin_dir).expanduser().resolve()),
         "output_dir": str(Path(args.output_dir).expanduser().resolve()),
@@ -182,8 +214,6 @@ def build_execution_plan(args: argparse.Namespace) -> dict[str, Any]:
 def run_generation(args: argparse.Namespace) -> dict[str, Any]:
     plan = build_execution_plan(args)
     out_dir = Path(plan["output_dir"])
-    out_dir.mkdir(parents=True, exist_ok=True)
-
     if args.dry_run:
         return {"status": "DRY_RUN", "plan": plan}
 
@@ -191,7 +221,21 @@ def run_generation(args: argparse.Namespace) -> dict[str, Any]:
     if not anchor_path.is_file():
         raise FileNotFoundError(f"anchor image not found: {anchor_path}")
 
-    # Step 1: Ensure white-model clips are head/tail zero-pose locked to 4n+1 frames
+    # Preflight local weights before producing intermediate files.
+    model_dir = Path(plan["model_dir"])
+    lora_file = Path(plan["lora_file"])
+    dwpose_dir = Path(plan["dwpose_dir"])
+    weight_groups = {"wan-vace-14b": (model_dir / "model_index.json", lora_file)}
+    if plan["pose_backend"] == "dwpose":
+        weight_groups["dwpose"] = (dwpose_dir / _DWPOSE_FILE, dwpose_dir / _YOLOX_FILE)
+    for engine, paths in weight_groups.items():
+        if any(not p.is_file() or p.stat().st_size == 0 for p in paths):
+            raise FileNotFoundError(
+                f"missing {engine} weights; run python scripts/download_weights.py "
+                f"--engine {engine} --target-dir {args.weights_dir}"
+            )
+
+    # Step 1: Ensure every requested driving clip is available.
     locked_dir = out_dir / "_locked_mannequins"
     if not args.skip_lock_mannequin:
         lock_report = lock_mannequin_dir(
@@ -208,6 +252,17 @@ def run_generation(args: argparse.Namespace) -> dict[str, Any]:
         locked_dir = Path(plan["mannequin_dir"])
         lock_report = {"status": "SKIPPED"}
 
+    if lock_report["status"] == "FAIL":
+        return {"status": "FAIL", "lock_report": lock_report}
+    locked_inputs = {}
+    for state in plan["states"]:
+        clip = locked_dir / f"mannequin_{state}_locked_{plan['frames']}f.mp4"
+        if not clip.is_file():
+            clip = locked_dir / f"{state}.mp4"
+        if not clip.is_file():
+            raise FileNotFoundError(f"missing locked driving clip for {state}")
+        locked_inputs[state] = clip
+
     # Step 2: Load anchor RGB at target resolution
     anchor_bgr = cv2.imread(str(anchor_path), cv2.IMREAD_COLOR)
     if anchor_bgr is None:
@@ -222,7 +277,7 @@ def run_generation(args: argparse.Namespace) -> dict[str, Any]:
         from diffusers import AutoencoderKLWan, UniPCMultistepScheduler, WanVACEPipeline
     except ImportError as exc:
         raise RuntimeError(
-            "Wan2.1-VACE inference requires `torch`, `diffusers>=0.33`, `transformers`, `accelerate`, `peft`. "
+            "Wan2.1-VACE inference requires `torch`, `diffusers`, `transformers`, `accelerate`, `peft`. "
             "Install requirements from skills/avatar-pack/scripts/wan_vace/requirements.txt."
         ) from exc
 
@@ -230,30 +285,35 @@ def run_generation(args: argparse.Namespace) -> dict[str, Any]:
         raise RuntimeError("CUDA GPU is required for Wan2.1-VACE-14B inference (use --dry-run on CPU).")
 
     dtype = torch.bfloat16
-    vae = AutoencoderKLWan.from_pretrained(plan["model_id"], subfolder="vae", torch_dtype=torch.float32)
-    pipe = WanVACEPipeline.from_pretrained(plan["model_id"], vae=vae, torch_dtype=dtype)
+    try:
+        vae = AutoencoderKLWan.from_pretrained(
+            model_dir, subfolder="vae", torch_dtype=torch.float32, local_files_only=True,
+        )
+        pipe = WanVACEPipeline.from_pretrained(model_dir, vae=vae, torch_dtype=dtype, local_files_only=True)
+        pipe.load_lora_weights(lora_file.parent, weight_name=lora_file.name, local_files_only=True)
+    except OSError as exc:
+        raise RuntimeError(
+            "Cannot load local Wan weights. Check the complete snapshot using "
+            f"python scripts/download_weights.py --engine wan-vace-14b --target-dir {args.weights_dir} --check."
+        ) from exc
     pipe.scheduler = UniPCMultistepScheduler.from_config(pipe.scheduler.config, flow_shift=plan["flow_shift"])
-    if plan["lora_repo"]:
-        pipe.load_lora_weights(plan["lora_repo"], weight_name=plan["lora_weight_name"])
-        pipe.fuse_lora(lora_scale=args.lora_scale)
+    pipe.fuse_lora(lora_scale=args.lora_scale)
     pipe.to("cuda")
 
     pose_dir = out_dir / "_dwpose"
     pose_dir.mkdir(parents=True, exist_ok=True)
     stats: dict[str, Any] = {}
+    render_pose = create_dwpose_renderer(dwpose_dir) if plan["pose_backend"] == "dwpose" else None
 
     for idx, state in enumerate(plan["states"]):
-        locked_clip = locked_dir / f"mannequin_{state}_locked_{plan['frames']}f.mp4"
-        if not locked_clip.is_file():
-            locked_clip = locked_dir / f"{state}.mp4"
         pose_clip = pose_dir / f"pose_{state}_{plan['frames']}f.mp4"
         extract_dwpose_video(
-            locked_clip,
+            locked_inputs[state],
             pose_clip,
             width=plan["width"],
             height=plan["height"],
             fps=plan["fps"],
-            backend=plan["pose_backend"],
+            render_pose=render_pose,
         )
         pose_rgb_frames = [cv2.cvtColor(f, cv2.COLOR_BGR2RGB) for f in read_frames(pose_clip)]
         src_video_rgb, src_mask_gray = build_vace_conditioning_frames(anchor_rgb, pose_rgb_frames)
@@ -331,9 +391,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default="vace-14b-lightx2v",
         help="model + 4-step distillation preset (default: vace-14b-lightx2v)",
     )
-    parser.add_argument("--model-id", default=None, help="override HuggingFace model ID or local path")
-    parser.add_argument("--lora-repo", default=None, help="override 4-step distillation LoRA repo/path")
-    parser.add_argument("--lora-weight-name", default=None, help="override LoRA safetensors filename")
+    parser.add_argument("--weights-dir", default="weights", help="local downloader target (default: ./weights)")
     parser.add_argument("--lora-scale", type=float, default=1.0, help="LoRA fusion weight (default: 1.0)")
     parser.add_argument("--steps", type=int, default=None, help="denoising steps (default: 4)")
     parser.add_argument("--cfg", type=float, default=None, help="guidance scale (default: 1.0 for distilled LoRA)")
@@ -357,9 +415,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    report = run_generation(args)
+    try:
+        report = run_generation(args)
+    except (InputError, OSError, ValueError, RuntimeError) as exc:
+        report = {"status": "FAIL", "error": str(exc)}
     print(json.dumps(report, indent=2, ensure_ascii=False))
-    return 0
+    return 3 if report["status"] == "FAIL" else 0
 
 
 if __name__ == "__main__":

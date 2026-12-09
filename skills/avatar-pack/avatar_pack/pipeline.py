@@ -162,7 +162,10 @@ class Pipeline:
             results[state] = self.provider.generate_video(
                 state_video_prompt(self.prompts, state),
                 anchor_img,
-                anchor_img,
+                None if (
+                    self.spec.provider.kind == "minimax_h3"
+                    and self.spec.provider.reference_mode == "reference_image"
+                ) else anchor_img,
                 out_path,
                 state=state,
             )

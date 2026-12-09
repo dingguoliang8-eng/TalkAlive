@@ -5,7 +5,7 @@ Minimalist 9-state seamless digital human avatar pack builder for TalkAlive, sup
 - Full specification, appearance whitelist / accessory blacklist, and visual-Agent review workflow: see [SKILL.md](./SKILL.md).
 - Supported generation routes:
   1. **Local open-source GPU (`Wan2.1-VACE-14B` + `LightX2V` 4-step)**: auto-lock white-model driving clips (`avatar-pack lock-mannequin`), run `scripts/wan_vace/run_vace_9states.py` (DWPose + `src_mask` first/last anchor lock), and build via `examples/project.wan_vace.yaml` (`720×1280`, `73f @ 24fps` → `76f @ 25fps`).
-  2. **Native Async Cloud API (`minimax_h3`)**: supports `MiniMax-H3`, `MiniMax-H3-Highspeed`, `MiniMax-H3-Lite`, and `MiniMax-Hailuo-02` across `intl` (`https://api.minimax.io`) and `cn` (`https://api.minimaxi.com`) endpoints with `first_frame` / `last_frame` locking and strict `reference_*` mutual-exclusion validation (`examples/project.minimax_h3.yaml`).
+  2. **Native Async Cloud API (`minimax_h3`)**: supports `MiniMax-H3`, `MiniMax-H3-Highspeed`, and `MiniMax-H3-Lite` across `intl` (`https://api.minimax.io`) and `cn` (`https://api.minimaxi.com`) endpoints with `first_frame` / `last_frame` locking and strict `reference_*` mutual-exclusion validation (`examples/project.minimax_h3.yaml`).
   3. **Zero-cost Local Import (`local_import`, default)** & **Generic HTTP Gateway (`http_template`)**: real dynamic `idle` clips (`raw/<character_id>_idle.mp4` or `raw/idle.mp4`) are preferred when provided; `synth_idle` is used only as a deterministic fallback.
 - **Code-layer verification (`verify`) — zero fragile pixel heuristics, zero third-party face-ID weights**:
   1. `ffprobe` stream & container hard specs: configurable resolution (default `1080×1920`, or `720×1280` for Wan VACE), `24fps` (`96` frames / `4.00s` or `4n+1` such as `73` frames / `3.04s`), H.264 High, `yuv420p`, `bt709`, `-bf 0`, no audio, `faststart` (`moov` before `mdat`), and dual endpoint keyframes `[0, N-1]`.
@@ -21,18 +21,30 @@ Minimalist 9-state seamless digital human avatar pack builder for TalkAlive, sup
 
 ## Quick Start
 
+Run the commands from the TalkAlive root. The Wan example resolves paths in its YAML to the root's `./vace_outputs` and `./dist`.
+
+On a Linux CUDA host with Python 3.12 and a CUDA-enabled PyTorch build, install the Wan requirements below. The default DWPose backend uses RTMLib and CPU ONNX Runtime. It loads local DWPose and YOLOX weights without OpenMMLab components. Wan inference loads the local 14B and LightX2V weights under `./weights`. Use the same directory for the downloader's `--target-dir` and the generator's `--weights-dir` if you override it. See the [weight sources and licenses](../../THIRD_PARTY_LICENSES.md).
+
+The generator locks all nine mannequin clips by default. For a sample run, explicitly select a subset with `--states`. Use `--skip-lock-mannequin --pose-backend passthrough` only for pre-rendered pose controls with the required frame count.
+
+MiniMax V2 uses `768P` in the example. `MiniMax-H3` supports `480P`, `768P`, and `2K`. Highspeed and Lite support `480P` and `768P`. The pack width/height config applies to post-processing. Choose the official API through `region`. The doctor checks the configuration and key presence locally. Downloads require public HTTPS, and one timeout covers submission, polling and download. In reference mode supply references and omit the end frame.
+
 ```bash
 pip install -e ./skills/avatar-pack
 avatar-pack doctor
 
 # Option A: Local Wan2.1-VACE-14B (720x1280, 73f @ 24fps -> 76f @ 25fps)
-avatar-pack lock-mannequin --input-dir ./raw_mannequins --output-dir ./locked_mannequins --frames 73 --width 720 --height 1280
-python skills/avatar-pack/scripts/wan_vace/run_vace_9states.py --character-id demo --anchor ./anchor.png --mannequin-dir ./locked_mannequins --output-dir ./vace_outputs
+python -m pip install -r skills/avatar-pack/scripts/wan_vace/requirements.txt
+python scripts/download_weights.py --engine wan-vace-14b
+python scripts/download_weights.py --engine dwpose
+python skills/avatar-pack/scripts/wan_vace/run_vace_9states.py --character-id demo --anchor ./anchor.png --mannequin-dir ./raw_mannequins --output-dir ./vace_outputs
+avatar-pack doctor --spec ./skills/avatar-pack/examples/project.wan_vace.yaml
 avatar-pack build --spec ./skills/avatar-pack/examples/project.wan_vace.yaml
 
 # Option B: Cloud MiniMax H3 API (async submit -> poll -> download -> build)
 export MINIMAX_API_KEY="your-minimax-api-key"
 avatar-pack doctor --spec ./skills/avatar-pack/examples/project.minimax_h3.yaml
+avatar-pack images --spec ./skills/avatar-pack/examples/project.minimax_h3.yaml
 avatar-pack videos --spec ./skills/avatar-pack/examples/project.minimax_h3.yaml
 avatar-pack build  --spec ./skills/avatar-pack/examples/project.minimax_h3.yaml
 

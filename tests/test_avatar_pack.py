@@ -232,12 +232,15 @@ def test_local_import_build_verify_adapter_rebuild_and_bake_gates(monkeypatch: p
                 "demo",
                 "--engine",
                 "musetalk",
-                "--frames",
-                "100",
             ],
         )
         assert r_va.exit_code == 0, r_va.output
-        assert json.loads(r_va.output)["status"] == "PASS"
+        cli_report = json.loads(r_va.output)
+        assert cli_report["status"] == "PASS"
+        assert cli_report["media_spec"]["width"] == 1080
+        assert cli_report["media_spec"]["height"] == 1920
+        assert cli_report["media_spec"]["frame_count"] == 100
+        print("1080x1920 verify-adapter defaults: 100 frames at 25 fps, PASS CLI=0")
 
         r_bake_ok = runner.invoke(
             cli_main,

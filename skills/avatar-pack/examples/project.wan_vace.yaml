@@ -1,5 +1,6 @@
 # TalkAlive 9-state local Wan2.1-VACE-14B + LightX2V 4-step workflow spec.
 #
+# Run commands from the TalkAlive repository root. Media paths below are relative to this YAML.
 # Step 1 (on CUDA GPU host): generate 9 silent 720x1280 24fps 73f (4n+1) clips:
 #   python skills/avatar-pack/scripts/wan_vace/run_vace_9states.py \
 #     --character-id demo \
@@ -13,7 +14,7 @@
 
 schema_version: "1.0"
 character_id: demo
-output_root: ./dist
+output_root: ../../../dist
 
 # Native Wan2.1-VACE vertical 720p & 3D Causal VAE 4n+1 frame alignment (73f @ 24fps -> 76f @ 25fps)
 width: 720
@@ -29,12 +30,12 @@ provider:
   #   demo_idle.mp4, demo_welcome.mp4, demo_thinking.mp4,
   #   demo_explain_base.mp4, demo_explain_left.mp4, demo_explain_right.mp4,
   #   demo_explain.mp4, demo_happy.mp4, demo_nod.mp4
-  import_dir: ./vace_outputs
-  anchor_image: ./vace_outputs/anchor.png
+  import_dir: ../../../vace_outputs
+  anchor_image: ../../../vace_outputs/anchor.png
   use_imported_idle: true
 
 bake:
   engine: musetalk
-  worker_root: ../../backends/livetalking
+  worker_root: ./backends/livetalking
   python: python3
   gpu: "0"

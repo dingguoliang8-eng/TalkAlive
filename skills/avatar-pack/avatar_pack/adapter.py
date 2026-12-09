@@ -96,10 +96,8 @@ _DEFAULT_POLICY: dict[str, Any] = {
     "forbid_consecutive_heavy": True,
 }
 
-# Calibrated for H.264 CRF=8 x264 mb-tree QP variance on pixel-identical endpoints across both
-# 1080x1920 and photorealistic 720x1280 (e.g. Wan2.1-VACE) clips (~0.991 SSIM / ~0.55 MAD).
-SSIM_THRESHOLD = 0.985
-MAD_THRESHOLD = 1.0
+SSIM_THRESHOLD = 0.993
+MAD_THRESHOLD = 0.45
 
 
 def _find_clip(pack_dir: Path, state: str, prefix: str | None) -> Path:
@@ -427,7 +425,10 @@ def verify_adapter(
                 "min_cut_ssim": min(c["cut_ssim"] for c in cuts),
                 "max_cut_mad": max(c["cut_mad"] for c in cuts),
                 "lossless_concat_ok": splice_info.nb_frames == len(SPLICE_SEQUENCE) * frames,
-                "cut_gate_ok": all(c["cut_ssim"] >= SSIM_THRESHOLD for c in cuts),
+                "cut_gate_ok": all(
+                    c["cut_ssim"] >= SSIM_THRESHOLD and c["cut_mad"] <= MAD_THRESHOLD
+                    for c in cuts
+                ),
             }
         except Exception as exc:
             splice_report = {"status": "FAIL", "error": str(exc)}

@@ -279,6 +279,7 @@ curl http://127.0.0.1:8000/api/v1/health
 - **完整部署指南（CPU 无卡 / NVIDIA GPU Docker & 裸机 / 权重下载 / 离线烘焙 / 公网 WebRTC）**：[中文版](docs/deployment.md) · [English](docs/deployment_en.md)
 - **完整使用教程（6 大槽位配置 / 方案 A `[emo:*]` 调优 / 定制自有数字人 / 常见排查）**：[中文版](docs/usage.md) · [English](docs/usage_en.md)
 - **`avatar-pack` 9 态制包工具链与 Skill 文档**（已内置本地 `Wan2.1-VACE-14B` + `LightX2V` 4-step `720×1280 / 73f` 生视频闭环与原生异步 `MiniMax H3 API` Provider）：[skills/avatar-pack/README.md](skills/avatar-pack/README.md) · [skills/avatar-pack/SKILL.md](skills/avatar-pack/SKILL.md)
+  Wan 14B、LightX2V 和 DWPose 权重通过 `scripts/download_weights.py` 按需下载，许可见[权重许可证清单](THIRD_PARTY_LICENSES.md)。
 - **AI 编码助手 / 开发者协作规范**：[AGENTS.md](AGENTS.md)
 
 <details>

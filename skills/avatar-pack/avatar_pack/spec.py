@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
 from .errors import InputError
 
@@ -45,8 +45,18 @@ SUPPORTED_MINIMAX_MODELS = (
     "MiniMax-H3",
     "MiniMax-H3-Highspeed",
     "MiniMax-H3-Lite",
-    "MiniMax-Hailuo-02",
 )
+
+
+def validate_character_id(value: str) -> str:
+    if not re.fullmatch(r"[a-z][a-z0-9_]{1,31}", value):
+        raise ValueError("character_id must match ^[a-z][a-z0-9_]{1,31}$")
+    return value
+
+
+def validate_state_subset(states: list[str]) -> None:
+    if not states or any(state not in STATE_ORDER for state in states) or len(set(states)) != len(states):
+        raise ValueError("states must be a non-empty list of distinct states from STATE_ORDER")
 
 
 def compute_adapter_frames(
@@ -116,8 +126,7 @@ class ProviderConfig(BaseModel):
                 self.video_model = "MiniMax-H3"
             if self.video_model not in SUPPORTED_MINIMAX_MODELS:
                 raise ValueError(
-                    f"unsupported minimax_h3 video_model {self.video_model!r}; "
-                    f"choose from {SUPPORTED_MINIMAX_MODELS}"
+                    f"unsupported minimax_h3 video_model, choose from {SUPPORTED_MINIMAX_MODELS}"
                 )
         else:
             if not self.api_key_env:
@@ -157,9 +166,7 @@ class ProjectSpec(BaseModel):
     @field_validator("character_id")
     @classmethod
     def _valid_character_id(cls, value: str) -> str:
-        if not re.fullmatch(r"[a-z][a-z0-9_]{1,31}", value):
-            raise ValueError("character_id must match ^[a-z][a-z0-9_]{1,31}$")
-        return value
+        return validate_character_id(value)
 
     @field_validator("width", "height")
     @classmethod
@@ -214,7 +221,7 @@ def _resolve_relative_or_url(base: Path, raw_value: Any) -> Any:
     if not raw_value:
         return raw_value
     s = str(raw_value).strip()
-    if s.startswith(("http://", "https://", "data:")):
+    if s.startswith(("http://", "https://", "data:", "mm_file://")):
         return s
     return _resolve_relative(base, s)
 
@@ -229,8 +236,8 @@ def load_spec(path: str | Path) -> ProjectSpec:
             data = yaml.safe_load(raw)
         else:
             data = json.loads(raw)
-    except Exception as exc:
-        raise InputError(f"cannot parse spec {path}: {exc}") from exc
+    except (yaml.YAMLError, json.JSONDecodeError):
+        raise InputError(f"cannot parse spec {path} as JSON/YAML") from None
     if not isinstance(data, dict):
         raise InputError("spec must be a JSON/YAML object")
 
@@ -261,5 +268,9 @@ def load_spec(path: str | Path) -> ProjectSpec:
 
     try:
         return ProjectSpec.model_validate(data)
-    except Exception as exc:
-        raise InputError(f"invalid spec: {exc}") from exc
+    except ValidationError as exc:
+        messages = [
+            f"{'.'.join(map(str, error['loc'])) or 'spec'}: {error['msg']}"
+            for error in exc.errors(include_input=False, include_context=False, include_url=False)
+        ]
+        raise InputError("invalid spec: " + " | ".join(messages)) from None

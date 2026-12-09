@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -10,7 +11,7 @@ from .anchor import normalize_anchor_image
 from .errors import InputError
 from .media import DEFAULT_CRF, read_frames, sha256_file, video_info, write_frames
 from .seamlock import cosine_weights
-from .spec import STATE_ORDER, is_vace_frame_count
+from .spec import STATE_ORDER, is_vace_frame_count, validate_state_subset
 
 
 DEFAULT_MANNEQUIN_FRAMES = 73
@@ -126,8 +127,13 @@ def lock_mannequin_clip(
     )
     write_frames(locked, out_path, fps=fps, preset=preset, crf=crf)
     info = video_info(out_path)
+    spec_ok = (
+        (info.width, info.height, info.nb_frames) == (width, height, frames)
+        and (info.fps_num, info.fps_den) == (fps, 1)
+        and is_vace_frame_count(info.nb_frames)
+    )
     return {
-        "status": "PASS",
+        "status": "PASS" if spec_ok else "FAIL",
         "source": str(src_path),
         "rest_frame": str(rest_path),
         "output": str(out_path),
@@ -179,17 +185,26 @@ def lock_mannequin_dir(
     out_dir = Path(output_dir).expanduser().resolve()
     if not in_dir.is_dir():
         raise InputError(f"mannequin input_dir not found: {in_dir}")
-    out_dir.mkdir(parents=True, exist_ok=True)
+    target_states = list(STATE_ORDER) if states is None else states
+    try:
+        validate_state_subset(target_states)
+    except ValueError as exc:
+        raise InputError(str(exc)) from None
+    if prefix is not None and not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", prefix):
+        raise InputError("prefix must contain 1–64 ASCII letters, digits, underscores or hyphens")
+    if not is_vace_frame_count(frames):
+        raise InputError("mannequin clips require a 4n+1 frame count of at least 5")
 
-    target_states = states or list(STATE_ORDER)
     found: dict[str, Path] = {}
     for st in target_states:
         clip = _find_mannequin_clip(in_dir, st, prefix)
         if clip is not None:
             found[st] = clip
-    if not found:
-        raise InputError(f"no mannequin clips found in {in_dir} for states={target_states}")
+    missing = [state for state in target_states if state not in found]
+    if missing:
+        return {"status": "FAIL", "missing_states": missing, "locked_count": 0, "states": {}}
 
+    out_dir.mkdir(parents=True, exist_ok=True)
     shared_rest = out_dir / "shared_mannequin_rest.png"
     if rest_frame_path is not None:
         normalize_anchor_image(rest_frame_path, shared_rest, width=width, height=height)
@@ -218,8 +233,10 @@ def lock_mannequin_dir(
             crf=crf,
         )
 
+    failed = [state for state, report in results.items() if report["status"] != "PASS"]
     return {
-        "status": "PASS",
+        "status": "FAIL" if failed else "PASS",
+        "failed_states": failed,
         "input_dir": str(in_dir),
         "output_dir": str(out_dir),
         "shared_rest_frame": str(shared_rest),

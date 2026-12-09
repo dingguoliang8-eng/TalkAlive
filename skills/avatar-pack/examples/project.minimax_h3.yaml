@@ -10,8 +10,8 @@
 
 schema_version: "1.0"
 character_id: demo
-source_photo: ./anchor.png
-output_root: ./dist
+source_photo: ../../../anchor.png
+output_root: ../../../dist
 width: 1080
 height: 1920
 frames: 96
@@ -23,12 +23,11 @@ provider:
   # Endpoint region:
   #   - "intl" -> https://api.minimax.io
   #   - "cn"   -> https://api.minimaxi.com
-  # Or set endpoint_url explicitly to override.
   region: intl
   api_key_env: MINIMAX_API_KEY
-  # Supported models: MiniMax-H3 | MiniMax-H3-Highspeed | MiniMax-H3-Lite | MiniMax-Hailuo-02
+  # Supported models: MiniMax-H3 | MiniMax-H3-Highspeed | MiniMax-H3-Lite
   video_model: MiniMax-H3
-  resolution: "1080P"
+  resolution: "768P"
   duration: 6
   aspect: "9:16"
   poll_interval_seconds: 5.0
@@ -38,12 +37,13 @@ provider:
   # To switch to reference-image mode instead, set:
   #   reference_mode: reference_image
   #   reference_images:
-  #     - ./anchor.png
-  anchor_image: ./anchor.png
-  prompt_optimizer: false
+  #     - ../../../anchor.png
+  anchor_image: ../../../anchor.png
+  extra_payload:
+    generate_audio: false
 
 bake:
   engine: musetalk
-  worker_root: ../../backends/livetalking
+  worker_root: ./backends/livetalking
   python: python3
   gpu: "0"

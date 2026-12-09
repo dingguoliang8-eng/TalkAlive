@@ -3,9 +3,8 @@
 
 Zero model weights are bundled in the TalkAlive repository. This script displays
 the exact upstream license and non-commercial restrictions for each GPU engine,
-requires explicit user acceptance before downloading or verifying weights, and
-aligns every output path 1:1 with backends/livetalking and docker-compose.yml
-(./weights -> /app/models).
+requires explicit acceptance before downloading or verifying weights, and keeps
+the default output under the gitignored ./weights directory.
 """
 
 from __future__ import annotations
@@ -15,6 +14,7 @@ import sys
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 
 @dataclass(frozen=True)
@@ -27,6 +27,42 @@ class EngineSpec:
     files: tuple[tuple[str, str], ...]  # (relative_target_path, upstream_url)
     required_paths: tuple[tuple[str, str], ...] = ()  # (relative_target_path, "file" | "dir")
     manual_instructions: str = ""
+    reuse_existing: bool = False
+
+
+_WAN_REPO = "Wan-AI/Wan2.1-VACE-14B-diffusers"
+_WAN_REVISION = "db79b90c60bbb45ceec9e41b9d5a4df934538ac4"
+_WAN_FILES = (
+    "model_index.json",
+    "scheduler/scheduler_config.json",
+    "text_encoder/config.json",
+    "text_encoder/model.safetensors.index.json",
+    *(f"text_encoder/model-{i:05d}-of-00003.safetensors" for i in range(1, 4)),
+    "tokenizer/special_tokens_map.json",
+    "tokenizer/spiece.model",
+    "tokenizer/tokenizer.json",
+    "tokenizer/tokenizer_config.json",
+    "transformer/config.json",
+    "transformer/diffusion_pytorch_model.safetensors.index.json",
+    *(f"transformer/diffusion_pytorch_model-{i:05d}-of-00013.safetensors" for i in range(1, 14)),
+    "vae/config.json",
+    "vae/diffusion_pytorch_model.safetensors",
+)
+_LIGHTX2V_REPO = "lightx2v/Wan2.1-T2V-14B-StepDistill-CfgDistill-Lightx2v"
+_LIGHTX2V_REVISION = "f683105866bf9afe574cb2dea6069c7f3d003e54"
+_LIGHTX2V_FILE = "Wan21_T2V_14B_lightx2v_cfg_step_distill_lora_rank64.safetensors"
+_DWPOSE_REPO = "yzd-v/DWPose"
+_DWPOSE_REVISION = "1a7144101628d69ee7a3768d1ee3a094070dc388"
+_DWPOSE_FILES = ("dw-ll_ucoco_384.onnx", "yolox_l.onnx")
+
+
+def _hf_files(
+    repo: str, revision: str, output_dir: str, paths: tuple[str, ...],
+) -> tuple[tuple[str, str], ...]:
+    return tuple(
+        (f"{output_dir}/{path}", f"https://huggingface.co/{repo}/resolve/{revision}/{path}")
+        for path in paths
+    )
 
 
 ENGINES: dict[str, EngineSpec] = {
@@ -175,11 +211,38 @@ ENGINES: dict[str, EngineSpec] = {
             ("s3fd/s3fd.pth", "file"),
         ),
     ),
+    "wan-vace-14b": EngineSpec(
+        name="wan-vace-14b",
+        hardware="NVIDIA CUDA GPU (80 GB VRAM recommended)",
+        license_summary="Apache-2.0 (Wan2.1-VACE-14B Diffusers weights and LightX2V 4-step LoRA)",
+        warning_level="INFO",
+        compliance_notice=(
+            f"Wan2.1-VACE-14B model card and license: https://huggingface.co/{_WAN_REPO}/tree/{_WAN_REVISION}\n"
+            f"LightX2V LoRA terms: https://huggingface.co/{_LIGHTX2V_REPO}/blob/{_LIGHTX2V_REVISION}/LICENSE.txt\n"
+            "Wan2.1 includes the UMT5 text encoder and Wan VAE in the official snapshot. "
+            "Keep upstream attribution and follow the model card notices."
+        ),
+        files=_hf_files(_WAN_REPO, _WAN_REVISION, "wan-vace-14b", _WAN_FILES)
+        + _hf_files(_LIGHTX2V_REPO, _LIGHTX2V_REVISION, "lightx2v", (f"loras/{_LIGHTX2V_FILE}",)),
+        reuse_existing=True,
+    ),
+    "dwpose": EngineSpec(
+        name="dwpose",
+        hardware="CPU ONNX Runtime (no CUDA required)",
+        license_summary="Apache-2.0 (upstream DWPose ONNX and YOLOX ONNX weights)",
+        warning_level="INFO",
+        compliance_notice=(
+            f"DWPose/YOLOX weight license: https://huggingface.co/{_DWPOSE_REPO}/tree/{_DWPOSE_REVISION}\n"
+            "DWPose ONNX source license: https://github.com/IDEA-Research/DWPose/blob/onnx/LICENSE"
+        ),
+        files=_hf_files(_DWPOSE_REPO, _DWPOSE_REVISION, "dwpose", _DWPOSE_FILES),
+        reuse_existing=True,
+    ),
 }
 
 
 def print_engine_list() -> None:
-    print("Supported GPU LipSync engines (zero weights bundled in Git):")
+    print("Supported model weight sets (zero weights bundled in Git):")
     for spec in ENGINES.values():
         tag = "[RED WARNING]" if spec.warning_level == "RED_WARNING" else "[NOTICE]"
         print(f"  - {spec.name:14s} | {spec.hardware:34s} | {tag} {spec.license_summary}")
@@ -243,15 +306,26 @@ def download_engine(spec: EngineSpec, target_dir: Path, dry_run: bool) -> int:
         if dry_run:
             print(f"[dry-run] Would download {url} -> {dest}")
             continue
+        if spec.reuse_existing and dest.is_file() and dest.stat().st_size > 0:
+            print(f"[present] {dest}")
+            continue
         dest.parent.mkdir(parents=True, exist_ok=True)
         print(f"[download] {url} -> {dest}")
-        urllib.request.urlretrieve(url, dest)
+        with NamedTemporaryFile(dir=dest.parent, suffix=".part", delete=False) as partial:
+            temp_path = Path(partial.name)
+        try:
+            urllib.request.urlretrieve(url, temp_path)
+            if not temp_path.stat().st_size:
+                raise RuntimeError(f"upstream returned an empty file for {rel_path}")
+            temp_path.replace(dest)
+        finally:
+            temp_path.unlink(missing_ok=True)
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Download or verify optional GPU weights for TalkAlive with license checks."
+        description="Download or verify optional model weights for TalkAlive with license checks."
     )
     parser.add_argument("--list", action="store_true", help="List supported GPU engines and license summaries.")
     parser.add_argument("--engine", choices=sorted(ENGINES.keys()), help="Target GPU engine.")

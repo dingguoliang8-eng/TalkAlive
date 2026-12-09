@@ -1,15 +1,21 @@
 from __future__ import annotations
 
+import asyncio
 import base64
+import ipaddress
 import json
 import mimetypes
 import os
+import re
 import shutil
-import time
-import urllib.error
-import urllib.request
+import socket
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any
+
+import aiohttp
+from aiohttp.resolver import AsyncResolver
+from yarl import URL
 
 from ..errors import InputError, RuntimeFailure
 from ..spec import SUPPORTED_MINIMAX_MODELS
@@ -26,6 +32,61 @@ _FAILED_STATUSES = {"failed", "fail", "cancelled", "canceled", "error"}
 
 _FRAME_ROLES = {"first_frame", "last_frame"}
 _REFERENCE_ROLES = {"reference_image", "reference_video", "reference_audio"}
+_PROTECTED_FIELDS = {"model", "content", "resolution", "duration", "ratio", "prompt_optimizer"}
+_OPTIONAL_FIELDS = {"generate_audio", "callback_url", "response_format"}
+_RATIOS = {"adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"}
+_MAX_REQUEST_BYTES = 64 * 1024 * 1024
+
+
+def _is_public_ip(address: str) -> bool:
+    ip = ipaddress.ip_address(address)
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return ip.is_global and not (ip.is_multicast or ip.is_reserved or getattr(ip, "is_site_local", False))
+
+
+class _PublicResolver(AsyncResolver):
+    """Return only validated DNS results to the connector, so it connects to the checked IPs."""
+
+    async def resolve(self, host: str, port: int = 0, family: int = socket.AF_INET):
+        answers = await super().resolve(host, port, family)
+        if not answers or any(not _is_public_ip(answer["host"]) for answer in answers):
+            raise OSError("non-public destination")
+        return answers
+
+
+def _download_target(raw: str) -> URL:
+    try:
+        url = URL(raw, encoded=True)
+        host = url.raw_host
+        if (
+            any(ord(char) <= 32 or ord(char) == 127 for char in raw)
+            or "\\" in raw
+            or url.scheme != "https"
+            or not host
+            or url.raw_user is not None
+            or url.raw_password is not None
+            or url.port != 443
+            or "%" in host
+        ):
+            raise ValueError
+        try:
+            ipaddress.ip_address(host)
+        except ValueError:
+            pass
+        else:
+            if not _is_public_ip(host):
+                raise ValueError
+    except ValueError:
+        raise RuntimeFailure("minimax_h3 download requires a public HTTPS destination") from None
+    return url.with_fragment(None)
+
+
+def _request_timeout(deadline: float) -> aiohttp.ClientTimeout:
+    remaining = deadline - asyncio.get_running_loop().time()
+    if remaining <= 0:
+        raise TimeoutError
+    return aiohttp.ClientTimeout(total=remaining, ceil_threshold=float("inf"))
 
 
 def _encode_media_as_data_uri(path: Path, default_mime: str = "image/png") -> str:
@@ -41,16 +102,18 @@ def _resolve_media_url(value: str | Path, *, default_mime: str = "image/png") ->
     text = str(value).strip()
     if not text:
         raise InputError("minimax_h3 media reference cannot be empty")
-    if text.startswith(("http://", "https://", "data:")):
+    if text.startswith(("http://", "https://", "data:", "mm_file://")):
         return text
     return _encode_media_as_data_uri(Path(text).expanduser().resolve(), default_mime=default_mime)
 
 
 def validate_content_roles(content: list[dict[str, Any]]) -> None:
     """Enforce MiniMax V2 API mutual-exclusion between first/last frame and reference_* roles."""
-    roles = {str(item.get("role") or "").strip() for item in content if isinstance(item, dict)}
-    has_frame = bool(roles & _FRAME_ROLES)
-    has_ref = bool(roles & _REFERENCE_ROLES)
+    roles = [str(item.get("role") or "") for item in content]
+    if any(roles.count(role) > 1 for role in _FRAME_ROLES):
+        raise InputError("minimax_h3 first_frame and last_frame may each occur at most once")
+    has_frame = any(role in _FRAME_ROLES for role in roles)
+    has_ref = any(role in _REFERENCE_ROLES for role in roles)
     if has_frame and has_ref:
         raise InputError(
             "minimax_h3 mutual-exclusion violation: first_frame/last_frame cannot be mixed "
@@ -62,9 +125,9 @@ class MiniMaxH3Provider:
     """Native asynchronous MiniMax Video Generation V2 provider (MiniMax-H3 series).
 
     Supports:
-      - Models: MiniMax-H3, MiniMax-H3-Highspeed, MiniMax-H3-Lite, MiniMax-Hailuo-02
+      - Models: MiniMax-H3, MiniMax-H3-Highspeed, MiniMax-H3-Lite
       - Endpoints: international (`https://api.minimax.io`) and China mainland
-        (`https://api.minimaxi.com`), or custom `endpoint_url` override
+        (`https://api.minimaxi.com`)
       - Async lifecycle:
           POST /v2/video_generation
           -> poll GET /v2/query/video_generation/{task_id}
@@ -99,16 +162,17 @@ class MiniMaxH3Provider:
     ) -> None:
         if video_model not in SUPPORTED_MINIMAX_MODELS:
             raise InputError(
-                f"unsupported MiniMax model {video_model!r}; choose from {SUPPORTED_MINIMAX_MODELS}"
+                f"unsupported MiniMax V2 model, choose from {SUPPORTED_MINIMAX_MODELS}"
             )
-        if region not in MINIMAX_ENDPOINTS and not endpoint_url:
-            raise InputError(f"unsupported MiniMax region {region!r}; choose 'intl' or 'cn'")
+        if endpoint_url:
+            raise InputError("minimax_h3 endpoint_url is managed by region and cannot be overridden")
+        if region not in MINIMAX_ENDPOINTS:
+            raise InputError("unsupported MiniMax region, choose 'intl' or 'cn'")
         if reference_mode not in {"first_last_frame", "reference_image"}:
             raise InputError(
-                f"unsupported reference_mode {reference_mode!r}; choose 'first_last_frame' or 'reference_image'"
+                "unsupported reference_mode, choose 'first_last_frame' or 'reference_image'"
             )
         self.region = region
-        self.endpoint_url = (endpoint_url or MINIMAX_ENDPOINTS[region]).rstrip("/")
         self.api_key_env = api_key_env
         self.video_model = video_model
         self.resolution = resolution
@@ -125,69 +189,122 @@ class MiniMaxH3Provider:
         self.timeout_seconds = max(1, int(timeout_seconds))
         self.anchor_image = Path(anchor_image).expanduser().resolve() if anchor_image else None
 
-    def _build_headers(self) -> dict[str, str]:
-        req_headers = {"Content-Type": "application/json", **self.headers}
-        token = os.environ.get(self.api_key_env, "").strip()
-        if not token and "Authorization" not in req_headers:
-            raise InputError(
-                f"minimax_h3 requires API key in environment variable {self.api_key_env}"
-            )
-        if token and "Authorization" not in req_headers:
-            req_headers["Authorization"] = f"Bearer {token}"
-        return req_headers
+    @property
+    def endpoint_url(self) -> str:
+        return MINIMAX_ENDPOINTS[self.region]
 
-    def _request_json(
+    def _build_headers(self) -> dict[str, str]:
+        headers = {name.lower(): value for name, value in self.headers.items()}
+        forbidden = {"host", "content-length", "transfer-encoding", "connection", "proxy-authorization"}
+        if forbidden.intersection(headers):
+            raise InputError("minimax_h3 custom headers cannot override routing or HTTP framing")
+        headers["content-type"] = "application/json"
+        if not headers.get("authorization", "").strip():
+            token = os.environ.get(self.api_key_env, "").strip()
+            if not token:
+                raise InputError(f"minimax_h3 requires API key in environment variable {self.api_key_env}")
+            headers["authorization"] = f"Bearer {token}"
+        return headers
+
+    async def _request_json(
         self,
+        session: aiohttp.ClientSession,
         method: str,
         path: str,
-        payload: dict[str, Any] | None = None,
+        *,
+        deadline: float,
+        data: bytes | None = None,
     ) -> dict[str, Any]:
-        url = f"{self.endpoint_url}/{path.lstrip('/')}"
-        data = json.dumps(payload).encode("utf-8") if payload is not None else None
-        req = urllib.request.Request(
-            url,
-            data=data,
-            headers=self._build_headers(),
-            method=method,
-        )
+        operation = "submit" if method == "POST" else "poll"
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:
-                raw = resp.read().decode("utf-8")
-                parsed = json.loads(raw)
-                if not isinstance(parsed, dict):
-                    raise RuntimeFailure(f"minimax_h3 expected JSON object from {method} {url}")
-                base_resp = parsed.get("base_resp")
-                if isinstance(base_resp, dict):
-                    code = base_resp.get("status_code")
-                    if code not in (None, 0):
-                        msg = base_resp.get("status_msg") or "unknown API error"
-                        raise RuntimeFailure(
-                            f"minimax_h3 API error (status_code={code}): {msg}"
-                        )
-                return parsed
-        except (InputError, RuntimeFailure):
+            async with session.request(
+                method,
+                self.endpoint_url + path,
+                data=data,
+                headers=self._build_headers(),
+                allow_redirects=False,
+                timeout=_request_timeout(deadline),
+            ) as response:
+                if response.status >= 300:
+                    raise RuntimeFailure(f"minimax_h3 {operation} HTTP {response.status}")
+                parsed = await response.json(content_type=None)
+        except TimeoutError:
             raise
-        except urllib.error.HTTPError as exc:
-            body = ""
-            try:
-                body = exc.read().decode("utf-8", "replace")[:400]
-            except Exception:
-                pass
-            raise RuntimeFailure(
-                f"minimax_h3 {method} {url} HTTP {exc.code}: {body or exc.reason}"
-            ) from exc
-        except Exception as exc:
-            raise RuntimeFailure(f"minimax_h3 {method} {url} failed: {exc}") from exc
+        except (aiohttp.ClientError, ValueError):
+            raise RuntimeFailure(f"minimax_h3 {operation} failed") from None
+        if not isinstance(parsed, dict):
+            raise RuntimeFailure(f"minimax_h3 {operation} expected a JSON object")
+        base_resp = parsed.get("base_resp")
+        if isinstance(base_resp, dict):
+            code = base_resp.get("status_code")
+            if code not in (None, 0):
+                error_code = f" (status_code={code})" if type(code) is int else ""
+                raise RuntimeFailure(f"minimax_h3 {operation} API error{error_code}")
+        return parsed
 
-    def _download_file(self, url: str, out_file: Path) -> Path:
+    async def _download_file(
+        self, session: aiohttp.ClientSession, target: URL, out_file: Path, *, deadline: float,
+    ) -> None:
         out_file.parent.mkdir(parents=True, exist_ok=True)
-        req = urllib.request.Request(url, method="GET")
+        temp_path = None
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:
-                out_file.write_bytes(resp.read())
-            return out_file
-        except Exception as exc:
-            raise RuntimeFailure(f"minimax_h3 download failed from {url}: {exc}") from exc
+            async with session.get(
+                target, allow_redirects=False, timeout=_request_timeout(deadline),
+            ) as response:
+                if response.status != 200:
+                    raise RuntimeFailure(f"minimax_h3 download HTTP {response.status}")
+                with NamedTemporaryFile(dir=out_file.parent, suffix=".part", delete=False) as partial:
+                    temp_path = Path(partial.name)
+                    async for chunk in response.content.iter_chunked(64 * 1024):
+                        partial.write(chunk)
+                    if not partial.tell():
+                        raise RuntimeFailure("minimax_h3 download returned an empty file")
+            _request_timeout(deadline)
+            temp_path.replace(out_file)
+        except TimeoutError:
+            raise
+        except (aiohttp.ClientError, OSError):
+            raise RuntimeFailure("minimax_h3 download failed") from None
+        finally:
+            if temp_path is not None:
+                temp_path.unlink(missing_ok=True)
+
+    def _validate_options(self, payload: dict[str, Any], mode: str) -> None:
+        model = payload["model"]
+        if model not in SUPPORTED_MINIMAX_MODELS:
+            raise InputError(f"unsupported MiniMax V2 model; choose from {SUPPORTED_MINIMAX_MODELS}")
+        resolutions = ("480P", "768P", "2K") if model == "MiniMax-H3" else ("480P", "768P")
+        if payload["resolution"] not in resolutions:
+            raise InputError(f"unsupported MiniMax V2 resolution for {model}; choose from {resolutions}")
+        duration = payload["duration"]
+        if type(duration) is not int or not 4 <= duration <= 15:
+            raise InputError("minimax_h3 duration must be an integer from 4 to 15 seconds")
+        ratio = payload["ratio"]
+        if ratio not in _RATIOS or (model == "MiniMax-H3-Lite" and mode == "reference_image" and ratio == "adaptive"):
+            raise InputError("minimax_h3 unsupported V2 ratio")
+        if "generate_audio" in payload and type(payload["generate_audio"]) is not bool:
+            raise InputError("minimax_h3 generate_audio must be a boolean")
+        if payload.get("response_format", "task") not in ("task", "flat"):
+            raise InputError("minimax_h3 response_format must be task or flat")
+        if "callback_url" in payload and not isinstance(payload["callback_url"], str):
+            raise InputError("minimax_h3 callback_url must be a string")
+
+    def _options(self, kwargs: dict[str, Any], mode: str) -> dict[str, Any]:
+        if _PROTECTED_FIELDS.intersection(self.extra_payload):
+            raise InputError("minimax_h3 extra_payload cannot override protected V2 fields")
+        if self.extra_payload.keys() - _OPTIONAL_FIELDS:
+            raise InputError("minimax_h3 extra_payload contains unsupported V2 options")
+        if kwargs.get("prompt_optimizer", self.prompt_optimizer) is not None:
+            raise InputError("minimax_h3 prompt_optimizer is not a V2 option")
+        payload = {
+            "model": str(kwargs.get("model", self.video_model)),
+            "resolution": str(kwargs.get("resolution", self.resolution)),
+            "duration": kwargs.get("duration", self.duration),
+            "ratio": str(kwargs.get("aspect", self.aspect)),
+            **self.extra_payload,
+        }
+        self._validate_options(payload, mode)
+        return payload
 
     def build_video_payload(
         self,
@@ -198,16 +315,20 @@ class MiniMaxH3Provider:
     ) -> dict[str, Any]:
         mode = str(kwargs.get("reference_mode", self.reference_mode))
         if mode not in {"first_last_frame", "reference_image"}:
-            raise InputError(f"unsupported reference_mode {mode!r}")
+            raise InputError("unsupported MiniMax V2 reference_mode")
+
+        payload = self._options(kwargs, mode)
+        if not prompt.strip() or len(prompt) > 7000:
+            raise InputError("minimax_h3 requires a non-empty prompt of at most 7000 characters")
+        if "first_frame" in kwargs or "last_frame" in kwargs:
+            raise InputError("minimax_h3 pass first/last frame media only as start_img/end_img")
 
         ref_images = kwargs.get("reference_images", self.reference_images)
         ref_video = kwargs.get("reference_video", self.reference_video)
         ref_audio = kwargs.get("reference_audio", self.reference_audio)
         has_refs = bool(ref_images) or bool(ref_video) or bool(ref_audio)
 
-        content: list[dict[str, Any]] = []
-        if prompt:
-            content.append({"type": "text", "text": prompt})
+        content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
 
         if mode == "first_last_frame":
             if has_refs:
@@ -219,7 +340,7 @@ class MiniMaxH3Provider:
                 raise InputError("minimax_h3 first_last_frame mode requires start_img (first_frame)")
             content.append(
                 {
-                    "type": "image",
+                    "type": "image_url",
                     "image_url": {"url": _resolve_media_url(start_img)},
                     "role": "first_frame",
                 }
@@ -227,29 +348,25 @@ class MiniMaxH3Provider:
             if end_img:
                 content.append(
                     {
-                        "type": "image",
+                        "type": "image_url",
                         "image_url": {"url": _resolve_media_url(end_img)},
                         "role": "last_frame",
                     }
                 )
         else:
-            # reference_image mode: never mix first_frame / last_frame
-            if kwargs.get("first_frame") or kwargs.get("last_frame"):
-                raise InputError(
-                    "minimax_h3 mutual-exclusion violation: first_frame/last_frame cannot be passed "
-                    "in reference_image mode"
-                )
-            effective_refs = list(ref_images)
+            if end_img is not None:
+                raise InputError("minimax_h3 reference_image mode does not accept end_img")
+            effective_refs = list(ref_images or [])
             if not effective_refs and start_img:
                 effective_refs = [str(start_img)]
-            if not effective_refs and not ref_video:
-                raise InputError(
-                    "minimax_h3 reference_image mode requires at least one reference_image or reference_video"
-                )
+            if not effective_refs and not ref_video and not ref_audio:
+                raise InputError("minimax_h3 reference_image mode requires at least one reference input")
+            if len(effective_refs) > 9:
+                raise InputError("minimax_h3 accepts at most nine reference images")
             for ref in effective_refs:
                 content.append(
                     {
-                        "type": "image",
+                        "type": "image_url",
                         "image_url": {"url": _resolve_media_url(ref)},
                         "role": "reference_image",
                     }
@@ -257,7 +374,7 @@ class MiniMaxH3Provider:
             if ref_video:
                 content.append(
                     {
-                        "type": "video",
+                        "type": "video_url",
                         "video_url": {"url": _resolve_media_url(ref_video, default_mime="video/mp4")},
                         "role": "reference_video",
                     }
@@ -265,48 +382,25 @@ class MiniMaxH3Provider:
             if ref_audio:
                 content.append(
                     {
-                        "type": "audio",
+                        "type": "audio_url",
                         "audio_url": {"url": _resolve_media_url(ref_audio, default_mime="audio/mpeg")},
                         "role": "reference_audio",
                     }
                 )
 
-        # Merge any extra content entries while enforcing strict mutual exclusion
-        extra = dict(self.extra_payload)
-        extra_content = extra.pop("content", None)
-        if isinstance(extra_content, list):
-            content.extend(extra_content)
-
-        validate_content_roles(content)
-
-        model = str(kwargs.get("model", self.video_model))
-        if model not in SUPPORTED_MINIMAX_MODELS:
-            raise InputError(
-                f"unsupported MiniMax model {model!r}; choose from {SUPPORTED_MINIMAX_MODELS}"
-            )
-
-        payload: dict[str, Any] = {
-            "model": model,
-            "content": content,
-            "resolution": str(kwargs.get("resolution", self.resolution)),
-            "duration": int(kwargs.get("duration", self.duration)),
-            "ratio": str(kwargs.get("aspect", self.aspect)),
-        }
-        prompt_opt = kwargs.get("prompt_optimizer", self.prompt_optimizer)
-        if prompt_opt is not None:
-            payload["prompt_optimizer"] = bool(prompt_opt)
-        payload.update(extra)
+        payload["content"] = content
+        validate_content_roles(payload["content"])
         return payload
 
     def _extract_task_id(self, submit_resp: dict[str, Any]) -> str:
         task_id = submit_resp.get("task_id")
         if not task_id and isinstance(submit_resp.get("task"), dict):
             task_id = submit_resp["task"].get("id") or submit_resp["task"].get("task_id")
-        if not task_id:
-            raise RuntimeFailure(f"minimax_h3 submit response missing task_id: {submit_resp}")
-        return str(task_id)
+        if not isinstance(task_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", task_id):
+            raise RuntimeFailure("minimax_h3 submit response missing a valid task_id")
+        return task_id
 
-    def _extract_status_and_url(self, poll_resp: dict[str, Any]) -> tuple[str, str | None, str | None]:
+    def _extract_status_and_url(self, poll_resp: dict[str, Any]) -> tuple[str, str | None]:
         task = poll_resp.get("task") if isinstance(poll_resp.get("task"), dict) else poll_resp
         raw_status = str(task.get("status") or poll_resp.get("status") or "").strip().lower()
         url: str | None = None
@@ -323,14 +417,7 @@ class MiniMaxH3Provider:
                 if task.get(key):
                     url = str(task[key])
                     break
-        err_msg = None
-        if isinstance(task.get("error"), dict):
-            err_msg = str(task["error"].get("message") or task["error"])
-        elif task.get("error"):
-            err_msg = str(task["error"])
-        elif task.get("error_message"):
-            err_msg = str(task["error_message"])
-        return raw_status, url, err_msg
+        return raw_status, url
 
     def generate_image(
         self,
@@ -373,64 +460,84 @@ class MiniMaxH3Provider:
         out_file = Path(out_file)
         payload = self.build_video_payload(prompt, start_img, end_img, **kwargs)
 
-        submit_resp = self._request_json("POST", "/v2/video_generation", payload)
-        task_id = self._extract_task_id(submit_resp)
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        if len(body) > _MAX_REQUEST_BYTES:
+            raise InputError("minimax_h3 V2 payload exceeds 64 MB; use public media URLs")
+        return asyncio.run(self._generate_video(payload["model"], body, out_file))
 
-        deadline = time.monotonic() + self.timeout_seconds
+    async def _generate_video(self, model: str, data: bytes, out_file: Path) -> dict[str, Any]:
+        deadline = asyncio.get_running_loop().time() + self.timeout_seconds
         polls = 0
-        last_status = "submitted"
-        while True:
-            polls += 1
-            poll_resp = self._request_json("GET", f"/v2/query/video_generation/{task_id}")
-            status, video_url, err_msg = self._extract_status_and_url(poll_resp)
-            last_status = status or last_status
-
-            if status in _SUCCESS_STATUSES:
-                if not video_url:
-                    raise RuntimeFailure(
-                        f"minimax_h3 task {task_id} succeeded but response missing task.content.url: {poll_resp}"
+        last_status = "submitting"
+        resolver = _PublicResolver()
+        try:
+            async with asyncio.timeout_at(deadline), aiohttp.ClientSession(
+                connector=aiohttp.TCPConnector(resolver=resolver, use_dns_cache=False),
+                trust_env=False,
+                cookie_jar=aiohttp.DummyCookieJar(),
+            ) as session:
+                submit_resp = await self._request_json(
+                    session, "POST", "/v2/video_generation", data=data, deadline=deadline,
+                )
+                task_id = self._extract_task_id(submit_resp)
+                last_status = "submitted"
+                while True:
+                    polls += 1
+                    poll_resp = await self._request_json(
+                        session, "GET", f"/v2/query/video_generation/{task_id}", deadline=deadline,
                     )
-                self._download_file(video_url, out_file)
-                return {
-                    "ok": True,
-                    "provider": self.name,
-                    "model": payload["model"],
-                    "task_id": task_id,
-                    "status": status,
-                    "polls": polls,
-                    "video_url": video_url,
-                    "path": str(out_file),
-                }
-
-            if status in _FAILED_STATUSES:
-                raise RuntimeFailure(
-                    f"minimax_h3 task {task_id} failed (status={status}): {err_msg or poll_resp}"
-                )
-
-            if status and status not in _PENDING_STATUSES:
-                raise RuntimeFailure(
-                    f"minimax_h3 task {task_id} returned unexpected status={status!r}: {poll_resp}"
-                )
-
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise RuntimeFailure(
-                    f"minimax_h3 task {task_id} timed out after {self.timeout_seconds}s "
-                    f"(last_status={last_status}, polls={polls})"
-                )
-            time.sleep(min(self.poll_interval_seconds, remaining))
+                    status, video_url = self._extract_status_and_url(poll_resp)
+                    if status in _SUCCESS_STATUSES:
+                        if not video_url:
+                            raise RuntimeFailure("minimax_h3 succeeded response missing task.content.url")
+                        last_status = "downloading"
+                        target = _download_target(video_url)
+                        await self._download_file(session, target, out_file, deadline=deadline)
+                        return {
+                            "ok": True,
+                            "provider": self.name,
+                            "model": model,
+                            "task_id": task_id,
+                            "status": status,
+                            "polls": polls,
+                            "video_url": str(target.origin()),
+                            "path": str(out_file),
+                        }
+                    if status in _FAILED_STATUSES:
+                        raise RuntimeFailure(f"minimax_h3 task failed (status={status})")
+                    if status not in _PENDING_STATUSES:
+                        raise RuntimeFailure("minimax_h3 poll returned an unexpected status")
+                    last_status = status
+                    await asyncio.sleep(min(self.poll_interval_seconds, deadline - asyncio.get_running_loop().time()))
+        except TimeoutError:
+            raise RuntimeFailure(
+                f"minimax_h3 timed out after {self.timeout_seconds}s (last_status={last_status}, polls={polls})"
+            ) from None
+        finally:
+            await resolver.close()
 
     def doctor(self) -> dict[str, Any]:
-        has_key = bool(os.environ.get(self.api_key_env, "").strip())
-        model_ok = self.video_model in SUPPORTED_MINIMAX_MODELS
+        try:
+            self._build_headers()
+        except InputError:
+            has_key = False
+        else:
+            has_key = True
+        config_error = None
+        try:
+            self._options({}, self.reference_mode)
+        except InputError as exc:
+            config_error = str(exc)
         return {
-            "ok": has_key and model_ok,
+            "ok": has_key and config_error is None,
             "provider": self.name,
             "region": self.region,
             "endpoint_url": self.endpoint_url,
             "video_model": self.video_model,
             "supported_models": list(SUPPORTED_MINIMAX_MODELS),
+            "resolution": self.resolution,
             "reference_mode": self.reference_mode,
             "api_key_env": self.api_key_env,
             "api_key_present": has_key,
+            "config_error": config_error,
         }
