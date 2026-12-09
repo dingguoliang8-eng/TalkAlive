@@ -205,3 +205,60 @@ def test_quickstart_script_has_valid_bash_syntax():
         check=False,
     )
     assert res.returncode == 0, res.stderr
+
+
+def test_download_weights_check_rejects_nonempty_dwpose_impostors(tmp_path: Path):
+    weight_dir = tmp_path / "dwpose"
+    weight_dir.mkdir()
+    for name in ("dw-ll_ucoco_384.onnx", "yolox_l.onnx"):
+        (weight_dir / name).write_text("impostor contents", encoding="utf-8")
+    result = subprocess.run([
+        sys.executable, str(DOWNLOAD_SCRIPT), "--engine", "dwpose", "--target-dir", str(tmp_path),
+        "--check", "--accept-license",
+    ], capture_output=True, text=True)
+    assert result.returncode == 1, result.stdout
+    assert result.stdout.count("[invalid]") == 2
+    assert "dw-ll_ucoco_384.onnx" in result.stdout and "yolox_l.onnx" in result.stdout
+    print(f"dwpose --check exit={result.returncode}, invalid={result.stdout.count('[invalid]')}")
+
+
+def test_pinned_downloader_replaces_bad_bytes_and_reuses_verified_file(tmp_path: Path, monkeypatch):
+    import hashlib
+    from dataclasses import replace
+
+    module = _load_download_module()
+    good = b"valid fixture"
+    bad = b"wrong fixture"
+    assert len(good) == len(bad)
+    path, url = module.ENGINES["dwpose"].files[0]
+    spec = replace(
+        module.ENGINES["dwpose"],
+        files=((path, url),),
+        integrity={path: module.FileIntegrity(size=len(good), sha256=hashlib.sha256(good).hexdigest())},
+    )
+    local = tmp_path / path
+    local.parent.mkdir(parents=True)
+    local.write_bytes(bad)
+
+    def write_bad(_url, destination):
+        destination.write_bytes(bad)
+
+    monkeypatch.setattr(module.urllib.request, "urlretrieve", write_bad)
+    assert module.check_engine_weights(spec, tmp_path)[0] is False
+    assert module.download_engine(spec, tmp_path, dry_run=False) == 1
+    assert local.read_bytes() == bad
+    assert not list(local.parent.glob("*.part"))
+
+    def write_good(_url, destination):
+        destination.write_bytes(good)
+
+    monkeypatch.setattr(module.urllib.request, "urlretrieve", write_good)
+    assert module.download_engine(spec, tmp_path, dry_run=False) == 0
+    assert local.read_bytes() == good
+    assert module.check_engine_weights(spec, tmp_path)[0] is True
+
+    def fail_fetch(*_args):
+        raise AssertionError("valid file should be reused")
+
+    monkeypatch.setattr(module.urllib.request, "urlretrieve", fail_fetch)
+    assert module.download_engine(spec, tmp_path, dry_run=False) == 0

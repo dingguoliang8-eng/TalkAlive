@@ -17,7 +17,7 @@ from .media import (
     write_frames,
 )
 from .seamlock import cosine_weights
-from .spec import SPLICE_SEQUENCE, STATE_ORDER, SUPPORTED_ENGINES
+from .spec import SPLICE_SEQUENCE, STATE_ORDER, SUPPORTED_ENGINES, compute_adapter_frames
 from .vision import mad_rgb, ssim_rgb
 
 DEFAULT_ENDPOINT_BLEND = 6
@@ -149,7 +149,7 @@ def export_adapter(
     worker_model: str = "musetalk",
     anchor_path: str | Path | None = None,
     prefix: str | None = None,
-    frames_count: int = 100,
+    frames_count: int | None = None,
     endpoint_blend: int = DEFAULT_ENDPOINT_BLEND,
     preset: str = "medium",
 ) -> dict[str, Any]:
@@ -161,17 +161,32 @@ def export_adapter(
     if anchor is None:
         raise InputError(f"cannot read anchor: {anchor_path}")
 
+    if frames_count is None:
+        first_src = _find_clip(pack_dir, STATE_ORDER[0], prefix)
+        first_info = video_info(first_src)
+        master_fps = int(round(first_info.fps)) if first_info.fps > 0 else 24
+        frames_count = compute_adapter_frames(first_info.nb_frames, master_fps=master_fps, target_fps=25)
+
     clips_dir = out_dir / "clips_25fps"
     clips_dir.mkdir(parents=True, exist_ok=True)
     states: dict[str, dict[str, Any]] = {}
+    out_width, out_height = anchor.shape[1], anchor.shape[0]
     for state in STATE_ORDER:
         src = _find_clip(pack_dir, state, prefix)
         frames = read_frames(src)
         resampled = _resample(frames, frames_count)
-        locked = _anchor_endpoints(resampled, anchor, blend=endpoint_blend)
+        clip_anchor = anchor
+        if resampled and anchor.shape[:2] != resampled[0].shape[:2]:
+            clip_anchor = cv2.resize(
+                anchor,
+                (resampled[0].shape[1], resampled[0].shape[0]),
+                interpolation=cv2.INTER_LANCZOS4,
+            )
+        locked = _anchor_endpoints(resampled, clip_anchor, blend=endpoint_blend)
         out = clips_dir / f"{avatar_id}_{state}.mp4"
         write_frames(locked, out, fps=25, preset=preset)
         info = video_info(out)
+        out_width, out_height = info.width, info.height
         states[state] = {
             "path": str(out),
             "avatar_id": f"{avatar_id}_{state}",
@@ -268,6 +283,8 @@ def export_adapter(
         "worker_model": worker_model,
         "fps": 25,
         "frame_count": frames_count,
+        "width": out_width,
+        "height": out_height,
         "states": states,
         "fragment_path": str(fragment_path),
         "fragment_sha256": sha256_file(fragment_path),
@@ -295,9 +312,9 @@ def verify_adapter(
     avatar_id: str,
     engine: str | None = None,
     anchor_path: str | Path | None = None,
-    frames: int = 100,
-    width: int = 1080,
-    height: int = 1920,
+    frames: int | None = None,
+    width: int | None = None,
+    height: int | None = None,
     preset: str = "medium",
 ) -> dict[str, Any]:
     if engine is not None and engine not in SUPPORTED_ENGINES:
@@ -311,6 +328,21 @@ def verify_adapter(
     anchor = cv2.imread(str(anchor_path), cv2.IMREAD_COLOR)
     if anchor is None:
         raise InputError(f"cannot read anchor: {anchor_path}")
+
+    adapter_manifest_path = adapter_dir / "adapter_manifest.json"
+    adapter_manifest: dict[str, Any] = {}
+    if adapter_manifest_path.is_file():
+        try:
+            adapter_manifest = json.loads(adapter_manifest_path.read_text(encoding="utf-8"))
+        except Exception:
+            adapter_manifest = {}
+    if frames is None:
+        frames = int(adapter_manifest.get("frame_count") or 100)
+    if width is None:
+        width = int(adapter_manifest.get("width") or anchor.shape[1] or 1080)
+    if height is None:
+        height = int(adapter_manifest.get("height") or anchor.shape[0] or 1920)
+
     anchor_ref = _codec_ref_25fps(anchor, qa_dir, preset=preset)
 
     clips: dict[str, Path] = {}
@@ -393,7 +425,10 @@ def verify_adapter(
                 "min_cut_ssim": min(c["cut_ssim"] for c in cuts),
                 "max_cut_mad": max(c["cut_mad"] for c in cuts),
                 "lossless_concat_ok": splice_info.nb_frames == len(SPLICE_SEQUENCE) * frames,
-                "cut_gate_ok": all(c["cut_ssim"] >= SSIM_THRESHOLD for c in cuts),
+                "cut_gate_ok": all(
+                    c["cut_ssim"] >= SSIM_THRESHOLD and c["cut_mad"] <= MAD_THRESHOLD
+                    for c in cuts
+                ),
             }
         except Exception as exc:
             splice_report = {"status": "FAIL", "error": str(exc)}

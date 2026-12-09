@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
 from .errors import InputError
 
@@ -41,29 +41,99 @@ SPLICE_SEQUENCE = [
 
 SUPPORTED_ENGINES = ("musetalk", "quicktalk", "wav2lip")
 
+SUPPORTED_MINIMAX_MODELS = (
+    "MiniMax-H3",
+    "MiniMax-H3-Highspeed",
+    "MiniMax-H3-Lite",
+)
+
+
+def validate_character_id(value: str) -> str:
+    if not re.fullmatch(r"[a-z][a-z0-9_]{1,31}", value):
+        raise ValueError("character_id must match ^[a-z][a-z0-9_]{1,31}$")
+    return value
+
+
+def validate_state_subset(states: list[str]) -> None:
+    if not states or any(state not in STATE_ORDER for state in states) or len(set(states)) != len(states):
+        raise ValueError("states must be a non-empty list of distinct states from STATE_ORDER")
+
+
+def compute_adapter_frames(
+    master_frames: int,
+    *,
+    master_fps: int = 24,
+    target_fps: int = 25,
+) -> int:
+    """Compute integer target-fps adapter frame count matching master clip duration.
+
+    Examples at 24fps -> 25fps:
+      - 96 frames (4.00s) -> 100 frames (4.00s)
+      - 73 frames (3.04s, Wan VACE 4n+1) -> 76 frames (3.04s)
+      - 24 frames (1.00s) -> 25 frames (1.00s)
+    """
+    if master_frames < 2 or master_fps <= 0 or target_fps <= 0:
+        raise ValueError(
+            f"invalid frame/fps conversion: master_frames={master_frames}, "
+            f"master_fps={master_fps}, target_fps={target_fps}"
+        )
+    return max(2, int(round(master_frames * target_fps / master_fps)))
+
+
+def is_vace_frame_count(frames: int) -> bool:
+    """Return True if frame count satisfies Wan VACE 3D Causal VAE 4n+1 alignment."""
+    return frames >= 5 and (frames - 1) % 4 == 0
+
 
 class ProviderConfig(BaseModel):
     """Pluggable VideoGenProvider configuration (defaults to zero-cost local_import)."""
 
-    kind: Literal["local_import", "http_template"] = "local_import"
+    kind: Literal["local_import", "http_template", "minimax_h3"] = "local_import"
     # local_import options
     import_dir: Path | None = None
     anchor_image: Path | None = None
     video_map: dict[str, Path] = Field(default_factory=dict)
     image_map: dict[str, Path] = Field(default_factory=dict)
     use_imported_idle: bool = True
-    # http_template options (community adapters for Kling / Veo / Wan / Runway / etc.)
+    # http_template / minimax_h3 shared options
     endpoint_url: str = ""
-    api_key_env: str = "AVATAR_PACK_API_KEY"
+    api_key_env: str | None = None
     image_path: str = "/v1/images/generations"
     video_path: str = "/v1/videos/generations"
     image_model: str = "default-image"
-    video_model: str = "default-video"
+    video_model: str | None = None
     aspect: Literal["9:16"] = "9:16"
     duration: int = 4
     headers: dict[str, str] = Field(default_factory=dict)
     extra_payload: dict[str, Any] = Field(default_factory=dict)
     timeout_seconds: int = 300
+    # minimax_h3 specific options
+    region: Literal["intl", "cn"] = "intl"
+    resolution: str = "768P"
+    poll_interval_seconds: float = 5.0
+    reference_mode: Literal["first_last_frame", "reference_image"] = "first_last_frame"
+    reference_images: list[str] = Field(default_factory=list)
+    reference_video: str | None = None
+    reference_audio: str | None = None
+    prompt_optimizer: bool | None = None
+
+    @model_validator(mode="after")
+    def _apply_provider_defaults(self) -> "ProviderConfig":
+        if self.kind == "minimax_h3":
+            if not self.api_key_env:
+                self.api_key_env = "MINIMAX_API_KEY"
+            if not self.video_model:
+                self.video_model = "MiniMax-H3"
+            if self.video_model not in SUPPORTED_MINIMAX_MODELS:
+                raise ValueError(
+                    f"unsupported minimax_h3 video_model, choose from {SUPPORTED_MINIMAX_MODELS}"
+                )
+        else:
+            if not self.api_key_env:
+                self.api_key_env = "AVATAR_PACK_API_KEY"
+            if not self.video_model:
+                self.video_model = "default-video"
+        return self
 
 
 class BakeConfig(BaseModel):
@@ -81,8 +151,11 @@ class ProjectSpec(BaseModel):
     source_photo: Path | None = None
     stage_background: Path | None = None
     output_root: Path = Path("./dist")
+    width: int = 1080
+    height: int = 1920
     frames: int = 96
     fps: int = 24
+    adapter_frames: int | None = None
     states: list[str] = Field(default_factory=lambda: list(STATE_ORDER))
     max_attempts: int = 2
     framing: Literal["half_body", "full_body"] = "half_body"
@@ -93,8 +166,13 @@ class ProjectSpec(BaseModel):
     @field_validator("character_id")
     @classmethod
     def _valid_character_id(cls, value: str) -> str:
-        if not re.fullmatch(r"[a-z][a-z0-9_]{1,31}", value):
-            raise ValueError("character_id must match ^[a-z][a-z0-9_]{1,31}$")
+        return validate_character_id(value)
+
+    @field_validator("width", "height")
+    @classmethod
+    def _valid_dimension(cls, value: int) -> int:
+        if value < 128 or value > 4320 or value % 2 != 0:
+            raise ValueError("width and height must be even integers between 128 and 4320")
         return value
 
     @field_validator("frames")
@@ -104,6 +182,13 @@ class ProjectSpec(BaseModel):
             raise ValueError("frames must be between 24 and 120 at 24fps")
         return value
 
+    @field_validator("adapter_frames")
+    @classmethod
+    def _valid_adapter_frames(cls, value: int | None) -> int | None:
+        if value is not None and (value < 24 or value > 250):
+            raise ValueError("adapter_frames must be between 24 and 250 at 25fps")
+        return value
+
     @model_validator(mode="after")
     def _valid_states(self) -> "ProjectSpec":
         if self.states != STATE_ORDER:
@@ -111,6 +196,12 @@ class ProjectSpec(BaseModel):
         if self.fps != 24:
             raise ValueError("master fps must be 24")
         return self
+
+    @property
+    def resolved_adapter_frames(self) -> int:
+        if self.adapter_frames is not None:
+            return self.adapter_frames
+        return compute_adapter_frames(self.frames, master_fps=self.fps, target_fps=25)
 
     @property
     def pack_dir(self) -> Path:
@@ -126,6 +217,15 @@ def _resolve_relative(base: Path, raw_value: Any) -> Any:
     return str((base / p).resolve())
 
 
+def _resolve_relative_or_url(base: Path, raw_value: Any) -> Any:
+    if not raw_value:
+        return raw_value
+    s = str(raw_value).strip()
+    if s.startswith(("http://", "https://", "data:", "mm_file://")):
+        return s
+    return _resolve_relative(base, s)
+
+
 def load_spec(path: str | Path) -> ProjectSpec:
     path = Path(path).expanduser().resolve()
     if not path.is_file():
@@ -136,8 +236,8 @@ def load_spec(path: str | Path) -> ProjectSpec:
             data = yaml.safe_load(raw)
         else:
             data = json.loads(raw)
-    except Exception as exc:
-        raise InputError(f"cannot parse spec {path}: {exc}") from exc
+    except (yaml.YAMLError, json.JSONDecodeError):
+        raise InputError(f"cannot parse spec {path} as JSON/YAML") from None
     if not isinstance(data, dict):
         raise InputError("spec must be a JSON/YAML object")
 
@@ -151,6 +251,14 @@ def load_spec(path: str | Path) -> ProjectSpec:
         for key in ("import_dir", "anchor_image"):
             if provider.get(key):
                 provider[key] = _resolve_relative(base, provider[key])
+        for key in ("reference_video", "reference_audio"):
+            if provider.get(key):
+                provider[key] = _resolve_relative_or_url(base, provider[key])
+        ref_imgs = provider.get("reference_images")
+        if isinstance(ref_imgs, list):
+            provider["reference_images"] = [
+                _resolve_relative_or_url(base, item) for item in ref_imgs if item
+            ]
         for map_key in ("video_map", "image_map"):
             mapping = provider.get(map_key)
             if isinstance(mapping, dict):
@@ -160,5 +268,9 @@ def load_spec(path: str | Path) -> ProjectSpec:
 
     try:
         return ProjectSpec.model_validate(data)
-    except Exception as exc:
-        raise InputError(f"invalid spec: {exc}") from exc
+    except ValidationError as exc:
+        messages = [
+            f"{'.'.join(map(str, error['loc'])) or 'spec'}: {error['msg']}"
+            for error in exc.errors(include_input=False, include_context=False, include_url=False)
+        ]
+        raise InputError("invalid spec: " + " | ".join(messages)) from None

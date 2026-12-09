@@ -1,0 +1,50 @@
+# TalkAlive 9-state avatar-pack example using native MiniMax H3 Video Generation V2 API.
+#
+# Quick Start:
+#   export MINIMAX_API_KEY="your-minimax-api-key"
+#   avatar-pack doctor --spec ./skills/avatar-pack/examples/project.minimax_h3.yaml
+#   avatar-pack images --spec ./skills/avatar-pack/examples/project.minimax_h3.yaml
+#   avatar-pack videos --spec ./skills/avatar-pack/examples/project.minimax_h3.yaml
+#   avatar-pack build  --spec ./skills/avatar-pack/examples/project.minimax_h3.yaml
+#   avatar-pack bake   --pack-dir ./dist/demo_v1 --avatar-id demo --engine musetalk --dry-run
+
+schema_version: "1.0"
+character_id: demo
+source_photo: ../../../anchor.png
+output_root: ../../../dist
+width: 1080
+height: 1920
+frames: 96
+fps: 24
+framing: half_body
+
+provider:
+  kind: minimax_h3
+  # Endpoint region:
+  #   - "intl" -> https://api.minimax.io
+  #   - "cn"   -> https://api.minimax.cn
+  region: intl
+  api_key_env: MINIMAX_API_KEY
+  # Supported models: MiniMax-H3 | MiniMax-H3-Highspeed | MiniMax-H3-Lite
+  video_model: MiniMax-H3
+  # For MiniMax-H3, intl supports 480P / 768P / 2K, cn supports 768P / 2K.
+  resolution: "768P"
+  duration: 6
+  aspect: "9:16"
+  poll_interval_seconds: 5.0
+  timeout_seconds: 600
+  # Default first/last frame lock mode (strictly mutually exclusive with reference_* fields):
+  reference_mode: first_last_frame
+  # To switch to reference-image mode instead, set:
+  #   reference_mode: reference_image
+  #   reference_images:
+  #     - ../../../anchor.png
+  anchor_image: ../../../anchor.png
+  extra_payload:
+    generate_audio: false
+
+bake:
+  engine: musetalk
+  worker_root: ./backends/livetalking
+  python: python3
+  gpu: "0"

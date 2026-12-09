@@ -11,6 +11,14 @@ from . import __version__
 from .adapter import export_adapter, verify_adapter
 from .bake import bake_pack
 from .errors import AvatarPackError
+from .mannequin import (
+    DEFAULT_MANNEQUIN_FRAMES,
+    DEFAULT_MANNEQUIN_HEIGHT,
+    DEFAULT_MANNEQUIN_RAMP,
+    DEFAULT_MANNEQUIN_WIDTH,
+    lock_mannequin_clip,
+    lock_mannequin_dir,
+)
 from .pipeline import Pipeline
 from .precheck import precheck_anchor, precheck_photo, precheck_state_image
 from .spec import ProjectSpec, SUPPORTED_ENGINES, load_spec
@@ -171,13 +179,17 @@ def rebuild(
 @click.option("--pack-dir", required=True, type=click.Path(exists=True, file_okay=False))
 @click.option("--anchor", default=None, type=click.Path(exists=True, dir_okay=False))
 @click.option("--prefix", default=None)
-@click.option("--frames", default=96, type=int)
+@click.option("--frames", default=None, type=int, help="expected master frames (auto-read from manifest.json or 96)")
+@click.option("--width", default=None, type=int, help="expected video width (auto-read from manifest.json or 1080)")
+@click.option("--height", default=None, type=int, help="expected video height (auto-read from manifest.json or 1920)")
 @click.option("--no-demo", is_flag=True)
 def verify(
     pack_dir: str,
     anchor: str | None,
     prefix: str | None,
-    frames: int,
+    frames: int | None,
+    width: int | None,
+    height: int | None,
     no_demo: bool,
 ) -> None:
     """Run deterministic ffprobe hard-spec checks and 12-segment lossless splice keyframe verification."""
@@ -189,6 +201,8 @@ def verify(
             anchor_path=anchor,
             prefix=prefix,
             frames=frames,
+            width=width,
+            height=height,
             make_demo=not no_demo,
         )
         _emit(report, 0 if report.get("status") == "PASS" else 3)
@@ -202,16 +216,16 @@ def verify(
 @click.option("--engine", type=click.Choice(SUPPORTED_ENGINES), default="musetalk")
 @click.option("--anchor", default=None, type=click.Path(exists=True, dir_okay=False))
 @click.option("--prefix", default=None)
-@click.option("--frames", default=100, type=int)
+@click.option("--frames", default=None, type=int, help="25fps target frames (auto-computed from 24fps master, e.g. 96->100, 73->76)")
 def export_adapter_cmd(
     pack_dir: str,
     avatar_id: str,
     engine: str,
     anchor: str | None,
     prefix: str | None,
-    frames: int,
+    frames: int | None,
 ) -> None:
-    """Export 25fps/100-frame LiveTalking adapter clips and emotion routing fragment."""
+    """Export 25fps LiveTalking adapter clips and emotion routing fragment."""
 
     @_guard
     def _run():
@@ -235,15 +249,19 @@ def export_adapter_cmd(
 @click.option("--avatar-id", required=True)
 @click.option("--engine", type=click.Choice(SUPPORTED_ENGINES), default=None)
 @click.option("--anchor", default=None, type=click.Path(exists=True, dir_okay=False))
-@click.option("--frames", default=100, type=int)
+@click.option("--frames", default=None, type=int, help="expected 25fps adapter frames (auto-read from adapter_manifest.json or 100)")
+@click.option("--width", default=None, type=int, help="expected adapter width (auto-read from adapter_manifest.json or anchor)")
+@click.option("--height", default=None, type=int, help="expected adapter height (auto-read from adapter_manifest.json or anchor)")
 def verify_adapter_cmd(
     pack_dir: str,
     avatar_id: str,
     engine: str | None,
     anchor: str | None,
-    frames: int,
+    frames: int | None,
+    width: int | None,
+    height: int | None,
 ) -> None:
-    """Verify 25fps/100-frame adapter clips, splice, fragment routing, and SHA-256."""
+    """Verify 25fps adapter clips, splice, fragment routing, and SHA-256."""
 
     @_guard
     def _run():
@@ -253,7 +271,71 @@ def verify_adapter_cmd(
             engine=engine,
             anchor_path=anchor,
             frames=frames,
+            width=width,
+            height=height,
         )
+        _emit(report, 0 if report.get("status") == "PASS" else 3)
+
+    _run()
+
+
+@main.command("lock-mannequin")
+@click.option("--input", "input_video", default=None, type=click.Path(exists=True, dir_okay=False), help="single mannequin clip to lock")
+@click.option("--input-dir", default=None, type=click.Path(exists=True, file_okay=False), help="directory of 9 mannequin clips to batch-lock")
+@click.option("--rest-frame", default=None, type=click.Path(exists=True, dir_okay=False), help="shared zero-pose rest image (optional for --input-dir)")
+@click.option("--output", "output_video", default=None, type=click.Path(dir_okay=False), help="output path for single-clip mode")
+@click.option("--output-dir", default=None, type=click.Path(file_okay=False), help="output directory for batch mode")
+@click.option("--prefix", default=None, help="optional filename prefix in --input-dir")
+@click.option("--only-states", default=None, help="comma-separated subset of states for --input-dir")
+@click.option("--frames", default=DEFAULT_MANNEQUIN_FRAMES, type=int, help="target frame count (default 73 = 4n+1 for Wan VACE)")
+@click.option("--width", default=DEFAULT_MANNEQUIN_WIDTH, type=int, help="target width (default 720)")
+@click.option("--height", default=DEFAULT_MANNEQUIN_HEIGHT, type=int, help="target height (default 1280)")
+@click.option("--ramp-frames", default=DEFAULT_MANNEQUIN_RAMP, type=int, help="cosine blend ramp frames at head/tail")
+def lock_mannequin_cmd(
+    input_video: str | None,
+    input_dir: str | None,
+    rest_frame: str | None,
+    output_video: str | None,
+    output_dir: str | None,
+    prefix: str | None,
+    only_states: str | None,
+    frames: int,
+    width: int,
+    height: int,
+    ramp_frames: int,
+) -> None:
+    """Auto-lock white-model driving clip(s) head & tail to a shared zero-pose rest frame (4n+1)."""
+
+    @_guard
+    def _run():
+        if bool(input_video) == bool(input_dir):
+            raise click.UsageError("Specify exactly one of --input (single clip) or --input-dir (batch).")
+        if input_video:
+            if not rest_frame or not output_video:
+                raise click.UsageError("Single-clip mode requires --rest-frame and --output.")
+            report = lock_mannequin_clip(
+                input_video,
+                rest_frame,
+                output_video,
+                frames=frames,
+                width=width,
+                height=height,
+                ramp_frames=ramp_frames,
+            )
+        else:
+            if not output_dir:
+                raise click.UsageError("Batch mode (--input-dir) requires --output-dir.")
+            report = lock_mannequin_dir(
+                input_dir,
+                output_dir,
+                rest_frame_path=rest_frame,
+                prefix=prefix,
+                states=_states(only_states),
+                frames=frames,
+                width=width,
+                height=height,
+                ramp_frames=ramp_frames,
+            )
         _emit(report, 0 if report.get("status") == "PASS" else 3)
 
     _run()
@@ -321,3 +403,7 @@ def doctor(spec_path: str | None) -> None:
         _emit(report, 0 if report.get("ok") else 4)
 
     _run()
+
+
+if __name__ == "__main__":
+    main()

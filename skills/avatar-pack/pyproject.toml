@@ -5,6 +5,8 @@ description = "Pluggable 9-state seamless digital human avatar pack builder and 
 requires-python = ">=3.11"
 license = { text = "Apache-2.0" }
 dependencies = [
+    "aiodns>=3.2,<4",
+    "aiohttp>=3.10,<4",
     "click>=8.1",
     "numpy>=1.26,<2",
     "opencv-python-headless>=4.9",

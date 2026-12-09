@@ -278,7 +278,8 @@ curl http://127.0.0.1:8000/api/v1/health
 
 - **Full Deployment Guide (Zero-GPU CPU / NVIDIA GPU Docker & Bare-Metal / Weights / Baking / Public WebRTC)**: [English](docs/deployment_en.md) · [简体中文](docs/deployment.md)
 - **Full Usage Guide (6 Slots / Scheme A `[emo:*]` Tuning / Custom Avatars / Troubleshooting)**: [English](docs/usage_en.md) · [简体中文](docs/usage.md)
-- **`avatar-pack` Toolchain & Skill Docs**: [skills/avatar-pack/README.md](skills/avatar-pack/README.md) · [skills/avatar-pack/SKILL.md](skills/avatar-pack/SKILL.md)
+- **`avatar-pack` Toolchain & Skill Docs** (includes local `Wan2.1-VACE-14B` + `LightX2V` 4-step `720×1280 / 73f` workflow & native async `MiniMax H3 API` provider): [skills/avatar-pack/README.md](skills/avatar-pack/README.md) · [skills/avatar-pack/SKILL.md](skills/avatar-pack/SKILL.md)
+  Download the Wan 14B, LightX2V, and DWPose weights on demand with `scripts/download_weights.py`. See the [weight licenses](THIRD_PARTY_LICENSES.md).
 - **AI Coding Agent & Contributor Guide**: [AGENTS.md](AGENTS.md)
 
 <details>
