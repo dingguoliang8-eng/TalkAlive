@@ -5,7 +5,7 @@ Minimalist 9-state seamless digital human avatar pack builder for TalkAlive, sup
 - Full specification, appearance whitelist / accessory blacklist, and visual-Agent review workflow: see [SKILL.md](./SKILL.md).
 - Supported generation routes:
   1. **Local open-source GPU (`Wan2.1-VACE-14B` + `LightX2V` 4-step)**: auto-lock white-model driving clips (`avatar-pack lock-mannequin`), run `scripts/wan_vace/run_vace_9states.py` (DWPose + `src_mask` first/last anchor lock), and build via `examples/project.wan_vace.yaml` (`720×1280`, `73f @ 24fps` → `76f @ 25fps`).
-  2. **Native Async Cloud API (`minimax_h3`)**: supports `MiniMax-H3`, `MiniMax-H3-Highspeed`, and `MiniMax-H3-Lite` across `intl` (`https://api.minimax.io`) and `cn` (`https://api.minimaxi.com`) endpoints with `first_frame` / `last_frame` locking and strict `reference_*` mutual-exclusion validation (`examples/project.minimax_h3.yaml`).
+  2. **Native Async Cloud API (`minimax_h3`)**: supports `MiniMax-H3`, `MiniMax-H3-Highspeed`, and `MiniMax-H3-Lite` across `intl` (`https://api.minimax.io`) and `cn` (`https://api.minimax.cn`) endpoints with `first_frame` / `last_frame` locking and strict `reference_*` mutual-exclusion validation (`examples/project.minimax_h3.yaml`).
   3. **Zero-cost Local Import (`local_import`, default)** & **Generic HTTP Gateway (`http_template`)**: real dynamic `idle` clips (`raw/<character_id>_idle.mp4` or `raw/idle.mp4`) are preferred when provided; `synth_idle` is used only as a deterministic fallback.
 - **Code-layer verification (`verify`) — zero fragile pixel heuristics, zero third-party face-ID weights**:
   1. `ffprobe` stream & container hard specs: configurable resolution (default `1080×1920`, or `720×1280` for Wan VACE), `24fps` (`96` frames / `4.00s` or `4n+1` such as `73` frames / `3.04s`), H.264 High, `yuv420p`, `bt709`, `-bf 0`, no audio, `faststart` (`moov` before `mdat`), and dual endpoint keyframes `[0, N-1]`.
@@ -25,9 +25,9 @@ Run the commands from the TalkAlive root. The Wan example resolves paths in its 
 
 On a Linux CUDA host with Python 3.12 and a CUDA-enabled PyTorch build, install the Wan requirements below. The default DWPose backend uses RTMLib and CPU ONNX Runtime. It loads local DWPose and YOLOX weights without OpenMMLab components. Wan inference loads the local 14B and LightX2V weights under `./weights`. Use the same directory for the downloader's `--target-dir` and the generator's `--weights-dir` if you override it. See the [weight sources and licenses](../../THIRD_PARTY_LICENSES.md).
 
-The generator locks all nine mannequin clips by default. For a sample run, explicitly select a subset with `--states`. Use `--skip-lock-mannequin --pose-backend passthrough` only for pre-rendered pose controls with the required frame count.
+The generator locks all nine mannequin clips by default. Pose caches track the driving clip's SHA-256, resolution, fps and backend. Use `--force-pose` to regenerate them explicitly. For a sample run, explicitly select a subset with `--states`. Use `--skip-lock-mannequin --pose-backend passthrough` only for pre-rendered pose controls with the required frame count.
 
-MiniMax V2 uses `768P` in the example. `MiniMax-H3` supports `480P`, `768P`, and `2K`. Highspeed and Lite support `480P` and `768P`. The pack width/height config applies to post-processing. Choose the official API through `region`. The doctor checks the configuration and key presence locally. Downloads require public HTTPS, and one timeout covers submission, polling and download. In reference mode supply references and omit the end frame.
+MiniMax V2 uses `768P` in the example. `MiniMax-H3` supports `480P`, `768P`, and `2K` in `intl`, and `768P` and `2K` in `cn`. Highspeed and Lite support `480P` and `768P`. The pack width/height config applies to post-processing. Choose the official API through `region`. The doctor checks the configuration and key presence locally. Downloads require public HTTPS, and one timeout covers submission, polling and download. In reference mode supply references and omit the end frame.
 
 ```bash
 pip install -e ./skills/avatar-pack

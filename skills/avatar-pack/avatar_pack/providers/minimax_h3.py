@@ -23,7 +23,7 @@ from ..spec import SUPPORTED_MINIMAX_MODELS
 
 MINIMAX_ENDPOINTS: dict[str, str] = {
     "intl": "https://api.minimax.io",
-    "cn": "https://api.minimaxi.com",
+    "cn": "https://api.minimax.cn",
 }
 
 _PENDING_STATUSES = {"preparing", "queueing", "queued", "processing", "running", "pending"}
@@ -127,7 +127,7 @@ class MiniMaxH3Provider:
     Supports:
       - Models: MiniMax-H3, MiniMax-H3-Highspeed, MiniMax-H3-Lite
       - Endpoints: international (`https://api.minimax.io`) and China mainland
-        (`https://api.minimaxi.com`)
+        (`https://api.minimax.cn`)
       - Async lifecycle:
           POST /v2/video_generation
           -> poll GET /v2/query/video_generation/{task_id}
@@ -273,9 +273,12 @@ class MiniMaxH3Provider:
         model = payload["model"]
         if model not in SUPPORTED_MINIMAX_MODELS:
             raise InputError(f"unsupported MiniMax V2 model; choose from {SUPPORTED_MINIMAX_MODELS}")
-        resolutions = ("480P", "768P", "2K") if model == "MiniMax-H3" else ("480P", "768P")
+        if model == "MiniMax-H3":
+            resolutions = ("768P", "2K") if self.region == "cn" else ("480P", "768P", "2K")
+        else:
+            resolutions = ("480P", "768P")
         if payload["resolution"] not in resolutions:
-            raise InputError(f"unsupported MiniMax V2 resolution for {model}; choose from {resolutions}")
+            raise InputError(f"unsupported MiniMax V2 resolution for {model} in {self.region}, choose from {resolutions}")
         duration = payload["duration"]
         if type(duration) is not int or not 4 <= duration <= 15:
             raise InputError("minimax_h3 duration must be an integer from 4 to 15 seconds")

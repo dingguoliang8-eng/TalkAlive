@@ -10,11 +10,19 @@ the default output under the gitignored ./weights directory.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import sys
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+
+
+@dataclass(frozen=True)
+class FileIntegrity:
+    size: int
+    sha256: str
 
 
 @dataclass(frozen=True)
@@ -28,6 +36,20 @@ class EngineSpec:
     required_paths: tuple[tuple[str, str], ...] = ()  # (relative_target_path, "file" | "dir")
     manual_instructions: str = ""
     reuse_existing: bool = False
+    integrity: dict[str, FileIntegrity] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if self.reuse_existing and self.integrity.keys() != {rel for rel, _ in self.files}:
+            raise ValueError(f"incomplete weight integrity manifest for {self.name}")
+
+
+# Published LFS object IDs for the pinned revisions. For Git blobs, SHA-256 was
+# computed from the pinned raw file after matching its upstream Git object ID.
+_PINNED_INTEGRITY = json.loads(Path(__file__).with_name("weight_integrity.json").read_text(encoding="utf-8"))
+
+
+def _integrity_for(engine: str) -> dict[str, FileIntegrity]:
+    return {path: FileIntegrity(**entry) for path, entry in _PINNED_INTEGRITY[engine].items()}
 
 
 _WAN_REPO = "Wan-AI/Wan2.1-VACE-14B-diffusers"
@@ -225,6 +247,7 @@ ENGINES: dict[str, EngineSpec] = {
         files=_hf_files(_WAN_REPO, _WAN_REVISION, "wan-vace-14b", _WAN_FILES)
         + _hf_files(_LIGHTX2V_REPO, _LIGHTX2V_REVISION, "lightx2v", (f"loras/{_LIGHTX2V_FILE}",)),
         reuse_existing=True,
+        integrity=_integrity_for("wan-vace-14b"),
     ),
     "dwpose": EngineSpec(
         name="dwpose",
@@ -237,6 +260,7 @@ ENGINES: dict[str, EngineSpec] = {
         ),
         files=_hf_files(_DWPOSE_REPO, _DWPOSE_REVISION, "dwpose", _DWPOSE_FILES),
         reuse_existing=True,
+        integrity=_integrity_for("dwpose"),
     ),
 }
 
@@ -266,15 +290,30 @@ def confirm_license(spec: EngineSpec, accept_flag: bool) -> bool:
     return answer == "YES"
 
 
+def _valid_weight_file(path: Path, expected: FileIntegrity | None) -> bool:
+    try:
+        if not path.is_file():
+            return False
+        size = path.stat().st_size
+        if expected is None:
+            return size > 0
+        if size != expected.size:
+            return False
+        with path.open("rb") as handle:
+            return hashlib.file_digest(handle, "sha256").hexdigest() == expected.sha256
+    except FileNotFoundError:
+        return False
+
+
 def check_engine_weights(spec: EngineSpec, target_dir: Path) -> tuple[bool, list[Path], list[Path]]:
-    """Inspect local target_dir for all required weight files/directories."""
+    """Check required paths and the integrity of pinned files."""
     checks = spec.required_paths or tuple((rel, "file") for rel, _ in spec.files)
     present: list[Path] = []
     missing: list[Path] = []
     for rel_path, kind in checks:
         dest = target_dir / rel_path
-        exists = dest.is_dir() if kind == "dir" else (dest.is_file() and dest.stat().st_size > 0)
-        if exists:
+        valid = dest.is_dir() if kind == "dir" else _valid_weight_file(dest, spec.integrity.get(rel_path))
+        if valid:
             present.append(dest)
         else:
             missing.append(dest)
@@ -306,7 +345,8 @@ def download_engine(spec: EngineSpec, target_dir: Path, dry_run: bool) -> int:
         if dry_run:
             print(f"[dry-run] Would download {url} -> {dest}")
             continue
-        if spec.reuse_existing and dest.is_file() and dest.stat().st_size > 0:
+        expected = spec.integrity.get(rel_path)
+        if spec.reuse_existing and _valid_weight_file(dest, expected):
             print(f"[present] {dest}")
             continue
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -315,8 +355,10 @@ def download_engine(spec: EngineSpec, target_dir: Path, dry_run: bool) -> int:
             temp_path = Path(partial.name)
         try:
             urllib.request.urlretrieve(url, temp_path)
-            if not temp_path.stat().st_size:
-                raise RuntimeError(f"upstream returned an empty file for {rel_path}")
+            if not _valid_weight_file(temp_path, expected):
+                reason = "size or SHA-256 mismatch" if expected is not None else "empty file"
+                print(f"[fail] Download rejected for {rel_path} ({reason}).", file=sys.stderr)
+                return 1
             temp_path.replace(dest)
         finally:
             temp_path.unlink(missing_ok=True)
@@ -339,7 +381,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--check",
         action="store_true",
-        help="Verify local weight completeness under --target-dir without downloading.",
+        help="Verify local weights and pinned SHA-256 digests without downloading.",
     )
     args = parser.parse_args(argv)
 
@@ -360,8 +402,9 @@ def main(argv: list[str] | None = None) -> int:
         ok, present, missing = check_engine_weights(spec, target_dir)
         for p in present:
             print(f"[present] {p}")
-        for m in missing:
-            print(f"[missing] {m}")
+        for path in missing:
+            status = "invalid" if path.exists() and path.relative_to(target_dir).as_posix() in spec.integrity else "missing"
+            print(f"[{status}] {path}")
         if not ok and spec.manual_instructions:
             print("-" * 72)
             print(spec.manual_instructions)
@@ -369,7 +412,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[ok] All required weights for {spec.name} verified under {target_dir}.")
             return 0
         print(
-            f"[fail] Missing {len(missing)} required weight path(s) for {spec.name} under {target_dir}.",
+            f"[fail] {len(missing)} missing or invalid weight path(s) for {spec.name} under {target_dir}.",
             file=sys.stderr,
         )
         return 1

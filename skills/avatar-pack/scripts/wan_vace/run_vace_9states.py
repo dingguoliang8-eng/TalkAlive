@@ -24,14 +24,16 @@ import json
 import sys
 import time
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, Callable
 
 import cv2
 import numpy as np
+from PIL import Image
 
 from avatar_pack.errors import InputError
 from avatar_pack.mannequin import lock_mannequin_dir
-from avatar_pack.media import read_frames, write_frames
+from avatar_pack.media import read_frames, sha256_file, write_frames
 from avatar_pack.prompts import load_prompts, state_video_prompt
 from avatar_pack.spec import STATE_ORDER, is_vace_frame_count, validate_character_id, validate_state_subset
 
@@ -152,6 +154,19 @@ def create_dwpose_renderer(weights_dir: Path) -> Callable[[np.ndarray], np.ndarr
     return render
 
 
+def generated_frame_to_bgr(frame: np.ndarray | Image.Image) -> np.ndarray:
+    rgb = np.asarray(frame.convert("RGB") if isinstance(frame, Image.Image) else frame)
+    if rgb.ndim != 3 or rgb.shape[2] != 3:
+        raise ValueError("Wan output frames must have three RGB channels")
+    if np.issubdtype(rgb.dtype, np.floating):
+        if not np.isfinite(rgb).all():
+            raise ValueError("Wan output frames contain non-finite pixels")
+        rgb = (np.clip(rgb, 0.0, 1.0) * 255.0).round().astype(np.uint8)
+    elif rgb.dtype != np.uint8:
+        raise ValueError(f"unsupported Wan output frame dtype: {rgb.dtype}")
+    return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+
+
 def extract_dwpose_video(
     mannequin_video: Path,
     pose_video_out: Path,
@@ -160,17 +175,53 @@ def extract_dwpose_video(
     height: int,
     fps: int = 24,
     render_pose: Callable[[np.ndarray], np.ndarray] | None = None,
+    force: bool = False,
 ) -> Path:
-    """Render OpenPose-style controls, or normalize pre-rendered skeleton frames."""
-    if pose_video_out.is_file():
-        return pose_video_out
+    """Render poses or normalize pre-rendered controls, reusing only a verified cache."""
+    source_sha = sha256_file(mannequin_video)
+    inputs = {
+        "version": 1,
+        "source_sha256": source_sha,
+        "width": width,
+        "height": height,
+        "fps": fps,
+        "backend": "dwpose" if render_pose is not None else "passthrough",
+    }
+    sidecar = pose_video_out.with_suffix(".meta.json")
+    if not force and pose_video_out.is_file():
+        try:
+            cached = json.loads(sidecar.read_text(encoding="utf-8"))
+            if (
+                isinstance(cached, dict)
+                and cached.get("inputs") == inputs
+                and cached.get("video_sha256") == sha256_file(pose_video_out)
+            ):
+                return pose_video_out
+        except (OSError, ValueError):
+            # Older caches have no sidecar. An unreadable cache is rebuilt too.
+            pass
+
     frames_bgr = read_frames(mannequin_video)
+    if sha256_file(mannequin_video) != source_sha:
+        raise RuntimeError("mannequin video changed during pose extraction, retry with a stable input")
     pose_frames = []
     for frame in frames_bgr:
         if frame.shape[:2] != (height, width):
             frame = cv2.resize(frame, (width, height), interpolation=cv2.INTER_LANCZOS4)
-        pose_frames.append(render_pose(frame) if render_pose else frame)
-    return write_frames(pose_frames, pose_video_out, fps=fps, preset="veryfast", crf=12)
+        pose_frames.append(render_pose(frame) if render_pose is not None else frame)
+
+    pose_video_out.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=pose_video_out.parent) as staging:
+        temp_video = Path(staging) / pose_video_out.name
+        temp_meta = Path(staging) / sidecar.name
+        write_frames(pose_frames, temp_video, fps=fps, preset="veryfast", crf=12)
+        temp_meta.write_text(
+            json.dumps({"inputs": inputs, "video_sha256": sha256_file(temp_video)}) + "\n",
+            encoding="utf-8",
+        )
+        temp_video.replace(pose_video_out)
+        temp_meta.replace(sidecar)
+    return pose_video_out
 
 
 def build_execution_plan(args: argparse.Namespace) -> dict[str, Any]:
@@ -206,6 +257,7 @@ def build_execution_plan(args: argparse.Namespace) -> dict[str, Any]:
         "mannequin_dir": str(Path(args.mannequin_dir).expanduser().resolve()),
         "output_dir": str(Path(args.output_dir).expanduser().resolve()),
         "pose_backend": args.pose_backend,
+        "force_pose": args.force_pose,
         "states": states,
         "prompts": state_prompts,
     }
@@ -273,7 +325,6 @@ def run_generation(args: argparse.Namespace) -> dict[str, Any]:
     # Step 3: Load diffusers WanVACEPipeline + LightX2V 4-step distilled LoRA
     try:
         import torch
-        from PIL import Image
         from diffusers import AutoencoderKLWan, UniPCMultistepScheduler, WanVACEPipeline
     except ImportError as exc:
         raise RuntimeError(
@@ -307,13 +358,14 @@ def run_generation(args: argparse.Namespace) -> dict[str, Any]:
 
     for idx, state in enumerate(plan["states"]):
         pose_clip = pose_dir / f"pose_{state}_{plan['frames']}f.mp4"
-        extract_dwpose_video(
+        pose_clip = extract_dwpose_video(
             locked_inputs[state],
             pose_clip,
             width=plan["width"],
             height=plan["height"],
             fps=plan["fps"],
             render_pose=render_pose,
+            force=plan["force_pose"],
         )
         pose_rgb_frames = [cv2.cvtColor(f, cv2.COLOR_BGR2RGB) for f in read_frames(pose_clip)]
         src_video_rgb, src_mask_gray = build_vace_conditioning_frames(anchor_rgb, pose_rgb_frames)
@@ -337,11 +389,12 @@ def run_generation(args: argparse.Namespace) -> dict[str, Any]:
             num_inference_steps=plan["steps"],
             guidance_scale=plan["guidance_scale"],
             generator=generator,
+            output_type="np",
         ).frames[0]
         gen_sec = round(time.perf_counter() - t0, 2)
         peak_vram_gb = round(torch.cuda.max_memory_allocated() / (1024**3), 2)
 
-        gen_bgr = [cv2.cvtColor(np.array(f, dtype=np.uint8), cv2.COLOR_RGB2BGR) for f in result]
+        gen_bgr = [generated_frame_to_bgr(frame) for frame in result]
         clip_out = out_dir / f"{plan['character_id']}_{state}.mp4"
         write_frames(gen_bgr, clip_out, fps=plan["fps"], preset="medium", crf=8)
 
@@ -407,6 +460,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default="dwpose",
         help="DWPose extractor or passthrough pre-extracted pose videos",
     )
+    parser.add_argument("--force-pose", action="store_true", help="re-render pose controls even on a cache hit")
     parser.add_argument("--skip-lock-mannequin", action="store_true", help="skip mannequin zero-pose locking")
     parser.add_argument("--seed", type=int, default=42, help="base random seed")
     parser.add_argument("--dry-run", action="store_true", help="validate config & emit execution plan without GPU")

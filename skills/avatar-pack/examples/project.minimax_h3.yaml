@@ -22,11 +22,12 @@ provider:
   kind: minimax_h3
   # Endpoint region:
   #   - "intl" -> https://api.minimax.io
-  #   - "cn"   -> https://api.minimaxi.com
+  #   - "cn"   -> https://api.minimax.cn
   region: intl
   api_key_env: MINIMAX_API_KEY
   # Supported models: MiniMax-H3 | MiniMax-H3-Highspeed | MiniMax-H3-Lite
   video_model: MiniMax-H3
+  # For MiniMax-H3, intl supports 480P / 768P / 2K, cn supports 768P / 2K.
   resolution: "768P"
   duration: 6
   aspect: "9:16"

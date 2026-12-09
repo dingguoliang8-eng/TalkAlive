@@ -814,3 +814,100 @@ def test_wan_decodes_raw_yolox_person_boxes():
     predictions[0, 5, 4:6] = [0.9, 0.8]
     predictions[0, 6, [4, 7]] = [0.9, 0.9]  # Strong non-person should be ignored.
     assert module._yolox_people(predictions, 1.0, (32, 32), 0.3) == [[4.0, 4.0, 12.0, 12.0]]
+
+
+@pytest.mark.parametrize("representation", ["float32", "uint8", "pil"])
+def test_wan_export_normalizes_to_exact_bgr(representation: str):
+    from PIL import Image
+
+    module = _load_vace_module()
+    rgb = np.full((4, 6, 3), (64, 128, 192), dtype=np.uint8)
+    frame = {
+        "float32": rgb.astype(np.float32) / 255,
+        "uint8": rgb,
+        "pil": Image.fromarray(rgb),
+    }[representation]
+    actual = module.generated_frame_to_bgr(frame)
+    assert actual.dtype == np.uint8
+    assert np.all(actual == [192, 128, 64])
+    print(f"{representation} BGR={actual[0, 0].tolist()}")
+
+
+def test_wan_export_from_video_processor():
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("diffusers")
+    from diffusers.video_processor import VideoProcessor
+
+    module = _load_vace_module()
+    video = torch.tensor([64, 128, 192], dtype=torch.float32).reshape(1, 3, 1, 1, 1)
+    video = (video / 127.5 - 1).expand(1, 3, 2, 4, 6)
+    result = VideoProcessor().postprocess_video(video, output_type="np")
+    frames = [module.generated_frame_to_bgr(frame) for frame in result[0]]
+    assert len(frames) == 2
+    assert all(np.all(frame == [192, 128, 64]) for frame in frames)
+    print(f"VideoProcessor CPU shape={result.shape} BGR={frames[0][0, 0].tolist()}")
+
+
+def test_wan_pose_cache_refreshes_when_same_state_clip_is_replaced(tmp_path: Path):
+    from avatar_pack.media import sha256_file
+
+    module = _load_vace_module()
+    source = tmp_path / "welcome.mp4"
+    pose_clip = tmp_path / "pose_welcome_5f.mp4"
+    options = {"width": 32, "height": 48, "fps": 24}
+    for value in (24, 192):
+        input_frame = np.full((48, 32, 3), value, dtype=np.uint8)
+        write_frames([input_frame] * 5, source, fps=24, preset="veryfast")
+        result = module.extract_dwpose_video(source, pose_clip, **options)
+        digest, mean = sha256_file(result), read_frames(result)[0].mean()
+        if value == 24:
+            first_digest, first_mean = digest, mean
+    assert digest != first_digest
+    assert mean > first_mean + 100
+    print(f"pose SHA-256 changed={digest != first_digest}, mean={first_mean:.1f}->{mean:.1f}")
+
+
+def test_minimax_cn_v2_uses_regional_host_and_rejects_480p(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("MINIMAX_API_KEY", "doctor-fixture")
+    frame = tmp_path / "anchor.png"
+    frame.write_bytes(b"fixture")
+    config = tmp_path / "project.yaml"
+    config.write_text(yaml.safe_dump({
+        "provider": {"kind": "minimax_h3", "region": "cn", "video_model": "MiniMax-H3", "resolution": "480P"},
+    }))
+    result = CliRunner().invoke(cli_main, ["doctor", "--spec", str(config)])
+    profile = json.loads(result.output)["checks"]["provider"]
+    assert profile["endpoint_url"] == "https://api.minimax.cn"
+    assert result.exit_code == 4 and profile["ok"] is False
+    assert "768P" in profile["config_error"] and "2K" in profile["config_error"]
+    with pytest.raises(InputError, match="resolution"):
+        MiniMaxH3Provider(region="cn", resolution="480P").build_video_payload("prompt", frame, None)
+    assert MiniMaxH3Provider(region="cn", resolution="768P").doctor()["ok"]
+    assert MiniMaxH3Provider(region="intl", resolution="480P").build_video_payload("prompt", frame, None)["resolution"] == "480P"
+    print(f"cn endpoint={profile['endpoint_url']}, 480P doctor ok={profile['ok']}, CLI={result.exit_code}")
+
+
+def test_wan_pose_cache_checks_parameters_and_supports_forced_refresh(tmp_path: Path):
+    module = _load_vace_module()
+    source = tmp_path / "idle.mp4"
+    pose_clip = tmp_path / "pose_idle_5f.mp4"
+    write_frames([np.full((48, 32, 3), 40, np.uint8)] * 5, source, fps=24, preset="veryfast")
+    rendered = []
+
+    def render(frame):
+        rendered.append(frame.shape)
+        return 255 - frame
+
+    options = {"width": 32, "height": 48, "fps": 24}
+    module.extract_dwpose_video(source, pose_clip, **options)
+    module.extract_dwpose_video(source, pose_clip, **options, render_pose=render)
+    assert len(rendered) == 5
+    module.extract_dwpose_video(source, pose_clip, **options, render_pose=render)
+    assert len(rendered) == 5
+    module.extract_dwpose_video(source, pose_clip, **options, render_pose=render, force=True)
+    assert len(rendered) == 10
+    module.extract_dwpose_video(source, pose_clip, width=48, height=64, fps=25, render_pose=render)
+    assert rendered[-1] == (64, 48, 3)
+    assert video_info(pose_clip).fps == 25
