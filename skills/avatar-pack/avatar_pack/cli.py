@@ -20,7 +20,7 @@ from .mannequin import (
     lock_mannequin_dir,
 )
 from .pipeline import Pipeline
-from .precheck import precheck_anchor, precheck_photo, precheck_state_image
+from .precheck import precheck_anchor, precheck_photo, precheck_source_photo, precheck_state_image
 from .prompts import build_anchor_prompt_plan, load_prompts
 from .spec import ProjectSpec, SUPPORTED_ENGINES, load_spec
 from .verify import verify_pack
@@ -65,15 +65,17 @@ def main() -> None:
 
 @main.command()
 @click.argument("image", type=click.Path(exists=True, dir_okay=False))
-@click.option("--mode", type=click.Choice(["photo", "anchor", "state"]), default="photo")
+@click.option("--mode", type=click.Choice(["source", "photo", "anchor", "state"]), default="photo")
 @click.option("--state", default="idle", help="state id for --mode state")
 @click.option("--skip-cv", is_flag=True, help="skip optional MediaPipe face/hand checks")
 def precheck(image: str, mode: str, state: str, skip_cv: bool) -> None:
-    """Precheck a source photo, anchor image, or state keyframe."""
+    """Precheck a raw source photo (--mode source), 9:16 portrait photo, anchor image, or state keyframe."""
 
     @_guard
     def _run():
-        if mode == "photo":
+        if mode == "source":
+            report = precheck_source_photo(image, skip_cv=skip_cv)
+        elif mode == "photo":
             report = precheck_photo(image, skip_cv=skip_cv)
         elif mode == "anchor":
             report = precheck_anchor(image, skip_cv=skip_cv)
@@ -138,11 +140,18 @@ def anchor_prompt_cmd(
             _emit(plan, 0)
             return
 
+        fspec = plan["framing_spec"]
         lines = [
             "=== TalkAlive Step 0: Anchor Preparation Plan ===",
             f"anchor_mode: {plan['anchor_mode']} (requested: {plan['requested_anchor_mode']})",
             f"background_mode: {plan['background_mode']}",
-            f"framing: {plan['framing']} ({plan['aspect_ratio']}, {width}x{height})",
+            f"framing: {plan['framing']} ({plan['aspect_ratio']}, {width}x{height}) — {fspec['label']}",
+            (
+                f"framing_spec: height_coverage={fspec['height_coverage']}, "
+                f"headroom={fspec['headroom_pct']}, "
+                f"footroom={fspec['footroom_pct'] or 'n/a'}, "
+                f"face_target={fspec['face_target_px']}"
+            ),
             f"skip_generation: {plan['skip_generation']}",
             f"reference_order: {', '.join(plan['reference_order'])}",
             "reference_images:",

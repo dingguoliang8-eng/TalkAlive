@@ -21,8 +21,16 @@ from .vision import (
 RECOMMENDED_FACE_WIDTH_PX = 384
 MIN_PORTRAIT_WIDTH = 720
 MIN_PORTRAIT_HEIGHT = 1280
+MIN_SOURCE_SHORT_SIDE = 512
+MIN_SOURCE_SHARPNESS = 15.0
 TARGET_ASPECT_RATIO = 9 / 16  # 0.5625
 ASPECT_RATIO_TOLERANCE = 0.08
+
+SOURCE_VISUAL_REVIEW_NOTE = (
+    "Mechanical source precheck is an objective quantitative aid only and NEVER replaces "
+    "the Agent's mandatory visual inspection (Step 0.0 Hard Intake Gate: 6-point checklist + "
+    "PASS_DIRECT / PASS_FOR_STEP0 / REJECT verdict)."
+)
 
 FRAMING_SELF_CHECK_REMINDER = (
     "Framing self-check: use a half-body / chest-up 9:16 vertical portrait "
@@ -85,6 +93,133 @@ def _raised_hand_side(hands: list[HandInfo], width: int, height: int) -> str | N
     if x > width * 0.58:
         return "viewer_right"
     return "center"
+
+
+def precheck_source_photo(path: str | Path, *, skip_cv: bool = False) -> dict:
+    """Mechanical Step 0.0 intake aid for raw source photos (non-9:16 allowed; rejects blur/low-res/bad exposure/multi-face)."""
+    path = Path(path)
+    image = cv2.imread(str(path))
+    if image is None:
+        raise InputError(f"cannot read source image: {path}")
+    height, width = image.shape[:2]
+    short_side = min(width, height)
+    sharpness = round(laplacian_variance(image), 2)
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    mean_luma = round(float(gray.mean()), 2)
+
+    checks: list[dict] = []
+    reasons: list[str] = []
+    suggestions: list[str] = []
+    metrics: dict[str, Any] = {
+        "width": width,
+        "height": height,
+        "short_side": short_side,
+        "aspect_ratio": round(width / max(height, 1), 4),
+        "sharpness": sharpness,
+        "mean_luma": mean_luma,
+        "path": str(path),
+    }
+
+    # 1. Minimum resolution (short side >= 512px)
+    if short_side < MIN_SOURCE_SHORT_SIDE:
+        res_status = "FAIL"
+        res_msg = (
+            f"Source resolution {width}x{height} is too low (short side {short_side}px < {MIN_SOURCE_SHORT_SIDE}px); "
+            "facial details cannot be reliably preserved."
+        )
+        reasons.append(res_msg)
+        suggestions.append(f"Provide a clearer photo with short side >= {MIN_SOURCE_SHORT_SIDE}px (recommended >= 720px).")
+    elif short_side < MIN_PORTRAIT_WIDTH:
+        res_status = "WARN"
+        res_msg = f"Source resolution {width}x{height} meets minimum ({MIN_SOURCE_SHORT_SIDE}px); >= 720px is recommended."
+    else:
+        res_status = "PASS"
+        res_msg = f"Source resolution {width}x{height} OK."
+    checks.append(
+        _check("min_resolution", res_status, [width, height], f"short_side>={MIN_SOURCE_SHORT_SIDE}px", res_msg)
+    )
+
+    # 2. Sharpness / blur gate
+    if sharpness < MIN_SOURCE_SHARPNESS:
+        sharp_status = "FAIL"
+        sharp_msg = (
+            f"Image appears severely blurry or flat (sharpness={sharpness} < {MIN_SOURCE_SHARPNESS}); "
+            "cannot faithfully restore real facial features."
+        )
+        reasons.append(sharp_msg)
+        suggestions.append("Provide an in-focus, sharp portrait photo without motion blur or heavy compression.")
+    else:
+        sharp_status = "PASS"
+        sharp_msg = f"Image sharpness ({sharpness}) OK."
+    checks.append(_check("sharpness", sharp_status, sharpness, f">={MIN_SOURCE_SHARPNESS}", sharp_msg))
+
+    # 3. Extreme exposure (crushed black or blown-out white)
+    if mean_luma < 25.0 or mean_luma > 240.0:
+        exp_status = "FAIL"
+        exp_msg = f"Extreme exposure detected (mean_luma={mean_luma}, expected 25..240); facial detail is lost."
+        reasons.append(exp_msg)
+        suggestions.append("Provide a photo with balanced lighting (avoid severe backlight, crushed shadows, or blown highlights).")
+    else:
+        exp_status = "PASS"
+        exp_msg = f"Exposure level (mean_luma={mean_luma}) OK."
+    checks.append(_check("exposure", exp_status, mean_luma, "25..240", exp_msg))
+
+    # 4. Optional CV face detection & single-face verification
+    if skip_cv or not is_mediapipe_available():
+        checks.append(
+            _check(
+                "cv_face_check",
+                "WARN",
+                "skipped",
+                "mediapipe",
+                "CV face check skipped; Agent must visually verify single clear frontal face before Step 0.",
+            )
+        )
+    else:
+        faces = detect_faces(image)
+        metrics["face_count"] = len(faces)
+        if len(faces) != 1:
+            face_msg = (
+                "No clear face detected in source photo."
+                if len(faces) == 0
+                else f"Multiple faces detected ({len(faces)}); specify or crop to a single clear subject."
+            )
+            checks.append(_check("single_face", "FAIL", len(faces), 1, face_msg))
+            reasons.append(face_msg)
+            suggestions.append("Provide a single-person photo with one clearly visible unobstructed face.")
+        else:
+            face = faces[0]
+            metrics.update(
+                {
+                    "face_w": face.width,
+                    "face_h": face.height,
+                    "yaw": round(face.yaw, 2),
+                    "pitch": round(face.pitch, 2),
+                    "roll": round(face.roll, 2),
+                }
+            )
+            checks.append(_check("single_face", "PASS", 1, 1, "Single face detected."))
+            if abs(face.yaw) > 35.0 or abs(face.pitch) > 30.0:
+                ang_msg = f"Extreme head pose (yaw={face.yaw:.1f}, pitch={face.pitch:.1f}); frontal or slight turn required."
+                checks.append(_check("face_angle", "FAIL", {"yaw": round(face.yaw, 1), "pitch": round(face.pitch, 1)}, "|yaw|<=35, |pitch|<=30", ang_msg))
+                reasons.append(ang_msg)
+                suggestions.append("Provide a frontal or near-frontal portrait facing toward the camera.")
+            else:
+                checks.append(_check("face_angle", "PASS", {"yaw": round(face.yaw, 1), "pitch": round(face.pitch, 1)}, "|yaw|<=35, |pitch|<=30", "Head angle acceptable for Step 0."))
+
+    status = _status(checks)
+    verdict = "reject" if status == "FAIL" else "pass_for_step0"
+    return {
+        "status": status,
+        "mode": "source",
+        "verdict": verdict,
+        "reasons": reasons,
+        "checks": checks,
+        "metrics": metrics,
+        "suggestions": suggestions,
+        "agent_visual_review_required": True,
+        "agent_visual_review_note": SOURCE_VISUAL_REVIEW_NOTE,
+    }
 
 
 def precheck_photo(path: str | Path, *, skip_cv: bool = False) -> dict:

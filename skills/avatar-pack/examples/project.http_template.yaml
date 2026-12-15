@@ -21,7 +21,7 @@ character_id: demo
 # Step 0 anchor mode: auto | upload | generate (auto -> generate when provider.anchor_image is omitted)
 anchor_mode: auto
 source_photo: ./source_portrait.jpg
-# Optional custom background image for Step 0 anchor generation (omit for clean light-gray studio backdrop)
+# Optional custom background image for Step 0 anchor generation (omit for soft-lit blue-gray/neutral-gray gradient studio backdrop)
 # background_image: ./custom_background.png
 output_root: ./dist
 width: 1080

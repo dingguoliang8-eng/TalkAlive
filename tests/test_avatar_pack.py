@@ -23,7 +23,11 @@ from avatar_pack.cli import main as cli_main
 from avatar_pack.errors import InputError, QAFailure, RuntimeFailure
 from avatar_pack.media import DEFAULT_CRF, encoding_args, keyframe_indices, read_frames, write_frames
 from avatar_pack.pipeline import Pipeline
-from avatar_pack.precheck import FRAMING_SELF_CHECK_REMINDER, precheck_photo
+from avatar_pack.precheck import (
+    FRAMING_SELF_CHECK_REMINDER,
+    precheck_photo,
+    precheck_source_photo,
+)
 from avatar_pack.prompts import (
     anchor_negative_constraints,
     anchor_prompt,
@@ -843,14 +847,47 @@ def test_anchor_dual_prompt_templates_and_cli_anchor_prompt(tmp_path: Path):
     assert anchor_cfg.get("image_prompt")
     assert anchor_cfg.get("default_studio_prompt")
     assert anchor_cfg.get("custom_background_prompt")
-    assert "light-gray studio backdrop" in anchor_prompt(prompts, has_background_image=False).lower()
-    assert "384" in anchor_prompt(prompts, has_background_image=False)
-    assert "bare wrists" in anchor_prompt(prompts, has_background_image=False).lower()
+    studio_p = anchor_prompt(prompts, has_background_image=False).lower()
+    assert "priority 1" in studio_p and "bone structure" in studio_p
+    assert "priority 2" in studio_p and "softbox" in studio_p and "catchlights" in studio_p
+    assert "blue-gray" in studio_p and "gradient studio backdrop" in studio_p
+    assert "384" in studio_p
+    assert "bare wrists" in studio_p
     custom_p = anchor_prompt(prompts, has_background_image=True).lower()
+    assert "priority 1" in custom_p and "bone structure" in custom_p
+    assert "priority 2" in custom_p and "softbox" in custom_p
     assert "image 2" in custom_p
     assert "sticker" in custom_p or "cutout" in custom_p
     assert "bare wrists" in custom_p
-    assert len(anchor_negative_constraints(prompts)) >= 4
+    full_body_p = anchor_prompt(prompts, has_background_image=False, framing="full_body").lower()
+    assert "91%-93%" in full_body_p
+    assert "~5%" in full_body_p
+    assert "4%-5%" in full_body_p
+    assert "shoes" in full_body_p
+    assert "185-200 px" in full_body_p
+    assert "half-body" not in full_body_p
+    assert "chest-up" not in full_body_p
+    assert "priority 1" in full_body_p and "priority 2" in full_body_p
+
+    half_body_p = anchor_prompt(prompts, has_background_image=False, framing="half_body").lower()
+    assert "half-body" in half_body_p
+    assert "10%-12%" in half_body_p
+    assert ">= 384 px" in half_body_p
+    assert "91%-93%" not in half_body_p
+    assert "shoes" not in half_body_p
+
+    neg_joined = " | ".join(anchor_negative_constraints(prompts)).lower()
+    for required_neg in (
+        "over-smoothed plastic skin",
+        "heavy beauty filter",
+        "generic influencer face",
+        "altered bone structure",
+        "age change",
+        "sloppy posture",
+        "messy flyaway hair",
+        "harsh flat flash lighting",
+    ):
+        assert required_neg in neg_joined, f"missing negative constraint: {required_neg}"
 
     runner = CliRunner()
 
@@ -867,7 +904,39 @@ def test_anchor_dual_prompt_templates_and_cli_anchor_prompt(tmp_path: Path):
     assert studio_payload["reference_order"] == ["source_photo"]
     assert len(studio_payload["reference_images"]) == 1
     assert studio_payload["positive_prompt"] == anchor_prompt(prompts, has_background_image=False)
+    assert studio_payload["framing_spec"]["framing"] == "half_body"
+    assert studio_payload["framing_spec"]["headroom_pct"] == "10%-12%"
+    assert ">= 384 px" in studio_payload["framing_spec"]["face_target_px"]
     assert studio_payload["negative_constraints"]
+
+    # 1b. Standalone full_body vs half_body CLI framing comparison (zero conflicting copy)
+    r_full_json = runner.invoke(
+        cli_main,
+        ["anchor-prompt", "--source-photo", "./raw.jpg", "--framing", "full_body", "--json"],
+    )
+    assert r_full_json.exit_code == 0, r_full_json.output
+    full_payload = json.loads(r_full_json.output)
+    assert full_payload["framing"] == "full_body"
+    assert full_payload["framing_spec"]["height_coverage"] == "91%-93%"
+    assert full_payload["framing_spec"]["headroom_pct"] == "~5%"
+    assert full_payload["framing_spec"]["footroom_pct"] == "4%-5%"
+    assert "185-200 px" in full_payload["framing_spec"]["face_target_px"]
+    full_prompt_l = full_payload["positive_prompt"].lower()
+    assert "91%-93%" in full_prompt_l and "~5%" in full_prompt_l and "shoes" in full_prompt_l
+    assert "half-body" not in full_prompt_l and "chest-up" not in full_prompt_l
+
+    r_half_json = runner.invoke(
+        cli_main,
+        ["anchor-prompt", "--source-photo", "./raw.jpg", "--framing", "half_body", "--json"],
+    )
+    assert r_half_json.exit_code == 0, r_half_json.output
+    half_payload = json.loads(r_half_json.output)
+    assert half_payload["framing"] == "half_body"
+    assert half_payload["framing_spec"]["headroom_pct"] == "10%-12%"
+    assert ">= 384 px" in half_payload["framing_spec"]["face_target_px"]
+    half_prompt_l = half_payload["positive_prompt"].lower()
+    assert ">= 384 px" in half_prompt_l and "half-body" in half_prompt_l
+    assert "91%-93%" not in half_prompt_l and "shoes" not in half_prompt_l
 
     # 2. Standalone custom_background plain text + JSON output
     r_bg_text = runner.invoke(
@@ -1026,7 +1095,8 @@ def test_pipeline_step0_upload_generate_precheck_and_review_gate(tmp_path: Path)
     assert res_studio["background_mode"] == "default_studio"
     assert len(rec_studio.image_calls) == 1
     assert rec_studio.image_calls[0]["refs"] == [raw_photo]
-    assert "light-gray studio backdrop" in rec_studio.image_calls[0]["prompt"].lower()
+    assert "gradient studio backdrop" in rec_studio.image_calls[0]["prompt"].lower()
+    assert "bone structure" in rec_studio.image_calls[0]["prompt"].lower()
     assert res_studio["precheck"]["status"] == "PASS"
 
     # Case 4: generate mode WITH background_image selects custom_background_prompt, passes [source_photo, bg_photo],
@@ -1074,4 +1144,56 @@ def test_pipeline_step0_upload_generate_precheck_and_review_gate(tmp_path: Path)
     pipe_bad_gen.provider = RecordingProvider(out_w=720, out_h=1280)
     with pytest.raises(QAFailure):
         pipe_bad_gen.stage_anchor(skip_cv=True)
+
+
+def test_precheck_source_mode_pass_and_reject_gates(tmp_path: Path):
+    """Step 0.0 `--mode source` accepts sharp landscape/raw photos and rejects low-res, blurry, or blown-out inputs."""
+    # 1. Sharp landscape raw photo (non-9:16 allowed in --mode source) -> pass_for_step0
+    rng = np.random.default_rng(42)
+    sharp_img = rng.integers(80, 180, size=(720, 1280, 3), dtype=np.uint8)
+    cv2.rectangle(sharp_img, (420, 140), (860, 620), (160, 175, 190), 4)
+    sharp_path = tmp_path / "raw_landscape_sharp.png"
+    cv2.imwrite(str(sharp_path), sharp_img)
+
+    rep_ok = precheck_source_photo(sharp_path, skip_cv=True)
+    assert rep_ok["mode"] == "source"
+    assert rep_ok["verdict"] == "pass_for_step0"
+    assert rep_ok["reasons"] == []
+    assert rep_ok["agent_visual_review_required"] is True
+
+    runner = CliRunner()
+    r_ok = runner.invoke(cli_main, ["precheck", str(sharp_path), "--mode", "source", "--skip-cv"])
+    assert r_ok.exit_code == 0, r_ok.output
+    assert json.loads(r_ok.output)["verdict"] == "pass_for_step0"
+
+    # 2. Low-resolution photo (short side < 512) -> reject
+    tiny_img = rng.integers(80, 180, size=(320, 480, 3), dtype=np.uint8)
+    tiny_path = tmp_path / "raw_tiny.png"
+    cv2.imwrite(str(tiny_path), tiny_img)
+    rep_tiny = precheck_source_photo(tiny_path, skip_cv=True)
+    assert rep_tiny["status"] == "FAIL"
+    assert rep_tiny["verdict"] == "reject"
+    assert any("too low" in reason.lower() for reason in rep_tiny["reasons"])
+
+    r_tiny = runner.invoke(cli_main, ["precheck", str(tiny_path), "--mode", "source", "--skip-cv"])
+    assert r_tiny.exit_code == 2, r_tiny.output
+    assert json.loads(r_tiny.output)["verdict"] == "reject"
+
+    # 3. Severely blurry / flat image -> reject
+    blurry_img = np.full((720, 960, 3), 128, dtype=np.uint8)
+    blurry_path = tmp_path / "raw_blurry.png"
+    cv2.imwrite(str(blurry_path), blurry_img)
+    rep_blur = precheck_source_photo(blurry_path, skip_cv=True)
+    assert rep_blur["status"] == "FAIL"
+    assert rep_blur["verdict"] == "reject"
+    assert any("blurry" in reason.lower() for reason in rep_blur["reasons"])
+
+    # 4. Blown-out / crushed exposure -> reject
+    dark_img = rng.integers(0, 12, size=(720, 960, 3), dtype=np.uint8)
+    dark_path = tmp_path / "raw_dark.png"
+    cv2.imwrite(str(dark_path), dark_img)
+    rep_dark = precheck_source_photo(dark_path, skip_cv=True)
+    assert rep_dark["status"] == "FAIL"
+    assert rep_dark["verdict"] == "reject"
+    assert any("exposure" in reason.lower() for reason in rep_dark["reasons"])
 

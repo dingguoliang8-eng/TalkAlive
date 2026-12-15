@@ -47,21 +47,63 @@ def _default_prompts() -> dict:
                 "the camera at eye level, lips gently closed, neutral friendly expression, "
                 "native face width >= 384px recommended for crisp lip-sync inference."
             ),
+            "framing_specs": {
+                "full_body": {
+                    "framing": "full_body",
+                    "label": "Full-Body Portrait (Official Female Host Golden Ratio)",
+                    "height_coverage": "91%-93%",
+                    "headroom_pct": "~5%",
+                    "footroom_pct": "4%-5%",
+                    "face_target_px": "native face height ~185-200 px at 1080x1920 (>= 95 px at 540x960)",
+                    "prompt_fragment": (
+                        "Full-body standing vertical 9:16 (1080x1920) composition locking the official "
+                        "female-host golden ratio: subject fills 91%-93% of frame height, top headroom "
+                        "strictly around ~5% (never leave excess empty wall above the head that shrinks "
+                        "the subject), both shoes completely visible and naturally planted on the floor "
+                        "with ~4%-5% footroom, natural ground-contact shadows and a subtle floor-horizon "
+                        "transition, achieving native face height ~185-200 px at 1080x1920 "
+                        "(>= 95 px when scaled to 540x960)."
+                    ),
+                },
+                "half_body": {
+                    "framing": "half_body",
+                    "label": "Half-Body Portrait (Waist / Mid-Chest Up)",
+                    "height_coverage": "waist_or_mid_chest_up",
+                    "headroom_pct": "10%-12%",
+                    "footroom_pct": None,
+                    "face_target_px": "native face width >= 384 px (ideal >= 512 px) at 1080x1920",
+                    "prompt_fragment": (
+                        "Centered waist-up / mid-chest half-body vertical 9:16 (1080x1920) composition "
+                        "at eye level: top headroom ~10%-12%, both shoulders and upper-arm/hand gesture "
+                        "zone fully inside the frame, and native face width >= 384 px (ideal >= 512 px) "
+                        "at 1080x1920."
+                    ),
+                },
+            },
             "default_studio_prompt": (
-                "Create a native 9:16 (1080x1920) vertical studio portrait anchor from Image 1, "
-                "preserving exact facial identity and outfit against a clean soft-lit solid light-gray "
-                "studio backdrop. Centered half-body/chest-up framing (native face width >= 384px), "
-                "direct eye contact, lips gently closed with zero teeth, bare wrists with no watch or jewelry, "
+                "Create a native 9:16 (1080x1920) vertical studio portrait anchor from Image 1. "
+                "PRIORITY 1 (identity fidelity): strictly preserve authentic bone structure, facial proportions, "
+                "eye/brow features, age, and natural likeness (no face-swap, no influencer face, no plastic smoothing). "
+                "PRIORITY 2 (professional studio polish): diffused softbox key light, subtle eye catchlights, "
+                "gentle hair rim light, natural skin texture with healthy radiance, tamed flyaway hair, neat collar/garment, "
+                "upright relaxed posture, and warm closed-lip slight smile. "
+                "Upscale static light blue-gray to neutral-gray gradient studio backdrop with soft bokeh falloff. "
+                "{{FRAMING_SPEC}} Direct eye contact, zero teeth, bare wrists with zero watches or jewelry, "
                 "zero clutter and zero drift."
             ),
             "custom_background_prompt": (
-                "Create a native 9:16 (1080x1920) vertical portrait anchor preserving exact facial identity "
-                "and outfit of Image 1, naturally integrated into the custom background in Image 2 with "
-                "locked camera perspective and even soft ambient studio lighting (no harsh cutout or sticker look). "
-                "Centered half-body/chest-up framing (native face width >= 384px), direct eye contact, "
-                "lips gently closed with zero teeth, bare wrists with no watch or jewelry."
+                "Create a native 9:16 (1080x1920) vertical portrait anchor from Image 1 naturally integrated into "
+                "the custom background in Image 2. PRIORITY 1 (identity fidelity): strictly preserve authentic bone "
+                "structure, facial proportions, eye/brow features, age, natural likeness, and exact outfit of Image 1 "
+                "(no face-swap, no influencer face, no plastic smoothing). PRIORITY 2 (professional studio polish): "
+                "matched softbox key light, subtle eye catchlights, gentle rim light, natural skin texture, tamed hair, "
+                "neat collar/garment, upright relaxed posture, and warm closed-lip slight smile. "
+                "Locked static camera perspective and cohesive ambient lighting (no harsh cutout or sticker look). "
+                "{{FRAMING_SPEC}} Direct eye contact, zero teeth, bare wrists with zero watches or jewelry."
             ),
             "negative_constraints": [
+                "over-smoothed plastic skin, heavy beauty filter, generic influencer face, altered bone structure, age change",
+                "sloppy posture, messy flyaway hair, harsh flat flash lighting",
                 "open mouth, teeth, camera movement, extra people, wristwatch, bracelet, jewelry",
             ],
             "retry_prompts": {},
@@ -122,24 +164,37 @@ def state_video_prompt(prompts: dict, state: str) -> str:
     return _sanitize(value or "").strip()
 
 
+def anchor_framing_spec(
+    prompts: dict,
+    framing: Literal["half_body", "full_body"] = "half_body",
+) -> dict[str, Any]:
+    defaults = _default_prompts()["anchor"]["framing_specs"]
+    specs = (prompts.get("anchor") or {}).get("framing_specs") or {}
+    key = "full_body" if framing == "full_body" else "half_body"
+    merged = dict(defaults[key])
+    if isinstance(specs.get(key), dict):
+        merged.update(specs[key])
+    return merged
+
+
 def anchor_prompt(
     prompts: dict,
     *,
     has_background_image: bool = False,
-    framing: str = "half_body",
+    framing: Literal["half_body", "full_body"] = "half_body",
 ) -> str:
     anchor_cfg = prompts.get("anchor") or {}
     if has_background_image:
         raw = anchor_cfg.get("custom_background_prompt") or anchor_cfg.get("image_prompt") or ""
     else:
         raw = anchor_cfg.get("default_studio_prompt") or anchor_cfg.get("image_prompt") or ""
-    text = _sanitize(raw).strip()
-    if framing == "full_body" and text:
-        text = (
-            f"{text} Framing note: full-body vertical composition requested; keep head and shoulders "
-            "clearly detailed with native face width as close to >= 384px as possible."
-        )
-    return text
+    framing_fragment = str(anchor_framing_spec(prompts, framing).get("prompt_fragment") or "").strip()
+    raw_str = str(raw or "")
+    if "{{FRAMING_SPEC}}" in raw_str:
+        raw_str = raw_str.replace("{{FRAMING_SPEC}}", framing_fragment)
+    elif framing_fragment:
+        raw_str = f"{raw_str.strip()} {framing_fragment}".strip()
+    return _sanitize(raw_str).strip()
 
 
 def anchor_negative_constraints(prompts: dict) -> list[str]:
@@ -198,6 +253,7 @@ def build_anchor_prompt_plan(
             )
             reference_order.append("background_image")
 
+    framing_spec = anchor_framing_spec(prompts, framing)
     positive_prompt = anchor_prompt(
         prompts,
         has_background_image=has_bg,
@@ -211,6 +267,14 @@ def build_anchor_prompt_plan(
         "anchor_mode": resolved_mode,
         "background_mode": background_mode,
         "framing": framing,
+        "framing_spec": {
+            "framing": framing_spec["framing"],
+            "label": framing_spec["label"],
+            "height_coverage": framing_spec["height_coverage"],
+            "headroom_pct": framing_spec["headroom_pct"],
+            "footroom_pct": framing_spec["footroom_pct"],
+            "face_target_px": framing_spec["face_target_px"],
+        },
         "aspect_ratio": "9:16",
         "target_resolution": [width, height],
         "skip_generation": resolved_mode == "upload",

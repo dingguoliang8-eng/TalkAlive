@@ -36,9 +36,8 @@
 请严格按照 skills/avatar-pack/SKILL.md 的规范，帮我把 ./my_photo.png 做成 TalkAlive 可用的 9 态数字人底片包（character_id: my_avatar）。
 
 要求：
-1. 先执行 avatar-pack doctor，并严格执行 Step 0「定妆锚点图准备」：
-   - 若 ./my_photo.png 已是合规 9:16 半身/胸像定妆照，走路径 A（upload）并运行 avatar-pack precheck ./my_photo.png --mode anchor；
-   - 若 ./my_photo.png 是普通原图/横屏照/需要换背景，走路径 B（generate），运行 avatar-pack anchor-prompt --source-photo ./my_photo.png [--background-image ./my_bg.png] --json 获取固化棚拍/自定义背景提示词，生成标准 9:16 定妆锚点图，过 precheck 后先发给我审脸确认，我确认后再进入下一步；
+1. 先执行 avatar-pack doctor，并严格执行 Step 0.0「Agent 看图初筛硬门槛」（可辅以 avatar-pack precheck ./my_photo.png --mode source），亲自看图给出 PASS_DIRECT / PASS_FOR_STEP0 / REJECT 三档裁决；若命中硬伤立即拦停并告诉我换图建议；
+   - 若通过初筛，与我确认 Step 0 三项自选（定妆来源 upload/generate、景别比例 full_body 全身黄金比例 / half_body 半身、背景选择自定义 background_image / 默认柔光渐变棚拍），通过 avatar-pack anchor-prompt 生成标准定妆锚点图，过 precheck 后发给我审脸确认，我确认后再进入 9 态生视频；
 2. 走【官方已实测验收路线：我已用 Google Omni 1.2 Flash 导出的本地 ./input_videos 目录 / 或走开放基座扩展路线，经 local_import 或 http_template 接入我指定的开源/闭源生视频模型】生成或导入全部 9 态，必须包含真实动态呼吸待机 idle，严禁退回 synth_idle_fallback；
 3. 运行 avatar-pack build 完成 BT.709 归一化、seamlock 锁边、ffprobe 硬规格校验与 25fps 适配器导出；
 4. 检查 anchors/common_anchor.png、qa/splice_verify.mp4 与各单态视频做视觉审片（查身份清晰度、闭唇无露齿、裸手腕无手表、切点无闪跳），发现问题单态返修并运行 avatar-pack rebuild --only-states <state>；
@@ -51,19 +50,37 @@
 
 > 以下所有命令默认在 **TalkAlive 仓库根目录** 执行。
 
-### Step 0：定妆锚点图准备（标准前置步骤：直接上传 or 原图按模板生成）
+### Step 0.0：Agent 看图初筛硬门槛（调用任何生成模型前必检）
 
-在生成 9 态视频前，必须先锁定一张合规的 **9:16 竖屏定妆锚点图（推荐 `1080×1920`）**。`avatar-pack` 支持 `anchor_mode: auto | upload | generate`（默认 `auto`：配置了 `provider.anchor_image` 走路径 A，未配置走路径 B）：
+收到用户上传的照片后，**在调用任何生图/生视频模型之前，Agent 必须先亲自“看图”完成 6 项视觉初筛**（单人清晰度、角度眼神、五官与嘴部无遮挡、光线可辨识度、景别需求匹配度——如选全身照却只给了大头照时须明确提示风险或建议改半身照、以及是否已合规直通），并给出明确三档裁决：
 
-- **路径 A（直接上传合规锚点图，`upload`）**：如果你手里已有 9:16 半身/胸像、直视镜头、闭唇零露齿、裸手腕的定妆照，直接配置 `provider.anchor_image` 并跑 `avatar-pack precheck ./anchor.png --mode anchor` 即可。
-- **路径 B（原始照片按固定模板生成，`generate`）**：如果你只有普通生活照、横屏照或背景杂乱的原图，可用 `avatar-pack anchor-prompt` 获取确定性的分流方案、参考图顺序与固化提示词，直接调用任意生图模型（或 `avatar-pack images`）产出标准定妆锚点图：
-  - **未提供 `background_image`（默认棚拍模式 `default_studio`）**：自动选用 `default_studio_prompt`，固定洁净柔光纯静浅灰棚拍背景、9:16 `1080×1920` 半身/胸像（人脸宽 `>= 384px`）、直视镜头、闭唇零露齿、裸手腕无手表首饰、零杂物零漂移；
-  - **提供 `background_image`（自定义背景模式 `custom_background`，兼容旧字段 `stage_background`）**：自动选用 `custom_background_prompt`，按 `[source_photo, background_image]` 顺序传图，严守原图人物身份与服饰一致、自然融合到背景中并锁定固定机位透视与均匀柔光（禁止生硬抠图贴纸感）。
+- **`PASS_DIRECT`（已合规定妆锚点）**：9:16 高清、正脸直视、闭唇零露齿、裸手腕、光影背景干净 → 可直接走 `upload` 路径（也允许用户选择走 Step 0 精修/换背景/换景别）；
+- **`PASS_FOR_STEP0`（适合进 Step 0 精修定妆）**：清晰单人正脸/微侧脸、五官可辨识，但背景杂乱/非 9:16/光线平暗/露齿/戴手表等 → 明确说明 Step 0 将修正的问题，确认三项自选后生成定妆锚点图；
+- **`REJECT`（硬拦停，零生成消耗）**：多人未明确主体、严重模糊/低像素、大角度侧脸/俯仰角过大、墨镜/口罩/刘海/手遮挡眼嘴、极端逆光/过曝死白/死黑、严重畸变或卡通化无法还原真脸 → **立即拦停并逐项说明原因与换图建议**，绝不浪费生成额度。
+
+命令行可先运行 `avatar-pack precheck ./raw_photo.jpg --mode source` 做分辨率/清晰度/曝光/人脸检出的客观量化初筛（输出 `verdict: pass_for_step0 | reject` 与具体原因；**机械初筛仅作辅助，不替代 Agent 亲自看图复核**）。
+
+---
+
+### Step 0：定妆锚点图准备（标准前置步骤 · 用户三项自选菜单）
+
+在生成 9 态视频前，必须先锁定一张合规的 **9:16 竖屏定妆锚点图（推荐 `1080×1920`）**。用户可在 Step 0 自由组合以下 **3 项菜单**：
+
+1. **① 定妆来源（`anchor_mode: auto | upload | generate`）**：
+   - **直接上传合规定妆图（`upload`）**：配置 `provider.anchor_image` 并跑 `avatar-pack precheck ./anchor.png --mode anchor`；
+   - **提供原图由 Skill 生成精修定妆图（`generate`）**：统一遵循**第一优先级：身份骨相绝对保真（严禁换脸/网红脸/塑料磨皮/改变年龄感） + 第二优先级：影棚级专业出镜精修（主光柔光箱 + 自然眼神光 + 轻微发丝轮廓光、保留真实肤质与毛孔的自然气色、整理碎发与衣领褶皱、挺拔放松体态、自然亲和闭唇微笑）**；
+   - 默认 `auto`：配置了 `provider.anchor_image` 自动走 `upload`，未配置自动走 `generate`。
+2. **② 景别比例（`framing: full_body | half_body`）**：
+   - **全身照（`full_body` · 女主播同款黄金比例）**：9:16 `1080×1920` 站姿占满画幅高度 **`91%–93%`**，头顶留白 **`~5%`**（杜绝头顶空墙显得人小），完整露出双鞋自然踩地、脚底留白 **`~4%–5%`** 并带自然地面接触阴影与轻微地平线过渡，原生人脸高度 **`~185–200 px`**（缩至 `540×960` 仍保持 `>= 95 px`）；
+   - **半身照（`half_body` · 胸腰以上半身比例）**：9:16 `1080×1920` 居中腰部/中胸以上半身构图，头顶留白 **`~10%–12%`**，双肩与上臂/手势活动区完整在画内，原生人脸宽度 **`>= 384 px`**（理想 `>= 512 px`）。
+3. **③ 背景选择（`background_image` / 默认棚拍）**：
+   - **自定义背景图（`background_image`，兼容旧字段 `stage_background`）**：按 `[source_photo, background_image]` 顺序传图，选用 `custom_background_prompt`，严守人物身份骨相与服饰一致、完成专业出镜精修并自然融合进背景（锁定机位透视与环境柔光，禁止生硬抠图贴纸感）；
+   - **Skill 默认女主播同级棚拍背景（不传背景图）**：选用 `default_studio_prompt`，采用高级**柔光浅蓝灰/中性灰渐变摄影棚背景 + 柔和散景光晕层次**（绝对静止、零杂物零文字零漂移，告别呆板白墙证件照感）。
 
 ```bash
-# 1. 获取 Step 0 固化提示词（无背景图 -> 纯静浅灰棚拍；传 --background-image -> 自然融合自定义背景）
-avatar-pack anchor-prompt --source-photo ./raw_photo.jpg
-avatar-pack anchor-prompt --source-photo ./raw_photo.jpg --background-image ./my_bg.png --json
+# 1. 按选定景别（full_body / half_body）与背景获取 Step 0 固化提示词与 framing_spec
+avatar-pack anchor-prompt --source-photo ./raw_photo.jpg --framing full_body
+avatar-pack anchor-prompt --source-photo ./raw_photo.jpg --framing half_body --background-image ./my_bg.png --json
 
 # 2. 对生成的（或上传的）定妆锚点图做 precheck，并由你本人目视审脸确认后再进入 9 态生视频
 avatar-pack precheck ./anchor.png --mode anchor
