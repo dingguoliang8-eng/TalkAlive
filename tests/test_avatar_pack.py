@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import pickle
 import shutil
@@ -679,3 +680,80 @@ def test_precheck_photo_checks_portrait_resolution_and_framing_reminder(tmp_path
     rep_tiny = precheck_photo(tiny, skip_cv=True)
     assert rep_tiny["status"] == "FAIL"
     assert {c["name"]: c["status"] for c in rep_tiny["checks"]}["resolution"] == "FAIL"
+
+
+def test_demo_avatar_male_pack_integrity_and_sanitization():
+    pack_dir = Path(__file__).resolve().parents[1] / "assets" / "demo-avatar-male"
+    assert pack_dir.is_dir(), f"Missing male demo pack directory: {pack_dir}"
+
+    manifest_path = pack_dir / "manifest.json"
+    sha_path = pack_dir / "SHA256SUMS"
+    assert manifest_path.is_file()
+    assert sha_path.is_file()
+
+    expected_videos = {f"demo_male_{state}.mp4" for state in STATE_ORDER}
+    expected_hashed_files = expected_videos | {"manifest.json"}
+    for video_name in expected_videos:
+        assert (pack_dir / video_name).is_file(), f"Missing clip: {video_name}"
+
+    # Verify SHA256SUMS entries and actual digests
+    sha_text = sha_path.read_text(encoding="utf-8")
+    parsed_hashes: dict[str, str] = {}
+    for raw_line in sha_text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        digest, filename = line.split(None, 1)
+        filename = filename.lstrip("*")
+        parsed_hashes[filename] = digest
+    assert set(parsed_hashes.keys()) == expected_hashed_files
+    for filename, expected_digest in parsed_hashes.items():
+        actual_digest = hashlib.sha256((pack_dir / filename).read_bytes()).hexdigest()
+        assert actual_digest == expected_digest, f"SHA-256 mismatch for {filename}"
+
+    # Verify manifest schema, idle_source, states, and emotion_slots coverage
+    manifest_text = manifest_path.read_text(encoding="utf-8")
+    manifest = json.loads(manifest_text)
+    assert manifest["avatar_pack"] == "demo_male_9state"
+    assert manifest["idle_source"] == "raw_dynamic"
+    assert set(manifest["states"].keys()) == set(STATE_ORDER)
+
+    all_avatar_ids: set[str] = set()
+    for state in STATE_ORDER:
+        entry = manifest["states"][state]
+        assert entry["avatar_id"] == f"demo_male_{state}"
+        assert entry["video"] == f"demo_male_{state}.mp4"
+        all_avatar_ids.add(entry["avatar_id"])
+
+    expected_slots = {"neutral", "welcome", "explain", "nod", "happy", "thinking"}
+    assert set(manifest["emotion_slots"].keys()) == expected_slots
+    covered_ids: set[str] = set()
+    for slot_name, slot in manifest["emotion_slots"].items():
+        assert slot["primary"] in all_avatar_ids, slot_name
+        assert slot["variants"], slot_name
+        for vid in slot["variants"]:
+            assert vid in all_avatar_ids, f"{slot_name}:{vid}"
+            covered_ids.add(vid)
+    assert covered_ids == all_avatar_ids
+
+    # Align top-level schema and voice locale metadata with default female demo manifest
+    female_manifest = json.loads(
+        (pack_dir.parent / "demo-avatar" / "manifest.json").read_text(encoding="utf-8")
+    )
+    assert set(manifest.keys()) == set(female_manifest.keys())
+    assert manifest["default_profile"] == female_manifest["default_profile"]
+    assert manifest["languages"]["voice"]["primary_voice"] == "zh-CN-YunxiNeural"
+    assert manifest["languages"]["voice"]["secondary_voice"] == "en-US-GuyNeural"
+
+    # Verify zero forbidden tokens (gflow / local paths) in filenames and text metadata
+    forbidden_tokens = ("gflow", "/users/", "/home/", "c:\\")
+    all_names = [p.name for p in pack_dir.iterdir()]
+    for name in all_names:
+        lower_name = name.lower()
+        for token in forbidden_tokens:
+            assert token not in lower_name, f"Forbidden token {token!r} in filename {name}"
+    for label, content in (("manifest.json", manifest_text), ("SHA256SUMS", sha_text)):
+        lower_content = content.lower()
+        for token in forbidden_tokens:
+            assert token not in lower_content, f"Forbidden token {token!r} in {label}"
+

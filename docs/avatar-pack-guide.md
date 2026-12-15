@@ -150,6 +150,8 @@ avatar-pack verify-adapter --pack-dir ./dist/my_avatar_v1 --avatar-id my_avatar 
 
 #### 方式 5A：无 GPU 笔记本 Web Mock 预览替换（立即在浏览器看效果）
 
+> **内置双官方样例包**：仓库现已内置**两套官方免版权 9 态样例底片包**——默认女主播 [`assets/demo-avatar/`](../assets/demo-avatar/manifest.json) 与通过本 `avatar-pack` Skill 端到端实测复现产出的男主播 [`assets/demo-avatar-male/`](../assets/demo-avatar-male/manifest.json)（2.01 MB，含真动态 `idle`），可直接对比效果或直接替换体验。
+
 如果你想先在普通电脑上用 `LIPSYNC_BACKEND=mock` 预览自己的 9 态数字人：
 
 1. 备份仓库默认的 `assets/demo-avatar/`（可选）；

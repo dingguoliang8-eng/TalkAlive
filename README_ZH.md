@@ -230,6 +230,7 @@ curl http://127.0.0.1:8000/api/v1/health
 
 - **🤖 最省心方式——直接喂给你的 AI Agent 自动制包**：在 **Claude Code / Cursor / Codex / Antigravity / OpenClaw** 中加载 [`skills/avatar-pack/SKILL.md`](skills/avatar-pack/SKILL.md)，发一句话附上你的照片路径，Agent 自动跑完 `precheck` → 生成 9 态（含真动态 `idle`）→ `build` → `verify` → 视觉审片单态返修 → 导出适配器。
 - **✅ 唯一官方已实测验收路线——`Google Omni 1.2 Flash`**（**官方女生 9 态 Demo 同款**）：在 Google Flow Frames 首尾帧模式（或 Vertex AI）用首尾同图生成 `4s / 9:16` 9 态静音片（含真动态 `idle`），套用 [`examples/project.local_import.yaml`](skills/avatar-pack/examples/project.local_import.yaml) 一键封装。
+- **🎬 内置双官方免版权 9 态样例底片包**：仓库现内置**两套**官方 9 态样例底片包——默认女主播 [`assets/demo-avatar/`](assets/demo-avatar/manifest.json) 与通过本 `avatar-pack` Skill 端到端实测复现产出的男主播 [`assets/demo-avatar-male/`](assets/demo-avatar-male/manifest.json)（2.01 MB，含真动态 `idle`），可直接对比效果或替换体验。
 - **🧩 开放模型无关基座扩展**：通过 `local_import`、`http_template` 或自定义 `VideoGenProvider` 自由接入任意开源或闭源生视频模型自行测试横评，统一复用 9 态提示词、首尾锁边、双门禁与视觉审片闭环。
 
 👉 **保姆级教程（含 Agent 一句话提示词模板 + 命令行 5 步实操 + 避坑 FAQ）**：**[简体中文指南](docs/avatar-pack-guide.md)** · **[English Guide](docs/avatar-pack-guide_en.md)** · **[Skill 完整规范与模型矩阵](skills/avatar-pack/SKILL.md)**

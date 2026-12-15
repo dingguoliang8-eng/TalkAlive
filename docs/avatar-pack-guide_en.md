@@ -150,6 +150,8 @@ Pick the mounting path that matches your hardware:
 
 #### Option 5A: Zero-GPU Web Mock Preview (Instant Laptop Evaluation)
 
+> **Built-in Dual Official Sample Packs**: This repository now ships **two royalty-free 9-state official sample packs** — the default female anchor [`assets/demo-avatar/`](../assets/demo-avatar/manifest.json) and the male anchor [`assets/demo-avatar-male/`](../assets/demo-avatar-male/manifest.json) (2.01 MB, with real dynamic `idle`), reproduced end-to-end with this `avatar-pack` Skill for direct side-by-side comparison or drop-in replacement.
+
 To preview your 9-state avatar immediately with `LIPSYNC_BACKEND=mock`:
 
 1. Back up `assets/demo-avatar/` (optional);
