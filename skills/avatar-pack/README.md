@@ -19,10 +19,11 @@
 | **`MiniMax-H3 Open Weights (FL2VA / Ref2VA)`** | Active validation | Yes (FL2VA) | Prompt + reference conditioning | 48–80 GB+ VRAM | Community license (regional restrictions apply) |
 | **`HunyuanVideo 1.5`** | Extensible via `http_template` / custom Provider / `local_import` | Workflow-dependent | Plugin-dependent | 24–48 GB+ VRAM | Community license (regional restrictions apply) |
 
-### Commercial Cloud APIs
+### Commercial Cloud / Hosted Models
 
-| Model / Gateway | Status | Start/End Lock | API Requirement | Notes |
+| Model / Gateway | Status | Start/End Lock | Access / API Requirement | Notes |
 | :--- | :--- | :--- | :--- | :--- |
+| **`Google Omni 1.2 Flash` (Google Flow Frames / Vertex AI)** | **Verified End-to-End · Official Female 9-State Demo Model** (one-click pack via `local_import` / `http_template`, see `examples/project.local_import.yaml`) | Native start/end same-image hard lock (Google Flow Frames mode 3–10s; official sample `4s / 9:16`) | Google Flow / Vertex AI | Proven reference route behind `assets/demo-avatar/` |
 | **`MiniMax H3 API`** | **Built-in Golden Preset** (`examples/project.minimax_h3.yaml`) | Native `first_frame` + `last_frame` | `MINIMAX_API_KEY` | `intl` (`api.minimax.io`) & `cn` (`api.minimax.cn`) |
 | **`Kling 2.6 / 3.0`** | Extensible via `http_template` / custom Provider / `local_import` | Native `image` + `image_tail` | Kling API Key | Supports first/last frame transitions |
 | **`Google Veo 3.1`** | Extensible via `http_template` / custom Provider / `local_import` | Native start/end frame (Gemini API / Vertex AI) | Gemini API Key or GCP Vertex AI | Managed cloud I2V |
@@ -74,7 +75,7 @@ avatar-pack images --spec ./skills/avatar-pack/examples/project.minimax_h3.yaml
 avatar-pack videos --spec ./skills/avatar-pack/examples/project.minimax_h3.yaml
 avatar-pack build  --spec ./skills/avatar-pack/examples/project.minimax_h3.yaml
 
-# Option C: Generic local import (1080x1920, 96f @ 24fps -> 100f @ 25fps)
+# Option C: Generic local import (1080x1920, 96f @ 24fps -> 100f @ 25fps; used to package the official Google Omni 1.2 Flash 9-state Demo)
 avatar-pack build --spec ./skills/avatar-pack/examples/project.local_import.yaml
 avatar-pack verify --pack-dir ./dist/demo_v1 --prefix demo
 avatar-pack verify-adapter --pack-dir ./dist/demo_v1 --avatar-id demo --engine musetalk

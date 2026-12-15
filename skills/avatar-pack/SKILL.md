@@ -32,10 +32,11 @@ description: Build, seam-lock, run deterministic ffprobe/keyframe spec verificat
 | **`MiniMax-H3 Open Weights (FL2VA / Ref2VA)`** | 实测适配中 | 支持（FL2VA 首尾帧） | 提示词 + 参考图/参考视频驱动 | 48–80 GB+ VRAM | 社区协议（含地区限制，商用前须核验上游条款） |
 | **`HunyuanVideo 1.5`** | 可通过 `http_template` / 自定义 Provider / `local_import` 扩展 | 视社区 I2V/FLF 工作流 | 视社区控制插件 | 24–48 GB+ VRAM | 社区协议（含地区限制，商用前须核验上游条款） |
 
-### B. 闭源云端 API 模型
+### B. 闭源云端 / 托管模型
 
-| 模型 / 网关 | 适配状态 | 首尾帧硬锁 | 姿态/动作控制 | API 门槛 | 许可 / 计费边界 |
+| 模型 / 网关 | 适配状态 | 首尾帧硬锁 | 姿态/动作控制 | 接入 / API 门槛 | 许可 / 计费边界 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
+| **`Google Omni 1.2 Flash`（Google Flow Frames 首尾帧 / Vertex AI）** | **已实测跑通 · 官方女生 9 态 Demo 同款**（生成后经 `local_import` / `http_template` 一键封装，见 `examples/project.local_import.yaml`） | 原生首尾同图硬锁（Google Flow Frames 模式支持 3–10s，官方样例为 `4s / 9:16`） | 提示词 + 首尾同帧锁定 | Google Flow / Vertex AI | Google 托管服务 / 按量计费商业服务 |
 | **`MiniMax H3 API`** | **内置开箱**（黄金预设 `examples/project.minimax_h3.yaml`，`intl`/`cn` 双区） | 原生 `first_frame` + `last_frame` | 提示词 + 可选参考模式 | `MINIMAX_API_KEY` | 按量计费商业 API |
 | **`Kling 可灵 2.6 / 3.0`** | 可通过 `http_template` / 自定义 Provider / `local_import` 扩展 | 原生 `image` + `image_tail` | 提示词 / 动作控制 | Kling API Key | 按量计费商业 API |
 | **`Google Veo 3.1`** | 可通过 `http_template` / 自定义 Provider / `local_import` 扩展 | Gemini API / Vertex AI 原生首尾帧 | 提示词 / 参考图控制 | Gemini API Key 或 GCP Vertex AI | 按量计费商业 API |
@@ -48,7 +49,7 @@ description: Build, seam-lock, run deterministic ffprobe/keyframe spec verificat
 
 ```text
 单张合规竖屏半身/胸像照 (source_photo -> precheck 自检 -> common_anchor.png)
-  → 9 态首尾同帧硬锁生视频（官方黄金预设 Wan2.1-VACE-14B / MiniMax H3，或 http_template / local_import 任意模型）
+  → 9 态首尾同帧硬锁生视频（官方黄金预设 Wan2.1-VACE-14B / MiniMax H3、已实测跑通的 Google Omni 1.2 Flash，或 http_template / local_import 任意模型）
   → BT.709 归一化 (1080×1920@96f 或 720×1280@73f, 24fps, CRF=8, faststart) + 轻量首尾锁边与双 I 帧
   → 极简代码硬规格校验 + 12 段无损直拼预览 (verify -> qa/qa_report.json + qa/splice_verify.mp4)
   → 视觉 Agent 开放式审片闭环（定妆锚点图 + 单态视频 / 拼接预览 -> 发现硬伤即修正提示词或重抽单态）
@@ -105,7 +106,7 @@ description: Build, seam-lock, run deterministic ffprobe/keyframe spec verificat
 
 `avatar_pack` 通过标准 Protocol `VideoGenProvider` 解耦外部素材来源：
 
-1. **`local_import`（默认，零成本本地闭环）**：导入本地 `Wan2.1-VACE-14B` 产出片（`examples/project.wan_vace.yaml`，`720×1280 / 73f`）或任意外部首尾锁 I2V 产出片（`examples/project.local_import.yaml`，默认 `1080×1920 / 96f`）。
+1. **`local_import`（默认，零成本本地闭环）**：导入本地 `Wan2.1-VACE-14B` 产出片（`examples/project.wan_vace.yaml`，`720×1280 / 73f`）或任意外部首尾锁 I2V 产出片（`examples/project.local_import.yaml`，默认 `1080×1920 / 96f`；官方女生 9 态 Demo 即由 `Google Omni 1.2 Flash` 在 Google Flow Frames 首尾同图 4s 生成后通过该路线封装）。
 2. **`minimax_h3`（原生异步 MiniMax H3 API）**：支持 `MiniMax-H3`、`MiniMax-H3-Highspeed` 与 `MiniMax-H3-Lite`；通过 `region: intl | cn` 一键切换 `https://api.minimax.io` / `https://api.minimax.cn`（默认读取 `MINIMAX_API_KEY`）；自动完成 `POST /v2/video_generation` → 轮询 `GET /v2/query/video_generation/{task_id}` → 下载 `task.content.url`，默认按 `first_frame` + `last_frame` 硬锁，并内置 `first_frame/last_frame` 与 `reference_*` 互斥校验（见 `examples/project.minimax_h3.yaml`）。
 3. **`http_template`（社区扩展模板）**：标准 HTTP JSON 适配器，在 YAML 中配置 `endpoint_url`、`api_key_env` 与请求路径，即可对接自定义或第三方网关。
 

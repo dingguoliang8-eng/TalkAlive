@@ -81,17 +81,27 @@ def _synthesize_test_clip(
 
 
 def test_prompts_template_contains_whitelist_blacklist_and_1080p_i2v_route():
-    """prompts_9states.json must define neutral recommended_presets without legacy vertex residue."""
+    """prompts_9states.json must define local_gpu, cloud_api, and verified google_omni_1_2_flash presets cleanly."""
     prompts = load_prompts()
     assert prompts["schema_version"] == "2.0"
     assert prompts["route"] == "native_1080p_start_end_locked_i2v"
     assert "recommended_model" not in prompts
-    serialized = json.dumps(prompts, ensure_ascii=False)
-    assert "gemini-omni" not in serialized
-    assert "vertex/" not in serialized
+    serialized = json.dumps({k: v for k, v in prompts.items() if k != "_path"}, ensure_ascii=False)
+    serialized_lower = serialized.lower()
+    assert "gflow" not in serialized_lower
+    assert "/users/" not in serialized_lower
+    assert "/home/" not in serialized_lower
+    assert "~/" not in serialized_lower
     presets = prompts["recommended_presets"]
     assert presets["local_gpu"]["id"] == "wan21-vace-14b"
     assert presets["cloud_api"]["id"] == "minimax_h3"
+    omni = presets["google_omni_1_2_flash"]
+    assert omni["id"] == "omni-1.2-flash"
+    assert omni["model"] == "Google Omni 1.2 Flash"
+    assert omni["spec"] == "examples/project.local_import.yaml"
+    assert omni["duration"] == 4
+    assert omni["aspect"] == "9:16"
+    assert omni["start_end_lock"] is True
     assert len(prompts["appearance_whitelist"]) >= 4
     assert len(prompts["accessory_blacklist"]) >= 3
     for state in STATE_ORDER:
