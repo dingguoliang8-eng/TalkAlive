@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import pickle
 import shutil
@@ -22,6 +23,7 @@ from avatar_pack.cli import main as cli_main
 from avatar_pack.errors import InputError, RuntimeFailure
 from avatar_pack.media import DEFAULT_CRF, encoding_args, keyframe_indices, read_frames, write_frames
 from avatar_pack.pipeline import Pipeline
+from avatar_pack.precheck import FRAMING_SELF_CHECK_REMINDER, precheck_photo
 from avatar_pack.prompts import load_prompts, state_video_prompt
 from avatar_pack.providers import (
     HttpTemplateProvider,
@@ -30,7 +32,13 @@ from avatar_pack.providers import (
     create_provider,
 )
 from avatar_pack.seamlock import DEFAULT_BLEND_FRAMES, seamlock_frames
-from avatar_pack.spec import ACTION_STATES, ProjectSpec, STATE_ORDER, load_spec
+from avatar_pack.spec import (
+    ACTION_STATES,
+    STATE_ORDER,
+    SYNTH_IDLE_FALLBACK_WARNING,
+    ProjectSpec,
+    load_spec,
+)
 from avatar_pack.verify import splice_boundaries_are_keyframes
 from runtime.emotions import load_emotion_profile
 
@@ -74,11 +82,27 @@ def _synthesize_test_clip(
 
 
 def test_prompts_template_contains_whitelist_blacklist_and_1080p_i2v_route():
-    """prompts_9states.json must define native 1080p I2V route, appearance whitelist, and accessory blacklist."""
+    """prompts_9states.json must keep only the verified google_omni_1_2_flash preset in recommended_presets."""
     prompts = load_prompts()
     assert prompts["schema_version"] == "2.0"
     assert prompts["route"] == "native_1080p_start_end_locked_i2v"
-    assert prompts["recommended_model"] == "vertex/gemini-omni-1.2-flash"
+    assert "recommended_model" not in prompts
+    serialized = json.dumps({k: v for k, v in prompts.items() if k != "_path"}, ensure_ascii=False)
+    serialized_lower = serialized.lower()
+    assert "gflow" not in serialized_lower
+    assert "/users/" not in serialized_lower
+    assert "/home/" not in serialized_lower
+    assert "~/" not in serialized_lower
+    presets = prompts["recommended_presets"]
+    assert set(presets.keys()) == {"google_omni_1_2_flash"}
+    omni = presets["google_omni_1_2_flash"]
+    assert omni["id"] == "omni-1.2-flash"
+    assert omni["model"] == "Google Omni 1.2 Flash"
+    assert omni["spec"] == "examples/project.local_import.yaml"
+    assert omni["duration"] == 4
+    assert omni["aspect"] == "9:16"
+    assert omni["start_end_lock"] is True
+    assert omni["status"] == "verified"
     assert len(prompts["appearance_whitelist"]) >= 4
     assert len(prompts["accessory_blacklist"]) >= 3
     for state in STATE_ORDER:
@@ -485,6 +509,10 @@ def test_stage_build_prefers_real_dynamic_idle_and_exports_scheme_a_fragment(tmp
     )
     assert res_dyn["status"] == "PASS"
     assert res_dyn["idle_source"] == "raw_dynamic"
+    assert res_dyn["warnings"] == []
+    dyn_qa = json.loads((pipe_dyn.pack_dir / "qa" / "qa_report.json").read_text(encoding="utf-8"))
+    assert dyn_qa["idle_source"] == "raw_dynamic"
+    assert dyn_qa["warnings"] == []
 
     dyn_manifest = json.loads((pipe_dyn.pack_dir / "manifest.json").read_text(encoding="utf-8"))
     dyn_states = {s["state_id"]: s for s in dyn_manifest["states"]}
@@ -516,10 +544,27 @@ def test_stage_build_prefers_real_dynamic_idle_and_exports_scheme_a_fragment(tmp
         preset="veryfast",
     )
     assert res_fb["status"] == "PASS"
-    assert res_fb["idle_source"] == "synth_idle"
+    assert res_fb["idle_source"] == "synth_idle_fallback"
+    assert SYNTH_IDLE_FALLBACK_WARNING in res_fb["warnings"]
+    fb_build_report = json.loads((pipe_fb.pack_dir / "state" / "build_report.json").read_text(encoding="utf-8"))
+    assert fb_build_report["idle_source"] == "synth_idle_fallback"
+    assert SYNTH_IDLE_FALLBACK_WARNING in fb_build_report["warnings"]
+    fb_qa = json.loads((pipe_fb.pack_dir / "qa" / "qa_report.json").read_text(encoding="utf-8"))
+    assert fb_qa["idle_source"] == "synth_idle_fallback"
+    assert SYNTH_IDLE_FALLBACK_WARNING in fb_qa["warnings"]
     fb_manifest = json.loads((pipe_fb.pack_dir / "manifest.json").read_text(encoding="utf-8"))
     fb_states = {s["state_id"]: s for s in fb_manifest["states"]}
     assert fb_states["idle"]["source_kind"] == "procedural_idle"
+
+    # CLI verify must emit explicit warning on stderr while preserving JSON on stdout
+    runner = CliRunner()
+    r_fb_ver = runner.invoke(
+        cli_main,
+        ["verify", "--pack-dir", str(pipe_fb.pack_dir), "--prefix", "demo", "--frames", "24", "--width", "270", "--height", "480", "--no-demo"],
+    )
+    assert r_fb_ver.exit_code == 0, r_fb_ver.output
+    assert "[avatar-pack][WARNING]" in r_fb_ver.output
+    assert "synth_idle_fallback" in r_fb_ver.output
 
 
 def test_keyframe_indices_accept_ffprobe44_sei_side_data_and_legacy_output(monkeypatch: pytest.MonkeyPatch):
@@ -551,3 +596,164 @@ def test_splice_keyframe_gate_checks_boundaries_not_ffmpeg_gop_count():
     assert splice_boundaries_are_keyframes([0, 24, 48, 72], 24, 4) is True
     assert splice_boundaries_are_keyframes([0, 12, 24, 36, 72], 24, 4) is False
     assert splice_boundaries_are_keyframes([0, 12, 24, 36, 48, 60, 72], 24, 4) is True
+
+
+def test_stage_videos_includes_real_dynamic_idle_by_default_for_cloud_providers(tmp_path: Path):
+    spec_default = ProjectSpec(
+        character_id="demo",
+        output_root=tmp_path,
+        provider={
+            "kind": "http_template",
+            "endpoint_url": "https://api.example.test",
+            "api_key_env": "TEST_KEY",
+        },
+    )
+    dry_default = Pipeline(spec_default).stage_videos(dry_run=True)
+    assert dry_default["states"] == STATE_ORDER
+
+    spec_opt_out = ProjectSpec(
+        character_id="demo",
+        output_root=tmp_path,
+        provider={
+            "kind": "http_template",
+            "endpoint_url": "https://api.example.test",
+            "api_key_env": "TEST_KEY",
+            "use_imported_idle": False,
+        },
+    )
+    dry_opt_out = Pipeline(spec_opt_out).stage_videos(dry_run=True)
+    assert dry_opt_out["states"] == ACTION_STATES
+
+
+def test_example_golden_presets_load_cleanly():
+    examples_dir = Path(__file__).resolve().parents[1] / "skills" / "avatar-pack" / "examples"
+    yaml_files = sorted(examples_dir.glob("project.*.yaml"))
+    expected_names = {
+        "project.http_template.yaml",
+        "project.local_import.yaml",
+        "project.minimax_h3.yaml",
+        "project.wan_vace.yaml",
+    }
+    assert {p.name for p in yaml_files} == expected_names
+
+    loaded = {p.name: load_spec(p) for p in yaml_files}
+    for name, spec in loaded.items():
+        assert spec.framing == "half_body", name
+        assert spec.fps == 24, name
+        assert spec.provider.use_imported_idle is True, name
+
+    wan = loaded["project.wan_vace.yaml"]
+    assert (wan.width, wan.height, wan.frames, wan.resolved_adapter_frames) == (720, 1280, 73, 76)
+
+    mm = loaded["project.minimax_h3.yaml"]
+    assert (mm.width, mm.height, mm.frames, mm.resolved_adapter_frames) == (1080, 1920, 96, 100)
+    assert mm.provider.kind == "minimax_h3"
+    assert mm.provider.reference_mode == "first_last_frame"
+    assert mm.provider.video_model == "MiniMax-H3"
+
+
+def test_precheck_photo_checks_portrait_resolution_and_framing_reminder(tmp_path: Path):
+    good = tmp_path / "good_1080x1920.png"
+    cv2.imwrite(str(good), _make_base_canvas(1080, 1920))
+    rep_good = precheck_photo(good, skip_cv=True)
+    checks_good = {c["name"]: c for c in rep_good["checks"]}
+    assert checks_good["portrait_aspect"]["status"] == "PASS"
+    assert checks_good["resolution"]["status"] == "PASS"
+    assert checks_good["framing_guidance"]["status"] == "PASS"
+    assert FRAMING_SELF_CHECK_REMINDER in rep_good["suggestions"]
+
+    hd720 = tmp_path / "portrait_720x1280.png"
+    cv2.imwrite(str(hd720), _make_base_canvas(720, 1280))
+    rep_720 = precheck_photo(hd720, skip_cv=True)
+    checks_720 = {c["name"]: c for c in rep_720["checks"]}
+    assert checks_720["portrait_aspect"]["status"] == "PASS"
+    assert checks_720["resolution"]["status"] == "WARN"
+
+    landscape = tmp_path / "landscape_1920x1080.png"
+    cv2.imwrite(str(landscape), _make_base_canvas(1920, 1080))
+    rep_land = precheck_photo(landscape, skip_cv=True)
+    assert rep_land["status"] == "FAIL"
+    assert {c["name"]: c["status"] for c in rep_land["checks"]}["portrait_aspect"] == "FAIL"
+
+    tiny = tmp_path / "tiny_360x640.png"
+    cv2.imwrite(str(tiny), _make_base_canvas(360, 640))
+    rep_tiny = precheck_photo(tiny, skip_cv=True)
+    assert rep_tiny["status"] == "FAIL"
+    assert {c["name"]: c["status"] for c in rep_tiny["checks"]}["resolution"] == "FAIL"
+
+
+def test_demo_avatar_male_pack_integrity_and_sanitization():
+    pack_dir = Path(__file__).resolve().parents[1] / "assets" / "demo-avatar-male"
+    assert pack_dir.is_dir(), f"Missing male demo pack directory: {pack_dir}"
+
+    manifest_path = pack_dir / "manifest.json"
+    sha_path = pack_dir / "SHA256SUMS"
+    assert manifest_path.is_file()
+    assert sha_path.is_file()
+
+    expected_videos = {f"demo_male_{state}.mp4" for state in STATE_ORDER}
+    expected_hashed_files = expected_videos | {"manifest.json"}
+    for video_name in expected_videos:
+        assert (pack_dir / video_name).is_file(), f"Missing clip: {video_name}"
+
+    # Verify SHA256SUMS entries and actual digests
+    sha_text = sha_path.read_text(encoding="utf-8")
+    parsed_hashes: dict[str, str] = {}
+    for raw_line in sha_text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        digest, filename = line.split(None, 1)
+        filename = filename.lstrip("*")
+        parsed_hashes[filename] = digest
+    assert set(parsed_hashes.keys()) == expected_hashed_files
+    for filename, expected_digest in parsed_hashes.items():
+        actual_digest = hashlib.sha256((pack_dir / filename).read_bytes()).hexdigest()
+        assert actual_digest == expected_digest, f"SHA-256 mismatch for {filename}"
+
+    # Verify manifest schema, idle_source, states, and emotion_slots coverage
+    manifest_text = manifest_path.read_text(encoding="utf-8")
+    manifest = json.loads(manifest_text)
+    assert manifest["avatar_pack"] == "demo_male_9state"
+    assert manifest["idle_source"] == "raw_dynamic"
+    assert set(manifest["states"].keys()) == set(STATE_ORDER)
+
+    all_avatar_ids: set[str] = set()
+    for state in STATE_ORDER:
+        entry = manifest["states"][state]
+        assert entry["avatar_id"] == f"demo_male_{state}"
+        assert entry["video"] == f"demo_male_{state}.mp4"
+        all_avatar_ids.add(entry["avatar_id"])
+
+    expected_slots = {"neutral", "welcome", "explain", "nod", "happy", "thinking"}
+    assert set(manifest["emotion_slots"].keys()) == expected_slots
+    covered_ids: set[str] = set()
+    for slot_name, slot in manifest["emotion_slots"].items():
+        assert slot["primary"] in all_avatar_ids, slot_name
+        assert slot["variants"], slot_name
+        for vid in slot["variants"]:
+            assert vid in all_avatar_ids, f"{slot_name}:{vid}"
+            covered_ids.add(vid)
+    assert covered_ids == all_avatar_ids
+
+    # Align top-level schema and voice locale metadata with default female demo manifest
+    female_manifest = json.loads(
+        (pack_dir.parent / "demo-avatar" / "manifest.json").read_text(encoding="utf-8")
+    )
+    assert set(manifest.keys()) == set(female_manifest.keys())
+    assert manifest["default_profile"] == female_manifest["default_profile"]
+    assert manifest["languages"]["voice"]["primary_voice"] == "zh-CN-YunxiNeural"
+    assert manifest["languages"]["voice"]["secondary_voice"] == "en-US-GuyNeural"
+
+    # Verify zero forbidden tokens (gflow / local paths) in filenames and text metadata
+    forbidden_tokens = ("gflow", "/users/", "/home/", "c:\\")
+    all_names = [p.name for p in pack_dir.iterdir()]
+    for name in all_names:
+        lower_name = name.lower()
+        for token in forbidden_tokens:
+            assert token not in lower_name, f"Forbidden token {token!r} in filename {name}"
+    for label, content in (("manifest.json", manifest_text), ("SHA256SUMS", sha_text)):
+        lower_content = content.lower()
+        for token in forbidden_tokens:
+            assert token not in lower_content, f"Forbidden token {token!r} in {label}"
+

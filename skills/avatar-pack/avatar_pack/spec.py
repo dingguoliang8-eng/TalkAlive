@@ -47,6 +47,12 @@ SUPPORTED_MINIMAX_MODELS = (
     "MiniMax-H3-Lite",
 )
 
+SYNTH_IDLE_FALLBACK_WARNING = (
+    "Using synth_idle_fallback (2D static zoom/breathing). "
+    "2D 静态缩放待机易显僵硬，生产/展示强烈建议用视频模型生成真实自然眨眼呼吸 idle 片"
+    "（如 raw/<character_id>_idle.mp4 或 raw/idle.mp4）。"
+)
+
 
 def validate_character_id(value: str) -> str:
     if not re.fullmatch(r"[a-z][a-z0-9_]{1,31}", value):

@@ -17,7 +17,7 @@
 
 [English](README.md) | **简体中文**
 
-[效果演示](#-实机效果演示demo) · [核心亮点](#-核心亮点与痛点解法) · [系统架构](#️-系统架构) · [60 秒快速开始](#-60-秒零显卡快速开始) · [硬件选型](#-硬件与修嘴引擎选型对照) · [二代白模架构演进](#-下阶段架构演进二代管线3d-白模驱动--离线动作迁移) · [交流共建](#-社区交流与共建)
+[效果演示](#-实机效果演示demo) · [核心亮点](#-核心亮点与痛点解法) · [系统架构](#️-系统架构) · [60 秒快速开始](#-60-秒零显卡快速开始) · [1 张照片定制数字人](#-1-张照片定制你的专属数字人avatar-pack-skill) · [硬件选型](#-硬件与修嘴引擎选型对照) · [二代白模架构演进](#-下阶段架构演进二代管线3d-白模驱动--离线动作迁移) · [交流共建](#-社区交流与共建)
 
 </div>
 
@@ -224,6 +224,21 @@ curl http://127.0.0.1:8000/api/v1/health
 
 ---
 
+## 🎨 1 张照片定制你的专属数字人（`avatar-pack` Skill）
+
+想把自己的形象放进 TalkAlive？**别自己手搓单图视频硬塞**，请直接通过内置的 **`skills/avatar-pack`**（AI Agent Skill + 标准 CLI）生产。只需 **1 张合规的 9:16 竖屏半身/胸像照**，即可自动完成 `precheck` 构图自检、真动态呼吸 `idle`（拒绝静态“纸片人”）、BT.709 `seamlock` 零闪切与视觉审片闭环。
+
+- **🤖 最省心方式——直接喂给你的 AI Agent 自动制包**：在 **Claude Code / Cursor / Codex / Antigravity / OpenClaw** 中加载 [`skills/avatar-pack/SKILL.md`](skills/avatar-pack/SKILL.md)，发一句话附上你的照片路径，Agent 自动跑完 `precheck` → 生成 9 态（含真动态 `idle`）→ `build` → `verify` → 视觉审片单态返修 → 导出适配器。
+- **✅ 唯一官方已实测验收路线——`Google Omni 1.2 Flash`**（**官方女生 9 态 Demo 同款**）：在 Google Flow Frames 首尾帧模式（或 Vertex AI）用首尾同图生成 `4s / 9:16` 9 态静音片（含真动态 `idle`），套用 [`examples/project.local_import.yaml`](skills/avatar-pack/examples/project.local_import.yaml) 一键封装。
+- **🎬 内置双官方免版权 9 态样例底片包**：仓库现内置**两套**官方 9 态样例底片包——默认女主播 [`assets/demo-avatar/`](assets/demo-avatar/manifest.json) 与通过本 `avatar-pack` Skill 端到端实测复现产出的男主播 [`assets/demo-avatar-male/`](assets/demo-avatar-male/manifest.json)（2.01 MB，含真动态 `idle`），可直接对比效果或替换体验。
+- **🧩 开放模型无关基座扩展**：通过 `local_import`、`http_template` 或自定义 `VideoGenProvider` 自由接入任意开源或闭源生视频模型自行测试横评，统一复用 9 态提示词、首尾锁边、双门禁与视觉审片闭环。
+
+👉 **保姆级教程（含 Agent 一句话提示词模板 + 命令行 5 步实操 + 避坑 FAQ）**：**[简体中文指南](docs/avatar-pack-guide.md)** · **[English Guide](docs/avatar-pack-guide_en.md)** · **[Skill 完整规范与模型矩阵](skills/avatar-pack/SKILL.md)**
+
+> 🔜 **下版本预告**：即将上线经实机画质终审验收的 **「开源 + 闭源」多模型稳定版 `avatar-pack` Skill 预设**（覆盖本地开源模型与主流商业云端 API，1 张照片稳定开箱即用；各具体型号将在完成实机画质终审后正式纳入稳定预设）。
+
+---
+
 ## 🎯 典型使用场景
 
 | 场景 | 推荐组合 | 核心价值 |
@@ -277,9 +292,10 @@ curl http://127.0.0.1:8000/api/v1/health
 
 ## 📚 部署指南与文档入口
 
+- **1 张照片定制专属 9 态数字人保姆级指南（`avatar-pack` Skill：Agent 自动制包 + 5 步实操 + 避坑 FAQ）**：[中文版](docs/avatar-pack-guide.md) · [English](docs/avatar-pack-guide_en.md)
 - **完整部署指南（CPU 无卡 / NVIDIA GPU Docker & 裸机 / 权重下载 / 离线烘焙 / 公网 WebRTC）**：[中文版](docs/deployment.md) · [English](docs/deployment_en.md)
 - **完整使用教程（6 大槽位配置 / 方案 A `[emo:*]` 调优 / 定制自有数字人 / 常见排查）**：[中文版](docs/usage.md) · [English](docs/usage_en.md)
-- **`avatar-pack` 9 态制包工具链与 Skill 文档**（已内置本地 `Wan2.1-VACE-14B` + `LightX2V` 4-step `720×1280 / 73f` 生视频闭环与原生异步 `MiniMax H3 API` Provider）：[skills/avatar-pack/README.md](skills/avatar-pack/README.md) · [skills/avatar-pack/SKILL.md](skills/avatar-pack/SKILL.md)
+- **`avatar-pack` 模型无关 9 态数字人基座包与 Skill**：只需 **1 张合规半身/胸像竖屏照** 即可制作无缝 9 态实时数字人。**唯一官方已实测验收推荐路线**为 **`Google Omni 1.2 Flash`**（Google Flow Frames 首尾帧 / Vertex AI，**官方女生 9 态 Demo 同款**，支持 3–10s 首尾同图硬锁，官方样例 `4s / 9:16`，生成后经 `local_import` 或 `http_template` 一键封装）；同时开放 `VideoGenProvider` / `http_template` / `local_import` 接口自由接入实验性及社区开源/闭源生视频模型横评——完整矩阵与实操见 [skills/avatar-pack/SKILL.md](skills/avatar-pack/SKILL.md) · [skills/avatar-pack/README.md](skills/avatar-pack/README.md)。
   Wan 14B、LightX2V 和 DWPose 权重通过 `scripts/download_weights.py` 按需下载，许可见[权重许可证清单](THIRD_PARTY_LICENSES.md)。
 - **AI 编码助手 / 开发者协作规范**：[AGENTS.md](AGENTS.md)
 
@@ -344,7 +360,7 @@ flowchart LR
 - [x] **v0.1.x（早期预览 · 已作为 `v1.0.0` / `v1.1.0` Pre-release 归档）**：Windows / macOS / Linux 60 秒无卡冷启动 + Scheme A 9 态无缝动作编排 + 6 大可插拔槽位 + 5 修嘴后端适配 + 原生 1080p 极简 `avatar-pack` CLI/Skill 与视觉 Agent 审片闭环 + RTX 4090 D 连续有声实机验证
 - [x] **v0.2.0（零安装在线试玩、Pinokio 一键安装与 GHCR 镜像）**：纯静态浏览器在线试玩页（双缓冲零闪黑切态 + 16 条 RTX 4090 D MuseTalk 1.5 实拍有声口型演示）、Pinokio 一键安装脚本、多架构 GHCR Docker 镜像（`linux/amd64` / `linux/arm64`）及 `0.x` 统一发版体系
 - [x] **v0.2.1（VACE-14B / MiniMax H3、CI、Web 麦克风闭环与 BYOK 在线自由对话）**：新增 `Wan2.1-VACE-14B` 720p/73f 工作流与 `MiniMax H3 V2` 母包后端（#18）、补齐 GitHub Actions CI（Python 3.12 `pytest` + Node 22 状态机测试）、打通本地 Web UI `MediaRecorder` 录音 → `/api/v1/asr/transcribe` 语音闭环，并为 Live Demo 升级纯前端内存态 BYOK 自由对话与 `AbortController` 毫秒打断
-- [ ] **v0.3.x（二代强一致母包、声音克隆、全双工与推理加速）**：首尾帧强一致二代样例母包（Gen-2 Avatar Pack）、内置 `f5_tts` / `qwen3_tts` 声音克隆插件、浏览器端双工语音打断（VAD）、高清局部口型清晰度与推理加速（TensorRT / CUDA Graph 探索）
+- [ ] **v0.3.x（多模型稳定版 `avatar-pack` 预设、声音克隆、全双工与推理加速）**：上线经实机画质终审验收的 **「开源 + 闭源」多模型稳定版 `avatar-pack` Skill 预设**（覆盖本地开源模型与主流商业云端 API，1 张照片稳定开箱即用）、首尾帧强一致二代样例母包（Gen-2 Avatar Pack）、内置 `f5_tts` / `qwen3_tts` 声音克隆插件、浏览器端双工语音打断（VAD）、高清局部口型清晰度与推理加速（TensorRT / CUDA Graph 探索）
 - [ ] **v0.4.x+（二代白模管线与多形态架构升级）**：
   - [ ] **Blender Agent Skill + 3D 白模/灰模流水线**：支持固定机位、IK 脚底约束、面部 BlendShape 与统一时间轴 `Enter / Loop / Exit / Interrupt` 连续状态编排
   - [ ] **离线动作迁移工作流接入**：提供 `Wan-Animate-2` / `Wan2.2-Animate` 可复用 ComfyUI 离线迁移与后处理脚本（抠像、超分、色彩校准、质检门禁）

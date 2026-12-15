@@ -2,9 +2,9 @@
 """Build TalkAlive's zero-backend static Live Demo bundle (GitHub Pages ready).
 
 Copies docs/live-demo/, reusable web/ ES modules, config/emotions.default.json,
-and assets/demo-avatar/ into a single self-contained static directory.
-Replacing assets/demo-avatar/ with a v0.2.0 9-state avatar pack works with zero
-code changes.
+assets/demo-avatar/, and assets/demo-avatar-male/ (when present, including each
+pack's optional showcase/*.mp4) into a single self-contained static directory.
+All asset references remain relative so GitHub Pages subpath hosting works.
 """
 
 from __future__ import annotations
@@ -23,12 +23,7 @@ def _file_version(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()[:8]
 
 
-def build_live_demo(out_dir: Path, repo_root: Path = REPO_ROOT) -> dict[str, object]:
-    live_demo_src = repo_root / "docs" / "live-demo"
-    web_src = repo_root / "web"
-    config_src = repo_root / "config" / "emotions.default.json"
-    avatar_src = repo_root / "assets" / "demo-avatar"
-
+def _copy_avatar_pack(avatar_src: Path, avatar_out: Path) -> dict[str, object]:
     manifest_path = avatar_src / "manifest.json"
     if not manifest_path.is_file():
         raise FileNotFoundError(f"Missing avatar manifest: {manifest_path}")
@@ -36,7 +31,47 @@ def build_live_demo(out_dir: Path, repo_root: Path = REPO_ROOT) -> dict[str, obj
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     states = manifest.get("states", {})
     if not states:
-        raise ValueError("Avatar manifest contains no states")
+        raise ValueError(f"Avatar manifest contains no states: {manifest_path}")
+
+    avatar_out.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(manifest_path, avatar_out / "manifest.json")
+    copied_clips: list[str] = []
+    for state_key, entry in states.items():
+        video_name = entry.get("video")
+        if not video_name:
+            raise ValueError(f"State '{state_key}' missing 'video' field in {manifest_path}")
+        clip_src = avatar_src / video_name
+        if not clip_src.is_file():
+            raise FileNotFoundError(f"Missing video clip for state '{state_key}': {clip_src}")
+        shutil.copy2(clip_src, avatar_out / video_name)
+        copied_clips.append(video_name)
+
+    showcase_src = avatar_src / "showcase"
+    showcase_clips: list[str] = []
+    if showcase_src.is_dir():
+        showcase_out = avatar_out / "showcase"
+        showcase_out.mkdir(parents=True, exist_ok=True)
+        for clip_file in sorted(showcase_src.glob("*.mp4")):
+            shutil.copy2(clip_file, showcase_out / clip_file.name)
+            showcase_clips.append(clip_file.name)
+
+    return {
+        "avatar_pack": manifest.get("avatar_pack", "unknown"),
+        "state_count": len(states),
+        "clips": copied_clips,
+        "showcase_clips": showcase_clips,
+    }
+
+
+def build_live_demo(out_dir: Path, repo_root: Path = REPO_ROOT) -> dict[str, object]:
+    live_demo_src = repo_root / "docs" / "live-demo"
+    web_src = repo_root / "web"
+    config_src = repo_root / "config" / "emotions.default.json"
+    avatar_src = repo_root / "assets" / "demo-avatar"
+    male_avatar_src = repo_root / "assets" / "demo-avatar-male"
+
+    if not (avatar_src / "manifest.json").is_file():
+        raise FileNotFoundError(f"Missing avatar manifest: {avatar_src / 'manifest.json'}")
 
     if out_dir.exists():
         shutil.rmtree(out_dir)
@@ -81,40 +116,22 @@ def build_live_demo(out_dir: Path, repo_root: Path = REPO_ROOT) -> dict[str, obj
     cfg_out.mkdir(parents=True, exist_ok=True)
     shutil.copy2(config_src, cfg_out / "emotions.default.json")
 
-    # 4. 9-state demo avatar pack (manifest + clips)
-    avatar_out = out_dir / "assets" / "demo-avatar"
-    avatar_out.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(manifest_path, avatar_out / "manifest.json")
-    copied_clips: list[str] = []
-    for state_key, entry in states.items():
-        video_name = entry.get("video")
-        if not video_name:
-            raise ValueError(f"State '{state_key}' missing 'video' field in manifest.json")
-        clip_src = avatar_src / video_name
-        if not clip_src.is_file():
-            raise FileNotFoundError(f"Missing video clip for state '{state_key}': {clip_src}")
-        shutil.copy2(clip_src, avatar_out / video_name)
-        copied_clips.append(video_name)
-
-    # 4b. Optional pre-baked model-inferred lip-synced showcase clips (with audio)
-    showcase_src = avatar_src / "showcase"
-    showcase_clips: list[str] = []
-    if showcase_src.is_dir():
-        showcase_out = avatar_out / "showcase"
-        showcase_out.mkdir(parents=True, exist_ok=True)
-        for clip_file in sorted(showcase_src.glob("*.mp4")):
-            shutil.copy2(clip_file, showcase_out / clip_file.name)
-            showcase_clips.append(clip_file.name)
+    # 4. 9-state demo avatar packs (female default + male optional/bundled)
+    female_info = _copy_avatar_pack(avatar_src, out_dir / "assets" / "demo-avatar")
+    avatars: dict[str, dict[str, object]] = {"female": female_info}
+    if male_avatar_src.is_dir() and (male_avatar_src / "manifest.json").is_file():
+        avatars["male"] = _copy_avatar_pack(male_avatar_src, out_dir / "assets" / "demo-avatar-male")
 
     # 5. Disable Jekyll processing on GitHub Pages
     (out_dir / ".nojekyll").write_text("", encoding="utf-8")
 
     return {
         "out_dir": str(out_dir),
-        "avatar_pack": manifest.get("avatar_pack", "unknown"),
-        "state_count": len(states),
-        "clips": copied_clips,
-        "showcase_clips": showcase_clips,
+        "avatar_pack": female_info["avatar_pack"],
+        "state_count": female_info["state_count"],
+        "clips": female_info["clips"],
+        "showcase_clips": female_info["showcase_clips"],
+        "avatars": avatars,
     }
 
 
@@ -122,6 +139,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build TalkAlive static GitHub Pages Live Demo.")
     parser.add_argument(
         "--out-dir",
+        "--out",
+        dest="out_dir",
         default="_site",
         help="Output directory for the static site bundle (default: _site)",
     )
@@ -131,10 +150,11 @@ def main(argv: list[str] | None = None) -> int:
         out_dir = REPO_ROOT / out_dir
 
     summary = build_live_demo(out_dir)
-    print(
-        f"[build_live_demo] Built {summary['out_dir']} "
-        f"(pack={summary['avatar_pack']}, states={summary['state_count']})"
+    avatar_desc = ", ".join(
+        f"{k}={v['avatar_pack']}({v['state_count']}s/{len(v['showcase_clips'])}sc)"
+        for k, v in summary["avatars"].items()
     )
+    print(f"[build_live_demo] Built {summary['out_dir']} ({avatar_desc})")
     return 0
 
 

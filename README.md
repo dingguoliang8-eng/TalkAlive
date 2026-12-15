@@ -17,7 +17,7 @@
 
 **English** | [简体中文](README_ZH.md)
 
-[Live Demo](#-live-demo) · [Why TalkAlive](#-key-highlights--why-talkalive) · [Architecture](#️-system-architecture) · [60s Quickstart](#-60-second-zero-gpu-quickstart) · [Hardware](#-hardware--lip-sync-backend-comparison) · [Gen-2 White-Model Evolution](#-next-gen-architecture-gen-2-pipeline-3d-white-model--offline-motion-transfer) · [Community](#-community--contributing)
+[Live Demo](#-live-demo) · [Why TalkAlive](#-key-highlights--why-talkalive) · [Architecture](#️-system-architecture) · [60s Quickstart](#-60-second-zero-gpu-quickstart) · [Custom Avatar (1 Photo)](#-build-your-own-avatar-from-1-photo-avatar-pack-skill) · [Hardware](#-hardware--lip-sync-backend-comparison) · [Gen-2 White-Model Evolution](#-next-gen-architecture-gen-2-pipeline-3d-white-model--offline-motion-transfer) · [Community](#-community--contributing)
 
 </div>
 
@@ -224,6 +224,21 @@ curl http://127.0.0.1:8000/api/v1/health
 
 ---
 
+## 🎨 Build Your Own Avatar from 1 Photo (`avatar-pack` Skill)
+
+Want to put **your own character** into TalkAlive? **Don't hand-craft loose single-clip videos** — always generate your 9-state avatar pack through the built-in **`skills/avatar-pack`** (AI Agent Skill + standard CLI). Starting from **just 1 compliant 9:16 half-body/chest-up photo**, it enforces `precheck` framing validation, real dynamic breathing `idle` (preventing "paper-cutout" static fallback), BT.709 `seamlock` zero-flash transitions, and visual-Agent review.
+
+- **🤖 Fastest Way — Feed the Skill to Your AI Agent**: Load [`skills/avatar-pack/SKILL.md`](skills/avatar-pack/SKILL.md) in **Claude Code, Cursor, Codex, Antigravity, or OpenClaw** and send one prompt with your photo path — your agent runs `precheck` → 9-state generation (including real dynamic `idle`) → `build` → `verify` → visual review & single-state re-roll → adapter export automatically.
+- **✅ Verified Recommended Route — `Google Omni 1.2 Flash`** *(Official Female 9-State Demo Model)*: Generate 9 start/end same-image locked `4s / 9:16` silent clips (including real dynamic `idle`) in Google Flow Frames mode (or Vertex AI) and pack via [`examples/project.local_import.yaml`](skills/avatar-pack/examples/project.local_import.yaml).
+- **🎬 Built-in Dual Official Sample Packs (Royalty-Free, 9 States)**: This repo now ships **two** official 9-state mock packs out of the box — the default female anchor [`assets/demo-avatar/`](assets/demo-avatar/manifest.json) and the male anchor [`assets/demo-avatar-male/`](assets/demo-avatar-male/manifest.json) (2.01 MB, with real dynamic `idle`), reproduced end-to-end with this `avatar-pack` Skill for direct side-by-side comparison or drop-in replacement.
+- **🧩 Open Model-Agnostic Foundation**: Plug in and benchmark any open-source or commercial video generation model via `local_import`, `http_template`, or a custom `VideoGenProvider` while reusing the same 9-state prompts, seamlock, QA gates, and visual-Agent review loop.
+
+👉 **Step-by-Step Guide (Agent Prompt Template + 5-Step CLI + FAQ)**: **[English Guide](docs/avatar-pack-guide_en.md)** · **[简体中文指南](docs/avatar-pack-guide.md)** · **[Full Skill Spec & Model Matrix](skills/avatar-pack/SKILL.md)**
+
+> 🔜 **Coming Next Release**: Visually verified **stable open-source + commercial multi-model `avatar-pack` Skill presets** (covering both local open-source models and mainstream commercial cloud APIs for reliable 1-photo out-of-the-box generation; individual models will ship as verified presets only after final on-device visual sign-off).
+
+---
+
 ## 🎯 Use Cases
 
 | Use Case | Recommended Stack | Why It Fits |
@@ -277,9 +292,10 @@ curl http://127.0.0.1:8000/api/v1/health
 
 ## 📚 Deployment & Usage Guides
 
+- **Step-by-Step 1-Photo Custom Avatar Guide (`avatar-pack` Skill — Agent Auto-Build + 5-Step CLI + FAQ)**: [English](docs/avatar-pack-guide_en.md) · [简体中文](docs/avatar-pack-guide.md)
 - **Full Deployment Guide (Zero-GPU CPU / NVIDIA GPU Docker & Bare-Metal / Weights / Baking / Public WebRTC)**: [English](docs/deployment_en.md) · [简体中文](docs/deployment.md)
 - **Full Usage Guide (6 Slots / Scheme A `[emo:*]` Tuning / Custom Avatars / Troubleshooting)**: [English](docs/usage_en.md) · [简体中文](docs/usage.md)
-- **`avatar-pack` Toolchain & Skill Docs** (includes local `Wan2.1-VACE-14B` + `LightX2V` 4-step `720×1280 / 73f` workflow & native async `MiniMax H3 API` provider): [skills/avatar-pack/README.md](skills/avatar-pack/README.md) · [skills/avatar-pack/SKILL.md](skills/avatar-pack/SKILL.md)
+- **`avatar-pack` Model-Agnostic 9-State Foundation Pack & Skill**: Turn **1 compliant half-body/chest-up vertical photo** into a seamless 9-state real-time avatar pack. **Verified & recommended route**: **`Google Omni 1.2 Flash`** (Google Flow Frames / Vertex AI — **official female 9-state Demo model**, supporting 3–10s start/end same-image hard lock, official sample `4s / 9:16`, packaged via `local_import` / `http_template`). Plus open `VideoGenProvider` / `http_template` / `local_import` interfaces to benchmark experimental/community open-source & commercial video models — see the full matrix in [skills/avatar-pack/README.md](skills/avatar-pack/README.md) · [skills/avatar-pack/SKILL.md](skills/avatar-pack/SKILL.md).
   Download the Wan 14B, LightX2V, and DWPose weights on demand with `scripts/download_weights.py`. See the [weight licenses](THIRD_PARTY_LICENSES.md).
 - **AI Coding Agent & Contributor Guide**: [AGENTS.md](AGENTS.md)
 
@@ -344,7 +360,7 @@ flowchart LR
 - [x] **v0.1.x (Early Preview · archived as `v1.0.0` / `v1.1.0` pre-releases)**: 60s zero-GPU quickstart (Windows / macOS / Linux), Scheme A 9-state choreography, 6 pluggable slots, 5 lip-sync adapters, minimalist 1080p `avatar-pack` CLI/Skill + visual-Agent review loop, RTX 4090 D seamless audiovisual verification
 - [x] **v0.2.0 (Zero-Install Live Demo, Pinokio & GHCR Release)**: Browser-based zero-backend Live Demo with zero-flash double-buffered playback and 16 RTX 4090 D MuseTalk 1.5 lip-synced audiovisual clips, Pinokio 1-click installer, multi-arch GHCR Docker image (`linux/amd64`, `linux/arm64`), and unified `0.x` release alignment
 - [x] **v0.2.1 (VACE-14B / MiniMax H3, CI, Web Mic Loop & BYOK Live Demo)**: `Wan2.1-VACE-14B` 720p/73f workflow + `MiniMax H3 V2` avatar-pack provider (#18), GitHub Actions CI (`pytest` on Python 3.12 + `node --test` on Node.js 22), local Web UI `MediaRecorder` microphone-to-`/api/v1/asr/transcribe` voice loop, and pure-frontend memory-only BYOK free chat in Live Demo with `AbortController` instant barge-in
-- [ ] **v0.3.x (Gen-2 Avatar Pack, Voice Cloning, Full-Duplex & Acceleration)**: High-consistency first/last-frame-locked Gen-2 avatar pack, built-in `f5_tts` / `qwen3_tts` voice cloning plugins, full-duplex browser VAD barge-in, sharper localized lip-sync & inference acceleration (TensorRT / CUDA Graph)
+- [ ] **v0.3.x (Multi-Model Stable `avatar-pack` Presets, Voice Cloning, Full-Duplex & Acceleration)**: Visually verified **open-source + commercial multi-model stable `avatar-pack` Skill presets** (local open-source models & mainstream commercial cloud APIs, 1-photo out-of-the-box), high-consistency first/last-frame-locked Gen-2 avatar pack, built-in `f5_tts` / `qwen3_tts` voice cloning plugins, full-duplex browser VAD barge-in, sharper localized lip-sync & inference acceleration (TensorRT / CUDA Graph)
 - [ ] **v0.4.x+ (Gen-2 White-Model Pipeline & Multi-Form Architecture)**:
   - [ ] **Blender Agent Skill + 3D White/Gray Model Pipeline**: Fixed camera, IK foot anchoring, facial BlendShapes, and continuous `Enter / Loop / Exit / Interrupt` timeline choreography
   - [ ] **Offline Motion Transfer Workflows**: Reusable ComfyUI pipelines for `Wan-Animate-2` / `Wan2.2-Animate` plus matting, upscaling, color calibration, and automated QA scripts

@@ -40,6 +40,8 @@ backends/livetalking/data/avatars/
 *.mp4
 !assets/demo-avatar/*.mp4
 !assets/demo-avatar/showcase/*.mp4
+!assets/demo-avatar-male/*.mp4
+!assets/demo-avatar-male/showcase/*.mp4
 !assets/demo/*.mp4
 *.mov
 *.wav

@@ -171,6 +171,41 @@
       color: #04101d;
     }
 
+    .avatar-switcher {
+      display: inline-flex;
+      align-items: center;
+      background: rgba(30, 41, 59, 0.78);
+      border: 1px solid rgba(56, 189, 248, 0.32);
+      border-radius: 9px;
+      padding: 2px;
+      gap: 2px;
+    }
+
+    .avatar-btn {
+      border: 0;
+      background: transparent;
+      color: var(--text-soft);
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+      white-space: nowrap;
+    }
+
+    .avatar-btn:hover {
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--text);
+    }
+
+    .avatar-btn.active {
+      background: linear-gradient(135deg, #38bdf8, #34d399);
+      color: #03111c;
+      font-weight: 700;
+      box-shadow: 0 2px 8px rgba(56, 189, 248, 0.25);
+    }
+
     /* Main 1-Screen Workspace */
     .workspace {
       flex: 1;
@@ -912,6 +947,10 @@
       </div>
 
       <div class="nav-actions">
+        <div class="avatar-switcher" role="group" aria-label="Avatar Anchor">
+          <button id="avatarFemaleBtn" type="button" class="avatar-btn active" data-avatar="female" aria-pressed="true">👩 女主播</button>
+          <button id="avatarMaleBtn" type="button" class="avatar-btn" data-avatar="male" aria-pressed="false">👨 男主播</button>
+        </div>
         <button id="soundToggleBtn" type="button" class="btn-sound" aria-pressed="true">🔊 声音开</button>
         <a class="btn-github" href="https://github.com/dingguoliang8-eng/TalkAlive" target="_blank" rel="noopener noreferrer" id="linkRepo">
           ★ GitHub

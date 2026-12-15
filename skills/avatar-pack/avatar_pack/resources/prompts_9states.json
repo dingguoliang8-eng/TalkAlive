@@ -1,7 +1,18 @@
 {
   "schema_version": "2.0",
   "route": "native_1080p_start_end_locked_i2v",
-  "recommended_model": "vertex/gemini-omni-1.2-flash",
+  "recommended_presets": {
+    "google_omni_1_2_flash": {
+      "id": "omni-1.2-flash",
+      "model": "Google Omni 1.2 Flash",
+      "spec": "examples/project.local_import.yaml",
+      "duration": 4,
+      "aspect": "9:16",
+      "start_end_lock": true,
+      "status": "verified",
+      "notes": "Verified end-to-end recommended model used to produce the official built-in female 9-state Demo (assets/demo-avatar/). Supports 3-10s start/end same-image frame lock in Google Flow Frames mode (official sample: 4s, 9:16) and packages directly via local_import or http_template."
+    }
+  },
   "motion_policy": "lipsync_safe_visibility",
   "state_order": [
     "idle",

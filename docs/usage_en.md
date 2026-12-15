@@ -113,56 +113,54 @@ All `[emo:*]` tags and emojis are stripped by `EmotionPrefixParser` and `Emotion
 
 ## 3. Building & Replacing Your Own Avatar Pack with `skills/avatar-pack`
 
-TalkAlive bundles the pluggable 9-state toolchain under `skills/avatar-pack` featuring **explicit BT.709 color-matrix encoding (`CRF=8`)**, **10-frame cosine `seamlock` with gentle endpoint color alignment**, and **real dynamic `idle` preference** (falling back to `synth_idle` only when omitted).
+> **For the complete step-by-step guide (AI Agent one-shot prompt template, source photo checklist, zero-GPU Web Mock preview swap, and FAQ)**, see [**`docs/avatar-pack-guide_en.md`**](avatar-pack-guide_en.md) ([简体中文](avatar-pack-guide.md)).
 
-### Step 1: Install & Run Doctor
+TalkAlive bundles the model-agnostic 9-state toolchain and AI Skill under `skills/avatar-pack`, featuring **`precheck` framing validation**, **real dynamic `idle` by default** (falling back to `synth_idle_fallback` only with explicit warnings), **explicit BT.709 color-matrix encoding (`CRF=8`)**, **10-frame cosine `seamlock`**, and **12-segment lossless splice + visual-Agent review**.
+
+### Step 1: Install CLI & Precheck Your Source Photo
 
 ```bash
 pip install -e ./skills/avatar-pack
 avatar-pack doctor
+avatar-pack precheck ./my_photo.png --mode photo
 ```
 
-### Step 2: Prepare Source Clips & Spec YAML
+Use a **9:16 vertical half-body/chest-up photo** (`>= 720×1280`, `1080×1920` with face width `>= 384px` recommended, direct gaze, closed lips with no teeth, bare wrists — never distant full-body tiny-face shots).
 
-Place your 9 vertical 1080×1920 clips (recommended native face width ≥ 384px for sharp lip-sync) in a local directory (e.g. `./my_raw_clips/`):
-- Required 8 action clips: `welcome.mp4`, `thinking.mp4`, `explain_base.mp4`, `explain_left.mp4`, `explain_right.mp4`, `explain.mp4`, `happy.mp4`, `nod.mp4`
-- Strongly recommended 9th dynamic idle clip: `idle.mp4` (recorded in `manifest.json` as `source_kind: "raw_dynamic_idle"`)
+### Step 2: Generate All 9 States (Must Include Real Dynamic `idle`)
 
-Copy the template spec and set `character_id` and `import_dir`:
+- **Route 1 (Verified & Recommended): `Google Omni 1.2 Flash`** — Official female 9-state Demo model. Generate all 9 start/end same-image locked `4s / 9:16` silent clips (including real dynamic `idle`) in Google Flow Frames mode (or Vertex AI), then pack with `skills/avatar-pack/examples/project.local_import.yaml` (`use_imported_idle: true` by default).
+- **Route 2 (Open Model-Agnostic Extension): Plug In Any Open-Source or Commercial Model** — Connect any open-source or commercial video model for benchmarking via `local_import`, `examples/project.http_template.yaml`, or a custom `VideoGenProvider` (experimental/community model matrix in [`skills/avatar-pack/SKILL.md`](../skills/avatar-pack/SKILL.md)).
 
-```bash
-cp skills/avatar-pack/examples/project.local_import.yaml ./my_avatar.yaml
-```
-
-### Step 3: Build 24fps Master Pack, Run QA & Export 25fps Adapter
+### Step 3: Build Master Pack, Check Dual QA Gates & Visual Review
 
 ```bash
 avatar-pack build --spec ./my_avatar.yaml --engine musetalk
 ```
 
-Verify outputs under `./dist/my_avatar_v1/`:
-- `manifest.json`: records `seam_lock_frames: 10`, `anchor.derivation_method`, `source_kind`, and SHA-256 digests.
-- `qa/qa_report.json` and `qa/adapter_report.json`: both must report `PASS`.
-- `adapters/livetalking/avatar_emotions.fragment.json`: ready-to-use Scheme A emotion profile fragment.
+Verify outputs under `./dist/<character_id>_v1/`:
+- `manifest.json`: confirm **`idle_source == "raw_dynamic"`** with no `synth_idle_fallback` warning, plus SHA-256 digests.
+- `qa/qa_report.json` and `qa/adapter_report.json`: both must report **`PASS`**.
+- `qa/splice_verify.mp4`: inspect visually or with a multimodal Visual Agent; to fix only flagged states while keeping `common_anchor.png` frozen:
+  ```bash
+  avatar-pack rebuild --spec ./my_avatar.yaml --only-states happy,nod --engine musetalk
+  avatar-pack verify-adapter --pack-dir ./dist/my_avatar_v1 --avatar-id my_avatar --engine musetalk
+  ```
 
-> To regenerate only selected states while strictly reusing the frozen `common_anchor.png`:
-> ```bash
-> avatar-pack rebuild --spec ./my_avatar.yaml --only-states happy,nod --engine musetalk
-> ```
+### Step 4: Preview in Mock Mode or Bake for NVIDIA GPU
 
-### Step 4: Bake for GPU Worker & Wire into Runtime
-
-```bash
-avatar-pack bake \
-  --pack-dir ./dist/my_avatar_v1 \
-  --avatar-id my_avatar \
-  --engine musetalk \
-  --worker-root ./backends/livetalking \
-  --models-dir ./weights \
-  --output-dir ./data/avatars
-```
-
-Merge `adapters/livetalking/avatar_emotions.fragment.json` into `config/emotions.default.json` (or point `emotions.profile_path` and `emotions.profile_name` in `config/talkalive.local.yaml` to it) and restart. See [skills/avatar-pack/SKILL.md](../skills/avatar-pack/SKILL.md) for framing rules and QA thresholds.
+- **Zero-GPU Web Mock preview**: Copy the 9 `25fps` clips from `adapters/livetalking/clips_25fps/` into `assets/demo-avatar/` (and align `manifest.json` if needed) to preview immediately via `quickstart`.
+- **NVIDIA GPU production bake**:
+  ```bash
+  avatar-pack bake \
+    --pack-dir ./dist/my_avatar_v1 \
+    --avatar-id my_avatar \
+    --engine musetalk \
+    --worker-root ./backends/livetalking \
+    --models-dir ./weights \
+    --output-dir ./data/avatars
+  ```
+  Merge `adapters/livetalking/avatar_emotions.fragment.json` into `config/emotions.default.json` (or point `emotions.profile_path` and `emotions.profile_name` in `config/talkalive.local.yaml` to it) and restart. See [docs/avatar-pack-guide_en.md](avatar-pack-guide_en.md) for the full walkthrough and FAQ.
 
 ---
 

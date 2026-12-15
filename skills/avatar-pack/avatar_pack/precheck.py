@@ -19,6 +19,18 @@ from .vision import (
 )
 
 RECOMMENDED_FACE_WIDTH_PX = 384
+MIN_PORTRAIT_WIDTH = 720
+MIN_PORTRAIT_HEIGHT = 1280
+TARGET_ASPECT_RATIO = 9 / 16  # 0.5625
+ASPECT_RATIO_TOLERANCE = 0.08
+
+FRAMING_SELF_CHECK_REMINDER = (
+    "Framing self-check: use a half-body / chest-up 9:16 vertical portrait "
+    "(head + shoulders fill the frame, native face width >= 384px at 1080x1920, "
+    "direct eye contact, gently closed lips, bare wrists). "
+    "半身/胸像构图自检：请使用头肩胸占主画面的半身/胸像竖屏照，正面直视镜头、闭唇无露齿、裸手腕；"
+    "切勿使用远景全身小脸照，否则后续 MuseTalk 实时口型推理会大幅上采样导致嘴部发糊与动作僵硬。"
+)
 
 
 def _check(name: str, status: str, value: Any, threshold: Any = None, message: str = "") -> dict:
@@ -82,22 +94,84 @@ def precheck_photo(path: str | Path, *, skip_cv: bool = False) -> dict:
         raise InputError(f"cannot read image: {path}")
     height, width = image.shape[:2]
     checks: list[dict] = []
+    suggestions: list[str] = []
+    aspect_ratio = round(width / max(height, 1), 4)
+    is_portrait = height > width
     metrics: dict[str, Any] = {
         "width": width,
         "height": height,
+        "aspect_ratio": aspect_ratio,
+        "is_portrait": is_portrait,
         "path": str(path),
         "sharpness": round(laplacian_variance(image), 2),
+        "framing_reminder": FRAMING_SELF_CHECK_REMINDER,
     }
 
+    if not is_portrait:
+        aspect_status = "FAIL"
+        aspect_msg = (
+            f"Portrait orientation required (got {width}x{height}). "
+            "输入源图必须为竖屏（推荐 9:16，如 1080x1920 或 720x1280），横屏/方图会导致裁剪或人脸过小。"
+        )
+        suggestions.append("Provide a vertical 9:16 portrait photo (e.g., 1080x1920 or 720x1280).")
+    elif abs(aspect_ratio - TARGET_ASPECT_RATIO) > ASPECT_RATIO_TOLERANCE:
+        aspect_status = "WARN"
+        aspect_msg = (
+            f"Aspect ratio {aspect_ratio:.4f} deviates from 9:16 ({TARGET_ASPECT_RATIO:.4f}); "
+            "建议使用标准 9:16 竖屏构图，避免归一化裁切头肩比例。"
+        )
+        suggestions.append("Crop or re-frame closer to 9:16 vertical aspect ratio.")
+    else:
+        aspect_status = "PASS"
+        aspect_msg = "Vertical 9:16 portrait orientation OK."
+    checks.append(
+        _check(
+            "portrait_aspect",
+            aspect_status,
+            aspect_ratio,
+            f"portrait ~9:16 ({TARGET_ASPECT_RATIO:.4f} +/- {ASPECT_RATIO_TOLERANCE})",
+            aspect_msg,
+        )
+    )
+
+    short_side, long_side = min(width, height), max(width, height)
+    if short_side < MIN_PORTRAIT_WIDTH or long_side < MIN_PORTRAIT_HEIGHT:
+        res_status = "FAIL"
+        res_msg = (
+            f"Resolution {width}x{height} is below minimum {MIN_PORTRAIT_WIDTH}x{MIN_PORTRAIT_HEIGHT}. "
+            "分辨率过低会导致口型与五官发糊，请至少提供 720x1280（推荐 1080x1920）。"
+        )
+        suggestions.append(
+            f"Use a higher-resolution vertical portrait (>= {MIN_PORTRAIT_WIDTH}x{MIN_PORTRAIT_HEIGHT}, recommended 1080x1920)."
+        )
+    elif short_side < 1080 or long_side < 1920:
+        res_status = "WARN"
+        res_msg = (
+            f"Resolution {width}x{height} meets 720p minimum; 1080x1920 vertical 9:16 is recommended."
+        )
+    else:
+        res_status = "PASS"
+        res_msg = "Recommended resolution >= 1080x1920 vertical 9:16 OK."
     checks.append(
         _check(
             "resolution",
-            "PASS" if max(width, height) >= 1920 else "WARN",
+            res_status,
             [width, height],
-            "long_side>=1920",
-            "Recommended long side >= 1920px (1080x1920 vertical 9:16)",
+            f"min>={MIN_PORTRAIT_WIDTH}x{MIN_PORTRAIT_HEIGHT}; recommended>=1080x1920",
+            res_msg,
         )
     )
+
+    checks.append(
+        _check(
+            "framing_guidance",
+            "PASS",
+            "half_body_or_chest_up_recommended",
+            "half_body / chest_up (face width >= 384px at 1080x1920)",
+            FRAMING_SELF_CHECK_REMINDER,
+        )
+    )
+    suggestions.append(FRAMING_SELF_CHECK_REMINDER)
 
     if skip_cv or not is_mediapipe_available():
         checks.append(
@@ -106,10 +180,10 @@ def precheck_photo(path: str | Path, *, skip_cv: bool = False) -> dict:
                 "WARN",
                 "skipped",
                 "mediapipe",
-                "Face/landmark CV check skipped (install optional [cv] extra for face width/MAR checks)",
+                "Face/landmark CV check skipped (install optional [cv] extra for automated face width/MAR checks; follow framing_guidance above).",
             )
         )
-        return {"status": _status(checks), "checks": checks, "metrics": metrics, "suggestions": []}
+        return {"status": _status(checks), "checks": checks, "metrics": metrics, "suggestions": suggestions}
 
     faces = detect_faces(image)
     metrics["face_count"] = len(faces)
@@ -162,7 +236,6 @@ def precheck_photo(path: str | Path, *, skip_cv: bool = False) -> dict:
         )
     )
     status = _status(checks)
-    suggestions = []
     if fw_status != "PASS":
         suggestions.append("Frame closer (chest/half-body shot) so native face width >= 384px.")
     return {"status": status, "checks": checks, "metrics": metrics, "suggestions": suggestions}
