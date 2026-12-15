@@ -22,6 +22,7 @@ const AVATAR_PRESETS = {
     assetBaseUrl: './assets/demo-avatar',
     showcaseBaseUrl: './assets/demo-avatar/showcase',
     manifestUrl: './assets/demo-avatar/manifest.json',
+    explainVariants: true,
     voices: {
       zh: 'zh-CN-XiaoxiaoNeural',
       en: 'en-US-AriaNeural',
@@ -32,12 +33,21 @@ const AVATAR_PRESETS = {
     assetBaseUrl: './assets/demo-avatar-male',
     showcaseBaseUrl: './assets/demo-avatar-male/showcase',
     manifestUrl: './assets/demo-avatar-male/manifest.json',
+    explainVariants: false,
     voices: {
       zh: 'zh-CN-YunxiNeural',
       en: 'en-US-GuyNeural',
     },
   },
 };
+
+const EXPLAIN_VARIANT_SEQUENCES = {
+  v1: ['explain_base', 'explain_left', 'explain'],
+  v2: ['explain_left', 'explain_right', 'explain_base'],
+  v3: ['explain_right', 'explain', 'explain_left'],
+};
+const EXPLAIN_VARIANT_IDS = Object.keys(EXPLAIN_VARIANT_SEQUENCES);
+const EXPLAIN_SEGMENT_MS = 4000;
 
 const EMO_LABELS = {
   zh: {
@@ -233,6 +243,7 @@ const REHEARSAL_SCRIPTS = {
     {
       emo: 'explain',
       stateKey: 'explain_base',
+      explainScenario: 'rehearsal_2_explain',
       clip: 'zh_rehearsal_2_explain.mp4',
       chunks: ['[emo:explain] ✨ ', '不用装环境也不用显卡，', '现在你看到的 9 态动作与真实口型都在实时驱动。'],
     },
@@ -266,6 +277,7 @@ const REHEARSAL_SCRIPTS = {
     {
       emo: 'explain',
       stateKey: 'explain_base',
+      explainScenario: 'rehearsal_2_explain',
       clip: 'en_rehearsal_2_explain.mp4',
       chunks: ['[emo:explain] ✨ ', 'No Python server or GPU needed here — ', '9-state motion and lip-sync run seamlessly.'],
     },
@@ -381,6 +393,7 @@ const manifestCache = new Map();
 let avatarSwitchToken = 0;
 let activeTurnId = null;
 let streamTimers = [];
+let explainStageTimers = [];
 let progressTimer = null;
 let virtualSamples = 0;
 let seqCounter = 0;
@@ -388,6 +401,8 @@ let isManualEmotionPick = false;
 let isUserInterrupting = false;
 let currentDisplayEmo = 'neutral';
 let soundEnabled = true;
+const lastExplainVariantByScope = new Map();
+let lastExplainVariant = '';
 
 // Pure in-memory BYOK configuration (never persisted to localStorage / sessionStorage / cookies)
 const byokState = {
@@ -522,9 +537,15 @@ function expandStreamChunks(chunks) {
   return out;
 }
 
+function clearExplainStageTimers() {
+  for (const id of explainStageTimers) clearTimeout(id);
+  explainStageTimers = [];
+}
+
 function clearStreamTimers() {
   for (const id of streamTimers) clearTimeout(id);
   streamTimers = [];
+  clearExplainStageTimers();
   if (progressTimer) {
     clearInterval(progressTimer);
     progressTimer = null;
@@ -626,20 +647,73 @@ function renderEmotionChips() {
   }
 }
 
-function preloadLanguageShowcaseClips(lang) {
-  if (!media) return;
+function pickExplainVariant(scenarioKey, avatarKey = currentAvatarKey) {
+  const preset = getCurrentAvatarPreset(avatarKey);
+  if (!preset.explainVariants) {
+    lastExplainVariant = '';
+    return null;
+  }
+  const scope = `${preset.key}:${scenarioKey}`;
+  const prev = lastExplainVariantByScope.get(scope) || '';
+  const candidates = EXPLAIN_VARIANT_IDS.filter((id) => id !== prev);
+  const pool = candidates.length > 0 ? candidates : EXPLAIN_VARIANT_IDS;
+  const picked = pool[Math.floor(Math.random() * pool.length)];
+  lastExplainVariantByScope.set(scope, picked);
+  lastExplainVariant = picked;
+  return picked;
+}
+
+function resolveTurnSteps(steps, lang = currentLang, avatarKey = currentAvatarKey) {
   const prefix = lang === 'en' ? 'en' : 'zh';
-  const showcaseBaseUrl = getCurrentAvatarPreset().showcaseBaseUrl;
+  return steps.map((step) => {
+    if (!step?.explainScenario) return { ...step };
+    const variantId = pickExplainVariant(step.explainScenario, avatarKey);
+    if (!variantId) {
+      return {
+        ...step,
+        clip: `${prefix}_${step.explainScenario}.mp4`,
+        explainVariant: '',
+        explainStates: null,
+      };
+    }
+    const explainStates = EXPLAIN_VARIANT_SEQUENCES[variantId];
+    return {
+      ...step,
+      stateKey: explainStates[0],
+      clip: `${prefix}_${step.explainScenario}_${variantId}.mp4`,
+      explainVariant: variantId,
+      explainStates,
+    };
+  });
+}
+
+function getShowcaseClipsForLanguage(lang, avatarKey = currentAvatarKey) {
+  const prefix = lang === 'en' ? 'en' : 'zh';
+  const preset = getCurrentAvatarPreset(avatarKey);
   const files = [
     `${prefix}_rehearsal_1_welcome.mp4`,
-    `${prefix}_rehearsal_2_explain.mp4`,
     `${prefix}_rehearsal_3_thinking.mp4`,
     `${prefix}_rehearsal_4_nod.mp4`,
     `${prefix}_rehearsal_5_happy.mp4`,
     `${prefix}_quick_happy.mp4`,
-    `${prefix}_quick_explain.mp4`,
     `${prefix}_quick_nod.mp4`,
   ];
+  if (preset.explainVariants) {
+    for (const variantId of EXPLAIN_VARIANT_IDS) {
+      files.push(`${prefix}_rehearsal_2_explain_${variantId}.mp4`);
+      files.push(`${prefix}_quick_explain_${variantId}.mp4`);
+    }
+  } else {
+    files.push(`${prefix}_rehearsal_2_explain.mp4`);
+    files.push(`${prefix}_quick_explain.mp4`);
+  }
+  return files;
+}
+
+function preloadLanguageShowcaseClips(lang) {
+  if (!media) return;
+  const showcaseBaseUrl = getCurrentAvatarPreset().showcaseBaseUrl;
+  const files = getShowcaseClipsForLanguage(lang, currentAvatarKey);
   media.preloadUrls(files.map((f) => `${showcaseBaseUrl}/${f}`));
 }
 
@@ -713,8 +787,9 @@ function startVirtualPlayback(turnId) {
   }, 100);
 }
 
-function runSimulatedTurn(userText, steps) {
+function runSimulatedTurn(userText, rawSteps) {
   clearStreamTimers();
+  const steps = resolveTurnSteps(rawSteps, currentLang, currentAvatarKey);
   const turnId = `static-${Date.now()}`;
   activeTurnId = turnId;
   controller.begin(turnId);
@@ -758,7 +833,9 @@ function runSimulatedTurn(userText, steps) {
     }
 
     const step = steps[idx];
-    const avatarId = step.avatarId || resolveStateAvatarId(step.stateKey, step.emo);
+    clearExplainStageTimers();
+    const explainStates = Array.isArray(step.explainStates) && step.explainStates.length > 0 ? step.explainStates : null;
+    const avatarId = step.avatarId || resolveStateAvatarId(explainStates ? explainStates[0] : step.stateKey, step.emo);
     const showcaseBaseUrl = getCurrentAvatarPreset().showcaseBaseUrl;
     seqCounter += 1;
 
@@ -768,9 +845,20 @@ function runSimulatedTurn(userText, steps) {
       media.preloadUrls([`${showcaseBaseUrl}/${nextStep.clip}`]);
     }
 
-    setStatusDisplay(step.emo, avatarId);
+    const applyExplainStage = (stageIdx) => {
+      const stageStateKey = explainStates[stageIdx];
+      const stageAvatarId = resolveStateAvatarId(stageStateKey, step.emo);
+      setStatusDisplay(step.emo, stageAvatarId);
+      els.fsmInspector.textContent = `cur=${stageAvatarId} · variant=${step.explainVariant} (${stageIdx + 1}/${explainStates.length}) · lipsync=musetalk1.5`;
+    };
+
+    if (explainStates) {
+      applyExplainStage(0);
+    } else {
+      setStatusDisplay(step.emo, avatarId);
+      els.fsmInspector.textContent = `cur=${avatarId} · lipsync=musetalk1.5`;
+    }
     els.latencyBadge.textContent = t('lipSyncTag');
-    els.fsmInspector.textContent = `cur=${avatarId} · lipsync=musetalk1.5`;
 
     if (step.tool) {
       appendMessage('tool', `⏱ ${t('toolStartMsg')}`);
@@ -807,6 +895,7 @@ function runSimulatedTurn(userText, steps) {
     const advanceToNext = () => {
       if (stepAdvanced || activeTurnId !== turnId) return;
       stepAdvanced = true;
+      clearExplainStageTimers();
       if (step.tool) {
         const nowStr = new Date().toLocaleTimeString(currentLang === 'en' ? 'en-US' : 'zh-CN');
         appendMessage('tool', `✓ ${t('toolDoneMsg').replace('{time}', nowStr)}`);
@@ -818,11 +907,22 @@ function runSimulatedTurn(userText, steps) {
     const fallbackToBaseClip = () => {
       if (fallbackTriggered || stepAdvanced || activeTurnId !== turnId) return;
       fallbackTriggered = true;
+      clearExplainStageTimers();
       els.latencyBadge.textContent = t('fallbackClipTag');
       els.fsmInspector.textContent = `cur=${avatarId} · fallback=base_clip`;
       media.setMockAvatar(avatarId, { immediate: true });
       streamTimers.push(setTimeout(advanceToNext, 4000));
     };
+
+    if (explainStates) {
+      for (let stageIdx = 1; stageIdx < explainStates.length; stageIdx += 1) {
+        const timerId = setTimeout(() => {
+          if (activeTurnId !== turnId || stepAdvanced || fallbackTriggered) return;
+          applyExplainStage(stageIdx);
+        }, stageIdx * EXPLAIN_SEGMENT_MS);
+        explainStageTimers.push(timerId);
+      }
+    }
 
     if (step.clip) {
       const clipUrl = `${showcaseBaseUrl}/${step.clip}`;
@@ -876,7 +976,7 @@ function matchLocalReply(userText) {
       ];
     }
     return [
-      { emo: 'explain', stateKey: 'explain', clip: 'en_quick_explain.mp4', chunks: ['[emo:explain] 💡 ', 'TalkAlive drives 9 natural motion clips with weighted gesture rotation, zero-leak streaming tag stripping, and instant barge-in.'] },
+      { emo: 'explain', stateKey: 'explain', explainScenario: 'quick_explain', clip: 'en_quick_explain.mp4', chunks: ['[emo:explain] 💡 ', 'TalkAlive drives 9 natural motion clips with weighted gesture rotation, zero-leak streaming tag stripping, and instant barge-in.'] },
     ];
   }
 
@@ -902,7 +1002,7 @@ function matchLocalReply(userText) {
     ];
   }
   return [
-    { emo: 'explain', stateKey: 'explain', clip: 'zh_quick_explain.mp4', chunks: ['[emo:explain] 💡 ', 'TalkAlive 用 9 态动作底片配合加权防重手势轮换，每段完整播完尾帧锚点再无缝衔接，同时支持毫秒级打断回待机。'] },
+    { emo: 'explain', stateKey: 'explain', explainScenario: 'quick_explain', clip: 'zh_quick_explain.mp4', chunks: ['[emo:explain] 💡 ', 'TalkAlive 用 9 态动作底片配合加权防重手势轮换，每段完整播完尾帧锚点再无缝衔接，同时支持毫秒级打断回待机。'] },
   ];
 }
 
@@ -1414,6 +1514,8 @@ async function bootstrap() {
         playingSpokenClip: Boolean(media?._isPlayingSpokenClip),
         currentAvatarId: media?.currentAvatarId,
         currentEmo: currentDisplayEmo,
+        explainVariantsEnabled: Boolean(preset.explainVariants),
+        lastExplainVariant,
         stateCount: Object.keys(manifest?.states || {}).length,
         videoSrc: activeVid?.dataset?.rawSrc || activeVid?.getAttribute('src') || '',
         videoMuted: activeVid?.muted ?? true,
