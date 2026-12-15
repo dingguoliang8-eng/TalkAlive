@@ -5,6 +5,7 @@
 ### **Talk with Real Motion — 让实时交互数字人真正“活”起来**
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-38bdf8.svg?style=flat-square)](LICENSE)
+[![CI](https://github.com/dingguoliang8-eng/TalkAlive/actions/workflows/ci.yml/badge.svg)](https://github.com/dingguoliang8-eng/TalkAlive/actions/workflows/ci.yml)
 [![Status](https://img.shields.io/badge/Status-0.x%20快速迭代中-f59e0b.svg?style=flat-square)](#-roadmap)
 [![Try Live Demo](https://img.shields.io/badge/在线试玩-零安装浏览器体验-0ea5e9.svg?style=flat-square&logo=googlechrome&logoColor=white)](https://dingguoliang8-eng.github.io/TalkAlive/)
 [![Pinokio](https://img.shields.io/badge/Pinokio-一键安装-a855f7.svg?style=flat-square)](#0-零安装浏览器试玩--pinokio-一键启动--ghcr-镜像)
@@ -27,7 +28,7 @@
 
 **TalkAlive** 是一款基于 **Apache-2.0** 协议的模块化实时交互数字人引擎。它将 **低延迟 WebRTC 口型同步推流**、**LLM 流式 `[emo:*]` 情绪动作编排** 与 **6 大显式白名单可插拔槽位** 彻底解耦：
 
-- 🌐 **[浏览器零安装在线试玩](https://dingguoliang8-eng.github.io/TalkAlive/)**：免 Python 后端、免 GPU、免 API Key，打开即测 9 态动作切换、`[emo:*]` 字幕实时净化与 `<50ms` 秒回待机打断。
+- 🌐 **[浏览器零安装在线试玩](https://dingguoliang8-eng.github.io/TalkAlive/)**：免 Python 后端、免 GPU、免 API Key，打开即测 9 态动作切换、`[emo:*]` 字幕实时净化、`<50ms` 秒回待机打断，并支持可选**纯前端 BYOK 自由对话**（浏览器直连 OpenAI / DeepSeek / OpenRouter / 本地 Ollama，Key 仅存内存不落盘）。
 - 💻 **普通 Windows / macOS / Linux 笔记本 60 秒零显卡冷启动**：免 GPU、免 API Key 即可跑通完整 Web 交互界面、9 态情绪编排与流式字幕净化。
 - 🚀 **一键切换 NVIDIA GPU 生产推流**：内置 MuseTalk 1.5 / Wav2Lip-256 / Wav2Lip-384 / QuickTalk 统一适配，RTX 4090 D 实测 **25fps 实时 WebRTC、首情绪响应 ~850ms、常驻显存 ~3.4 GB**。
 
@@ -342,6 +343,7 @@ flowchart LR
 
 - [x] **v0.1.x（早期预览 · 已作为 `v1.0.0` / `v1.1.0` Pre-release 归档）**：Windows / macOS / Linux 60 秒无卡冷启动 + Scheme A 9 态无缝动作编排 + 6 大可插拔槽位 + 5 修嘴后端适配 + 原生 1080p 极简 `avatar-pack` CLI/Skill 与视觉 Agent 审片闭环 + RTX 4090 D 连续有声实机验证
 - [x] **v0.2.0（零安装在线试玩、Pinokio 一键安装与 GHCR 镜像）**：纯静态浏览器在线试玩页（双缓冲零闪黑切态 + 16 条 RTX 4090 D MuseTalk 1.5 实拍有声口型演示）、Pinokio 一键安装脚本、多架构 GHCR Docker 镜像（`linux/amd64` / `linux/arm64`）及 `0.x` 统一发版体系
+- [x] **v0.2.1（VACE-14B / MiniMax H3、CI、Web 麦克风闭环与 BYOK 在线自由对话）**：新增 `Wan2.1-VACE-14B` 720p/73f 工作流与 `MiniMax H3 V2` 母包后端（#18）、补齐 GitHub Actions CI（Python 3.12 `pytest` + Node 22 状态机测试）、打通本地 Web UI `MediaRecorder` 录音 → `/api/v1/asr/transcribe` 语音闭环，并为 Live Demo 升级纯前端内存态 BYOK 自由对话与 `AbortController` 毫秒打断
 - [ ] **v0.3.x（二代强一致母包、声音克隆、全双工与推理加速）**：首尾帧强一致二代样例母包（Gen-2 Avatar Pack）、内置 `f5_tts` / `qwen3_tts` 声音克隆插件、浏览器端双工语音打断（VAD）、高清局部口型清晰度与推理加速（TensorRT / CUDA Graph 探索）
 - [ ] **v0.4.x+（二代白模管线与多形态架构升级）**：
   - [ ] **Blender Agent Skill + 3D 白模/灰模流水线**：支持固定机位、IK 脚底约束、面部 BlendShape 与统一时间轴 `Enter / Loop / Exit / Interrupt` 连续状态编排

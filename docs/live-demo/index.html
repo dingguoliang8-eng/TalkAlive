@@ -341,6 +341,195 @@
       color: var(--text);
     }
 
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .btn-byok-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      border: 1px solid var(--border-strong);
+      background: rgba(30, 41, 59, 0.55);
+      color: var(--text-soft);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 5px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s, border-color 0.15s;
+    }
+
+    .btn-byok-toggle:hover,
+    .btn-byok-toggle.open {
+      background: var(--sky-dim);
+      border-color: rgba(56, 189, 248, 0.45);
+      color: var(--sky-bright);
+    }
+
+    .btn-byok-toggle.active {
+      background: var(--emerald-dim);
+      border-color: rgba(52, 211, 153, 0.5);
+      color: #6ee7b7;
+      font-weight: 600;
+    }
+
+    .byok-drawer {
+      border-bottom: 1px solid var(--border);
+      background: rgba(2, 6, 23, 0.84);
+      padding: 12px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .byok-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--text-soft);
+    }
+
+    .byok-presets {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .btn-preset {
+      border: 1px solid var(--border-strong);
+      background: rgba(30, 41, 59, 0.7);
+      color: var(--text-soft);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 9px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
+    }
+
+    .btn-preset:hover {
+      background: var(--sky-dim);
+      border-color: rgba(56, 189, 248, 0.45);
+      color: var(--sky-bright);
+    }
+
+    .byok-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 8px;
+    }
+
+    @media (min-width: 640px) {
+      .byok-grid {
+        grid-template-columns: 1.4fr 1fr 1fr;
+      }
+    }
+
+    .byok-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .byok-field label {
+      font-size: 11px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .byok-field input {
+      width: 100%;
+      background: rgba(15, 23, 42, 0.92);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 7px 9px;
+      color: var(--text);
+      font-size: 12px;
+      font-family: var(--mono);
+      outline: none;
+    }
+
+    .byok-field input:focus {
+      border-color: var(--sky);
+    }
+
+    .byok-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .byok-note {
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+
+    .byok-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .btn-byok-apply {
+      border: 0;
+      background: var(--emerald);
+      color: #03111c;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 6px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    .btn-byok-apply:hover {
+      filter: brightness(1.08);
+    }
+
+    .btn-byok-reset {
+      border: 1px solid var(--border-strong);
+      background: rgba(30, 41, 59, 0.7);
+      color: var(--text-soft);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    .btn-byok-reset:hover {
+      background: rgba(51, 65, 85, 0.9);
+      color: var(--text);
+    }
+
+    .btn-inline-fallback {
+      display: inline-block;
+      margin-left: 8px;
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      background: var(--sky-dim);
+      color: var(--sky-bright);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    .btn-inline-fallback:hover {
+      background: rgba(56, 189, 248, 0.25);
+    }
+
     .btn-dev-toggle {
       display: inline-flex;
       align-items: center;
@@ -758,10 +947,16 @@
       <section class="chat-panel">
         <div class="chat-topbar">
           <h2 id="chatPanelTitle" class="chat-heading">和她聊两句，看实时表情与毫秒级打断</h2>
-          <button id="devToggleBtn" type="button" class="btn-dev-toggle" aria-expanded="false">
-            <span id="devToggleLabel">开发者透视</span>
-            <span id="devToggleCaret">▾</span>
-          </button>
+          <div class="topbar-actions">
+            <button id="byokToggleBtn" type="button" class="btn-byok-toggle" aria-expanded="false">
+              <span id="byokToggleLabel">🔑 BYOK 自由对话</span>
+              <span id="byokToggleCaret">▾</span>
+            </button>
+            <button id="devToggleBtn" type="button" class="btn-dev-toggle" aria-expanded="false">
+              <span id="devToggleLabel">开发者透视</span>
+              <span id="devToggleCaret">▾</span>
+            </button>
+          </div>
         </div>
 
         <div class="scenario-bar">
@@ -769,6 +964,44 @@
           <button id="quickHappyBtn" type="button" class="btn-scenario" data-prompt-key="happy">😊 夸夸我</button>
           <button id="quickTimeBtn" type="button" class="btn-scenario" data-prompt-key="time">🕒 查一下时间</button>
           <button id="quickExplainBtn" type="button" class="btn-scenario" data-prompt-key="explain">💡 聊聊原理</button>
+        </div>
+
+        <!-- Collapsed by default: Pure-Frontend BYOK Free Chat Settings (Memory-Only) -->
+        <div id="byokDrawer" class="byok-drawer hidden">
+          <div class="byok-header">
+            <span id="byokDrawerTitle">纯前端 BYOK 自由对话（浏览器直连 OpenAI 兼容接口）</span>
+            <div class="byok-presets" role="group" aria-label="BYOK Provider Presets">
+              <button type="button" class="btn-preset" data-preset="openai">OpenAI</button>
+              <button type="button" class="btn-preset" data-preset="deepseek">DeepSeek</button>
+              <button type="button" class="btn-preset" data-preset="openrouter">OpenRouter</button>
+              <button type="button" class="btn-preset" data-preset="ollama">Ollama</button>
+            </div>
+          </div>
+
+          <div class="byok-grid">
+            <div class="byok-field">
+              <label for="byokBaseUrl" id="byokBaseUrlLabel">Base URL</label>
+              <input id="byokBaseUrl" type="url" placeholder="https://api.openai.com/v1" autocomplete="off" spellcheck="false" />
+            </div>
+            <div class="byok-field">
+              <label for="byokModel" id="byokModelLabel">Model</label>
+              <input id="byokModel" type="text" placeholder="gpt-4o-mini" autocomplete="off" spellcheck="false" />
+            </div>
+            <div class="byok-field">
+              <label for="byokApiKey" id="byokApiKeyLabel">API Key（本地 Ollama 可留空）</label>
+              <input id="byokApiKey" type="password" placeholder="sk-..." autocomplete="off" spellcheck="false" />
+            </div>
+          </div>
+
+          <div class="byok-footer">
+            <span id="byokPrivacyNote" class="byok-note">
+              🔒 API Key 仅存当前页面内存变量，绝不写入 localStorage / Cookie，也不经任何第三方中转。
+            </span>
+            <div class="byok-actions">
+              <button id="byokDisableBtn" type="button" class="btn-byok-reset">切回预设演练</button>
+              <button id="byokApplyBtn" type="button" class="btn-byok-apply">启用 BYOK</button>
+            </div>
+          </div>
         </div>
 
         <!-- Collapsed by default: Raw vs Sanitized Stream + 9-State Clip Switcher -->

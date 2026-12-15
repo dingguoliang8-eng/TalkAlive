@@ -5,6 +5,7 @@
 ### **Talk with Real Motion — Modular Real-Time Digital Human Runtime**
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-38bdf8.svg?style=flat-square)](LICENSE)
+[![CI](https://github.com/dingguoliang8-eng/TalkAlive/actions/workflows/ci.yml/badge.svg)](https://github.com/dingguoliang8-eng/TalkAlive/actions/workflows/ci.yml)
 [![Status](https://img.shields.io/badge/Status-Active%200.x%20Development-f59e0b.svg?style=flat-square)](#-roadmap)
 [![Try Live Demo](https://img.shields.io/badge/Try%20Live%20Demo-In%20Browser-0ea5e9.svg?style=flat-square&logo=googlechrome&logoColor=white)](https://dingguoliang8-eng.github.io/TalkAlive/)
 [![Pinokio](https://img.shields.io/badge/Pinokio-1--Click%20Install-a855f7.svg?style=flat-square)](#0-try-in-browser-zero-install-or-1-click-install-via-pinokio--prebuilt-docker)
@@ -27,7 +28,7 @@
 
 **TalkAlive** is an **Apache-2.0** modular real-time interactive digital human engine that cleanly decouples **low-latency WebRTC lip-sync streaming**, **LLM-driven `[emo:*]` emotion choreography**, and **6 explicit-allowlist pluggable module slots**:
 
-- 🌐 **[Try Live Demo in Browser](https://dingguoliang8-eng.github.io/TalkAlive/)**: Zero install, zero Python backend, zero GPU — test 9-state motion switching, `[emo:*]` subtitle sanitization, and `<50ms` barge-in directly in your browser.
+- 🌐 **[Try Live Demo in Browser](https://dingguoliang8-eng.github.io/TalkAlive/)**: Zero install, zero Python backend, zero GPU — test 9-state motion switching, `[emo:*]` subtitle sanitization, `<50ms` barge-in, and optional **pure-frontend BYOK free chat** (direct browser SSE to OpenAI / DeepSeek / OpenRouter / local Ollama, memory-only API key).
 - 💻 **60-Second Zero-GPU Quickstart**: Run the full interactive web console, 9-state motion choreography, and streaming subtitle sanitizer on any Windows / macOS / Linux laptop with zero GPU and no API key.
 - 🚀 **Seamless Switch to NVIDIA GPU Streaming**: Unified adapters for MuseTalk 1.5, Wav2Lip-256/384, and QuickTalk — verified on RTX 4090 D at **25fps live WebRTC, ~850ms first-emotion latency, and ~3.4 GB steady VRAM**.
 
@@ -342,6 +343,7 @@ flowchart LR
 
 - [x] **v0.1.x (Early Preview · archived as `v1.0.0` / `v1.1.0` pre-releases)**: 60s zero-GPU quickstart (Windows / macOS / Linux), Scheme A 9-state choreography, 6 pluggable slots, 5 lip-sync adapters, minimalist 1080p `avatar-pack` CLI/Skill + visual-Agent review loop, RTX 4090 D seamless audiovisual verification
 - [x] **v0.2.0 (Zero-Install Live Demo, Pinokio & GHCR Release)**: Browser-based zero-backend Live Demo with zero-flash double-buffered playback and 16 RTX 4090 D MuseTalk 1.5 lip-synced audiovisual clips, Pinokio 1-click installer, multi-arch GHCR Docker image (`linux/amd64`, `linux/arm64`), and unified `0.x` release alignment
+- [x] **v0.2.1 (VACE-14B / MiniMax H3, CI, Web Mic Loop & BYOK Live Demo)**: `Wan2.1-VACE-14B` 720p/73f workflow + `MiniMax H3 V2` avatar-pack provider (#18), GitHub Actions CI (`pytest` on Python 3.12 + `node --test` on Node.js 22), local Web UI `MediaRecorder` microphone-to-`/api/v1/asr/transcribe` voice loop, and pure-frontend memory-only BYOK free chat in Live Demo with `AbortController` instant barge-in
 - [ ] **v0.3.x (Gen-2 Avatar Pack, Voice Cloning, Full-Duplex & Acceleration)**: High-consistency first/last-frame-locked Gen-2 avatar pack, built-in `f5_tts` / `qwen3_tts` voice cloning plugins, full-duplex browser VAD barge-in, sharper localized lip-sync & inference acceleration (TensorRT / CUDA Graph)
 - [ ] **v0.4.x+ (Gen-2 White-Model Pipeline & Multi-Form Architecture)**:
   - [ ] **Blender Agent Skill + 3D White/Gray Model Pipeline**: Fixed camera, IK foot anchoring, facial BlendShapes, and continuous `Enter / Loop / Exit / Interrupt` timeline choreography
