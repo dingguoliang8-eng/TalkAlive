@@ -33,7 +33,7 @@ const AVATAR_PRESETS = {
     assetBaseUrl: './assets/demo-avatar-male',
     showcaseBaseUrl: './assets/demo-avatar-male/showcase',
     manifestUrl: './assets/demo-avatar-male/manifest.json',
-    explainVariants: false,
+    explainVariants: true,
     voices: {
       zh: 'zh-CN-YunxiNeural',
       en: 'en-US-GuyNeural',

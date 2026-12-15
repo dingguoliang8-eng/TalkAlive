@@ -32,11 +32,11 @@ def test_build_live_demo_packages_all_nine_states(tmp_path: Path) -> None:
         assert clip_path.is_file(), f"Missing clip for {state_key}: {clip_path}"
 
     showcase_clips = summary.get("showcase_clips", [])
-    assert len(showcase_clips) >= 16
+    assert len(showcase_clips) == 24
     for clip_name in showcase_clips:
         assert (out_dir / "assets" / "demo-avatar" / "showcase" / clip_name).is_file()
 
-    # Male 9-state pack + 16 spoken showcase clips must also be bundled alongside default female pack
+    # Male V2 9-state pack + 24 spoken showcase clips (incl. 3x explain variants) must also be bundled alongside default female pack
     assert "female" in summary["avatars"] and "male" in summary["avatars"]
     male_manifest_path = out_dir / "assets" / "demo-avatar-male" / "manifest.json"
     assert male_manifest_path.is_file()
@@ -49,9 +49,9 @@ def test_build_live_demo_packages_all_nine_states(tmp_path: Path) -> None:
     male_showcase_src_clips = sorted(
         p.name for p in (REPO_ROOT / "assets" / "demo-avatar-male" / "showcase").glob("*.mp4")
     )
-    assert len(male_showcase_src_clips) == 16
+    assert len(male_showcase_src_clips) == 24
     male_showcase_clips = summary["avatars"]["male"].get("showcase_clips", [])
-    assert len(male_showcase_clips) == 16
+    assert len(male_showcase_clips) == 24
     assert male_showcase_clips == male_showcase_src_clips
     for clip_name in male_showcase_clips:
         assert (out_dir / "assets" / "demo-avatar-male" / "showcase" / clip_name).is_file()
@@ -217,14 +217,14 @@ def test_live_demo_dual_avatar_switcher_and_male_showcase_packaging(tmp_path: Pa
     gitignore = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
     assert "!assets/demo-avatar-male/showcase/*.mp4" in gitignore
 
-    # Verify female (24 clips with 3x explain variants) and male (16 single-clip showcase) are packaged cleanly
+    # Verify both female and male (24 clips each with 3x explain variants) are packaged cleanly
     female_sc = sorted(p.name for p in (out_dir / "assets" / "demo-avatar" / "showcase").glob("*.mp4"))
     male_sc = sorted(p.name for p in (out_dir / "assets" / "demo-avatar-male" / "showcase").glob("*.mp4"))
     assert len(female_sc) == 24
-    assert len(male_sc) == 16
+    assert len(male_sc) == 24
 
 
-def test_live_demo_female_explain_variants_and_zero_404_references(tmp_path: Path) -> None:
+def test_live_demo_dual_avatar_explain_variants_and_zero_404_references(tmp_path: Path) -> None:
     out_dir = tmp_path / "_site"
     summary = build_live_demo(out_dir, repo_root=REPO_ROOT)
 
@@ -251,27 +251,28 @@ def test_live_demo_female_explain_variants_and_zero_404_references(tmp_path: Pat
         for scenario in ("quick_explain", "rehearsal_2_explain")
         for variant in ("v1", "v2", "v3")
     ]
-    removed_female_legacy_clips = [
+    removed_legacy_clips = [
         "zh_rehearsal_2_explain.mp4",
         "en_rehearsal_2_explain.mp4",
         "zh_quick_explain.mp4",
         "en_quick_explain.mp4",
     ]
 
-    expected_female = sorted(expected_shared_non_explain + expected_explain_variants)
-    expected_male = sorted(expected_shared_non_explain + removed_female_legacy_clips)
+    expected_all_24 = sorted(expected_shared_non_explain + expected_explain_variants)
 
-    assert female_files == expected_female
-    assert summary["avatars"]["female"]["showcase_clips"] == expected_female
-    for legacy_clip in removed_female_legacy_clips:
-        assert not (female_dir / legacy_clip).exists(), f"Legacy single-action clip should be removed: {legacy_clip}"
-
-    assert male_files == expected_male
-    assert summary["avatars"]["male"]["showcase_clips"] == expected_male
+    assert female_files == expected_all_24
+    assert summary["avatars"]["female"]["showcase_clips"] == expected_all_24
+    assert male_files == expected_all_24
+    assert summary["avatars"]["male"]["showcase_clips"] == expected_all_24
+    for avatar_label, showcase_dir in (("female", female_dir), ("male", male_dir)):
+        for legacy_clip in removed_legacy_clips:
+            assert not (showcase_dir / legacy_clip).exists(), (
+                f"Legacy single-action clip should be removed for {avatar_label}: {legacy_clip}"
+            )
 
     js = (out_dir / "live-demo.js").read_text(encoding="utf-8")
-    assert "explainVariants: true" in js
-    assert "explainVariants: false" in js
+    assert js.count("explainVariants: true") == 2
+    assert "explainVariants: false" not in js
     assert "EXPLAIN_VARIANT_SEQUENCES" in js
     assert "['explain_base', 'explain_left', 'explain']" in js
     assert "['explain_left', 'explain_right', 'explain_base']" in js
@@ -322,11 +323,12 @@ return {
 const api = new Function(harness)();
 
 if (api.AVATAR_PRESETS.female.explainVariants !== true) throw new Error('female.explainVariants must be true');
-if (api.AVATAR_PRESETS.male.explainVariants !== false) throw new Error('male.explainVariants must be false');
+if (api.AVATAR_PRESETS.male.explainVariants !== true) throw new Error('male.explainVariants must be true');
 
 // Verify preload clip lists exist on disk with zero 404s for both avatars and both languages
 for (const [avatarKey, folder] of [['female', 'demo-avatar'], ['male', 'demo-avatar-male']]) {
   const diskSet = new Set(fs.readdirSync(path.join(outDir, 'assets', folder, 'showcase')).filter((f) => f.endsWith('.mp4')));
+  if (diskSet.size !== 24) throw new Error(`Expected 24 clips on disk for ${avatarKey}, got ${diskSet.size}`);
   const requested = new Set();
   for (const lang of ['zh', 'en']) {
     for (const f of api.getShowcaseClipsForLanguage(lang, avatarKey)) {
@@ -341,33 +343,39 @@ for (const [avatarKey, folder] of [['female', 'demo-avatar'], ['male', 'demo-ava
   }
 }
 
-// Verify non-repeating random rotation for female across both scenarios
-for (const scenario of ['rehearsal_2_explain', 'quick_explain']) {
-  let prev = '';
-  const seen = new Set();
-  for (let i = 0; i < 60; i += 1) {
-    const v = api.pickExplainVariant(scenario, 'female');
-    if (!['v1', 'v2', 'v3'].includes(v)) throw new Error(`Invalid variant: ${v}`);
-    if (v === prev) throw new Error(`Consecutive duplicate variant ${v} for ${scenario} at step ${i}`);
-    if (api.getLastVariant() !== v) throw new Error('lastExplainVariant not updated');
-    prev = v;
-    seen.add(v);
+// Verify non-repeating random rotation for both female and male across both scenarios
+for (const avatarKey of ['female', 'male']) {
+  for (const scenario of ['rehearsal_2_explain', 'quick_explain']) {
+    let prev = '';
+    const seen = new Set();
+    for (let i = 0; i < 60; i += 1) {
+      const v = api.pickExplainVariant(scenario, avatarKey);
+      if (!['v1', 'v2', 'v3'].includes(v)) throw new Error(`Invalid variant for ${avatarKey}: ${v}`);
+      if (v === prev) throw new Error(`Consecutive duplicate variant ${v} for ${avatarKey}/${scenario} at step ${i}`);
+      if (api.getLastVariant() !== v) throw new Error('lastExplainVariant not updated');
+      prev = v;
+      seen.add(v);
+    }
+    if (seen.size < 3) throw new Error(`Expected all 3 variants covered for ${avatarKey}/${scenario}, got ${[...seen].join(',')}`);
   }
-  if (seen.size < 3) throw new Error(`Expected all 3 variants covered for ${scenario}, got ${[...seen].join(',')}`);
 }
 
-// Verify resolveTurnSteps resolves female to variant clip + 3-state sequence and male to legacy single clip
-for (const lang of ['zh', 'en']) {
-  const fSteps = api.resolveTurnSteps([{ emo: 'explain', stateKey: 'explain_base', explainScenario: 'rehearsal_2_explain', clip: `${lang}_rehearsal_2_explain.mp4` }], lang, 'female');
-  const fClip = fSteps[0].clip;
-  if (!/^((zh|en)_rehearsal_2_explain_v[123]\.mp4)$/.test(fClip)) throw new Error(`Unexpected female clip: ${fClip}`);
-  if (!Array.isArray(fSteps[0].explainStates) || fSteps[0].explainStates.length !== 3) throw new Error('Missing 3-state explainStates');
-  if (!fs.existsSync(path.join(outDir, 'assets', 'demo-avatar', 'showcase', fClip))) throw new Error(`Missing female clip on disk: ${fClip}`);
-
-  const mSteps = api.resolveTurnSteps([{ emo: 'explain', stateKey: 'explain_base', explainScenario: 'rehearsal_2_explain', clip: `${lang}_rehearsal_2_explain.mp4` }], lang, 'male');
-  if (mSteps[0].clip !== `${lang}_rehearsal_2_explain.mp4`) throw new Error(`Unexpected male clip: ${mSteps[0].clip}`);
-  if (mSteps[0].explainStates !== null) throw new Error('Male should not have explainStates when explainVariants=false');
-  if (!fs.existsSync(path.join(outDir, 'assets', 'demo-avatar-male', 'showcase', mSteps[0].clip))) throw new Error(`Missing male clip on disk: ${mSteps[0].clip}`);
+// Verify resolveTurnSteps resolves both female and male to variant clip + 3-state sequence
+for (const [avatarKey, folder] of [['female', 'demo-avatar'], ['male', 'demo-avatar-male']]) {
+  for (const lang of ['zh', 'en']) {
+    for (const scenario of ['rehearsal_2_explain', 'quick_explain']) {
+      const steps = api.resolveTurnSteps([{ emo: 'explain', stateKey: 'explain_base', explainScenario: scenario, clip: `${lang}_${scenario}.mp4` }], lang, avatarKey);
+      const clip = steps[0].clip;
+      const re = new RegExp(`^${lang}_${scenario}_v[123]\\.mp4$`);
+      if (!re.test(clip)) throw new Error(`Unexpected ${avatarKey} clip: ${clip}`);
+      if (!Array.isArray(steps[0].explainStates) || steps[0].explainStates.length !== 3) {
+        throw new Error(`Missing 3-state explainStates for ${avatarKey}`);
+      }
+      if (!fs.existsSync(path.join(outDir, 'assets', folder, 'showcase', clip))) {
+        throw new Error(`Missing ${avatarKey} clip on disk: ${clip}`);
+      }
+    }
+  }
 }
 """
     res = subprocess.run(
