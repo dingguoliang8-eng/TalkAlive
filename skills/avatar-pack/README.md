@@ -2,35 +2,40 @@
 
 `skills/avatar-pack` is TalkAlive's **model-agnostic 9-state digital human foundation pack**:
 
-- **Official Golden Presets (1-Photo Reproducible)**: Locked, tested presets for both **local open-source GPU (`Wan2.1-VACE-14B` + `LightX2V` 4-step, `720×1280`, `73f` 4n+1 → `76f @ 25fps`)** and **managed cloud API (`MiniMax H3 API`, `intl`/`cn`, native `first_frame` + `last_frame` lock)** so external users can swap in 1 compliant half-body/chest-up vertical photo and reproduce a working real-time avatar pack.
-- **Open Provider Benchmarking**: Standard `VideoGenProvider` Protocol, `http_template` gateway adapter, and zero-cost `local_import` let you plug in and benchmark any open-source or commercial video generation model while reusing the same 9-state prompt spec, real-dynamic-`idle`-first pipeline, deterministic `ffprobe` / lossless-splice QA gates, and multimodal visual-Agent review loop.
+- **Verified & Recommended Route (1-Photo Reproducible)**: Currently the **only visually verified recommended generation route** is **`Google Omni 1.2 Flash`** (Google Flow Frames / Vertex AI, start/end same-image hard lock, `4s / 9:16`, used to build TalkAlive's official female 9-state Demo), packaged directly via `examples/project.local_import.yaml`.
+- **Experimental / Community Extensible Ecosystem**: Standard `VideoGenProvider` Protocol, `http_template` gateway adapter, and zero-cost `local_import` let you plug in and benchmark any open-source or commercial video generation model while reusing the same 9-state prompt spec, real-dynamic-`idle`-first pipeline, deterministic `ffprobe` / lossless-splice QA gates, and multimodal visual-Agent review loop. Experimental reference specs (`examples/project.wan_vace.yaml`, `examples/project.minimax_h3.yaml`) are kept for benchmarking and are **pending final visual verification**.
 
 - Full Chinese/bilingual specification, appearance whitelist / accessory blacklist, and visual-Agent review workflow: see [SKILL.md](./SKILL.md).
 
-## Video Generation Model Matrix (Open-Source + Commercial)
+## Video Generation Model Matrix (Verified vs. Experimental / Community Extensible)
 
-### Open-Source Local GPU
-
-| Model | Status | Start/End Lock | Pose Control | VRAM / Hardware | License Boundary |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **`Wan2.1-VACE-14B` (+ LightX2V 4-step)** | **Built-in Golden Preset** (`examples/project.wan_vace.yaml`) | Yes (`src_mask` hard lock) | Yes (DWPose + zero-pose mannequin) | 48–80 GB VRAM (or offload) | **Apache-2.0** |
-| **`Wan2.2-VACE-Fun-A14B`** | Active validation | Yes (VACE conditioning) | Yes (pose / depth / control video) | 48–80 GB VRAM (MoE) | **Apache-2.0** |
-| **`LTX-2 / LTX-2.5 (22B)`** | Active validation | Yes (keyframe conditioning) | Optional Control / LoRA | 24–48 GB+ VRAM | Community license (free `< $10M` annual revenue) |
-| **`MiniMax-H3 Open Weights (FL2VA / Ref2VA)`** | Active validation | Yes (FL2VA) | Prompt + reference conditioning | 48–80 GB+ VRAM | Community license (regional restrictions apply) |
-| **`HunyuanVideo 1.5`** | Extensible via `http_template` / custom Provider / `local_import` | Workflow-dependent | Plugin-dependent | 24–48 GB+ VRAM | Community license (regional restrictions apply) |
-
-### Commercial Cloud / Hosted Models
+### Verified & Recommended
 
 | Model / Gateway | Status | Start/End Lock | Access / API Requirement | Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| **`Google Omni 1.2 Flash` (Google Flow Frames / Vertex AI)** | **Verified End-to-End · Official Female 9-State Demo Model** (one-click pack via `local_import` / `http_template`, see `examples/project.local_import.yaml`) | Native start/end same-image hard lock (Google Flow Frames mode 3–10s; official sample `4s / 9:16`) | Google Flow / Vertex AI | Proven reference route behind `assets/demo-avatar/` |
-| **`MiniMax H3 API`** | **Built-in Golden Preset** (`examples/project.minimax_h3.yaml`) | Native `first_frame` + `last_frame` | `MINIMAX_API_KEY` | `intl` (`api.minimax.io`) & `cn` (`api.minimax.cn`) |
-| **`Kling 2.6 / 3.0`** | Extensible via `http_template` / custom Provider / `local_import` | Native `image` + `image_tail` | Kling API Key | Supports first/last frame transitions |
-| **`Google Veo 3.1`** | Extensible via `http_template` / custom Provider / `local_import` | Native start/end frame (Gemini API / Vertex AI) | Gemini API Key or GCP Vertex AI | Managed cloud I2V |
-| **`Seedance 2.0 / 2.5`** | Extensible via `http_template` / custom Provider / `local_import` | Start/end frame (Volcengine Ark / BytePlus) | Ark / BytePlus API Key | Managed cloud I2V |
-| **`Alibaba Wan 2.5 / 2.6 KF2V`** | Extensible via `http_template` / custom Provider / `local_import` | Native KF2V start/end lock (DashScope) | DashScope API Key | Managed cloud I2V |
-| **`Runway Gen-4.5 / Act-Two`** | Extensible via `http_template` / custom Provider / `local_import` | Keyframe / Act-Two performance transfer | Runway API Key | Performance & I2V API |
-| **`fal.ai` / `Replicate`** | Extensible via `http_template` / custom Provider / `local_import` | Upstream model dependent | Gateway API Key | Unified multi-model gateways |
+| **`Google Omni 1.2 Flash` (Google Flow Frames / Vertex AI)** | **Verified & Recommended · Official Female 9-State Demo Model** (one-click pack via `local_import` / `http_template`, see `examples/project.local_import.yaml`) | Native start/end same-image hard lock (Google Flow Frames mode 3–10s; official sample `4s / 9:16`) | Google Flow / Vertex AI | Proven reference route behind `assets/demo-avatar/` |
+
+### Experimental / Community Extensible — Open-Source Local GPU *(Pending Final Visual Verification)*
+
+| Model | Status | Start/End Lock | Pose Control | VRAM / Hardware | License Boundary |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`Wan2.1-VACE-14B` (+ LightX2V 4-step)** | **Experimental** (`examples/project.wan_vace.yaml`, pending final visual verification) | Yes (`src_mask` hard lock) | Yes (DWPose + zero-pose mannequin) | 48–80 GB VRAM (or offload) | **Apache-2.0** |
+| **`Wan2.2-VACE-Fun-A14B`** | Experimental / active validation | Yes (VACE conditioning) | Yes (pose / depth / control video) | 48–80 GB VRAM (MoE) | **Apache-2.0** |
+| **`LTX-2 / LTX-2.5 (22B)`** | Experimental / active validation | Yes (keyframe conditioning) | Optional Control / LoRA | 24–48 GB+ VRAM | Community license (free `< $10M` annual revenue) |
+| **`MiniMax-H3 Open Weights (FL2VA / Ref2VA)`** | Experimental / active validation | Yes (FL2VA) | Prompt + reference conditioning | 48–80 GB+ VRAM | Community license (regional restrictions apply) |
+| **`HunyuanVideo 1.5`** | Community extensible (`http_template` / custom Provider / `local_import`) | Workflow-dependent | Plugin-dependent | 24–48 GB+ VRAM | Community license (regional restrictions apply) |
+
+### Experimental / Community Extensible — Commercial Cloud / Hosted Models *(Pending Final Visual Verification)*
+
+| Model / Gateway | Status | Start/End Lock | Access / API Requirement | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| **`MiniMax H3 API`** | **Experimental** (`examples/project.minimax_h3.yaml`, pending final visual verification) | Native `first_frame` + `last_frame` | `MINIMAX_API_KEY` | `intl` (`api.minimax.io`) & `cn` (`api.minimax.cn`) |
+| **`Kling 2.6 / 3.0`** | Community extensible (`http_template` / custom Provider / `local_import`) | Native `image` + `image_tail` | Kling API Key | Supports first/last frame transitions |
+| **`Google Veo 3.1`** | Community extensible (`http_template` / custom Provider / `local_import`) | Native start/end frame (Gemini API / Vertex AI) | Gemini API Key or GCP Vertex AI | Managed cloud I2V |
+| **`Seedance 2.0 / 2.5`** | Community extensible (`http_template` / custom Provider / `local_import`) | Start/end frame (Volcengine Ark / BytePlus) | Ark / BytePlus API Key | Managed cloud I2V |
+| **`Alibaba Wan 2.5 / 2.6 KF2V`** | Community extensible (`http_template` / custom Provider / `local_import`) | Native KF2V start/end lock (DashScope) | DashScope API Key | Managed cloud I2V |
+| **`Runway Gen-4.5 / Act-Two`** | Community extensible (`http_template` / custom Provider / `local_import`) | Keyframe / Act-Two performance transfer | Runway API Key | Performance & I2V API |
+| **`fal.ai` / `Replicate`** | Community extensible (`http_template` / custom Provider / `local_import`) | Upstream model dependent | Gateway API Key | Unified multi-model gateways |
 
 - **Real dynamic `idle` by default**: Both cloud generation (`avatar-pack videos`) and `local_import` (`use_imported_idle: true` by default) prioritize a real animated `idle` clip with natural blinking and breathing. Falling back to 2D static `synth_idle` is explicitly flagged as `idle_source: "synth_idle_fallback"` with loud warnings in CLI stderr, `build_report`, and `qa/qa_report.json`.
 - **Source-photo `precheck` framing guidance**: Run `avatar-pack precheck <photo.png>` before generating to verify 9:16 portrait orientation, minimum resolution (`>= 720×1280`, recommended `1080×1920`), and half-body/chest-up framing (avoid distant full-body tiny-face shots that cause MuseTalk lip-sync blur).
@@ -60,7 +65,13 @@ MiniMax V2 uses `768P` in the example. `MiniMax-H3` supports `480P`, `768P`, and
 pip install -e ./skills/avatar-pack
 avatar-pack doctor
 
-# Option A: Local Wan2.1-VACE-14B (720x1280, 73f @ 24fps -> 76f @ 25fps)
+# Verified Recommended Route: Google Omni 1.2 Flash (or any start/end-locked 1080p/96f clips via local_import)
+avatar-pack build --spec ./skills/avatar-pack/examples/project.local_import.yaml
+avatar-pack verify --pack-dir ./dist/demo_v1 --prefix demo
+avatar-pack verify-adapter --pack-dir ./dist/demo_v1 --avatar-id demo --engine musetalk
+avatar-pack bake --pack-dir ./dist/demo_v1 --avatar-id demo --engine musetalk --dry-run
+
+# Experimental (pending final visual verification): Local Wan2.1-VACE-14B (720x1280, 73f @ 24fps -> 76f @ 25fps)
 python -m pip install -r skills/avatar-pack/scripts/wan_vace/requirements.txt
 python scripts/download_weights.py --engine wan-vace-14b
 python scripts/download_weights.py --engine dwpose
@@ -68,16 +79,10 @@ python skills/avatar-pack/scripts/wan_vace/run_vace_9states.py --character-id de
 avatar-pack doctor --spec ./skills/avatar-pack/examples/project.wan_vace.yaml
 avatar-pack build --spec ./skills/avatar-pack/examples/project.wan_vace.yaml
 
-# Option B: Cloud MiniMax H3 API (async submit -> poll -> download -> build)
+# Experimental (pending final visual verification): Cloud MiniMax H3 API
 export MINIMAX_API_KEY="your-minimax-api-key"
 avatar-pack doctor --spec ./skills/avatar-pack/examples/project.minimax_h3.yaml
 avatar-pack images --spec ./skills/avatar-pack/examples/project.minimax_h3.yaml
 avatar-pack videos --spec ./skills/avatar-pack/examples/project.minimax_h3.yaml
 avatar-pack build  --spec ./skills/avatar-pack/examples/project.minimax_h3.yaml
-
-# Option C: Generic local import (1080x1920, 96f @ 24fps -> 100f @ 25fps; used to package the official Google Omni 1.2 Flash 9-state Demo)
-avatar-pack build --spec ./skills/avatar-pack/examples/project.local_import.yaml
-avatar-pack verify --pack-dir ./dist/demo_v1 --prefix demo
-avatar-pack verify-adapter --pack-dir ./dist/demo_v1 --avatar-id demo --engine musetalk
-avatar-pack bake --pack-dir ./dist/demo_v1 --avatar-id demo --engine musetalk --dry-run
 ```

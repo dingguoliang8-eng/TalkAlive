@@ -113,60 +113,54 @@ llm:
 
 ## 3. 用 `skills/avatar-pack` 制作并替换自己的数字人底片包
 
-TalkAlive 内置插件化 9 态制包工具 `skills/avatar-pack`，内置 **BT.709 显式色域编码（`CRF=8`）**、**10 帧余弦 `seamlock` 与端色对齐**、以及 **真动态 `idle` 优先**（缺失时才降级 `synth_idle`）。
+> **完整保姆级教程（含 AI Agent 一句话自动制包模板、照片合规对照表、无卡 Mock 预览替换与避坑 FAQ）请直接阅读**：[**`docs/avatar-pack-guide.md`**](avatar-pack-guide.md)（[English](avatar-pack-guide_en.md)）。
 
-### 步骤 1：安装工具并做环境体检
+TalkAlive 内置模型无关的 9 态数字人基座包与 AI Skill `skills/avatar-pack`，内置 **`precheck` 源图构图自检**、**真动态 `idle` 呼吸片默认优先**（拒绝静态“纸片人”，若缺失会显式触发 `synth_idle_fallback` 告警）、**BT.709 显式色域编码（`CRF=8`）**、**10 帧余弦 `seamlock`** 与 **12 段无损直拼 + 视觉 Agent 审片闭环**。
+
+### 步骤 1：安装工具并校验单张源照片（`precheck`）
 
 ```bash
 pip install -e ./skills/avatar-pack
 avatar-pack doctor
+avatar-pack precheck ./my_photo.png --mode photo
 ```
 
-### 步骤 2：准备 9 态素材与配置文件
+源照片须为 **9:16 竖屏半身/胸像中近景**（`>= 720×1280`，推荐 `1080×1920` 且人脸宽 `>= 384px`、闭唇直视镜头、裸手腕无饰品；切勿使用远景全身小脸照）。
 
-将你的 9 态源视频（1080×1920 竖屏，建议人物脸宽 ≥ 384px 保证口型高清）放到本地目录（例如 `./my_raw_clips/`）：
-- 必选 8 个动作态：`welcome.mp4`、`thinking.mp4`、`explain_base.mp4`、`explain_left.mp4`、`explain_right.mp4`、`explain.mp4`、`happy.mp4`、`nod.mp4`
-- 强烈推荐提供第 9 态真动态待机：`idle.mp4`（存在时 `manifest.json` 记录 `source_kind: "raw_dynamic_idle"`，观感远胜静态呼吸合成）
+### 步骤 2：生成 9 态底片（务必含真动态 `idle`）
 
-复制示例规范并修改 `character_id` 与 `import_dir`：
+- **路线 1（唯一官方已实测验收推荐）：`Google Omni 1.2 Flash`** — 官方女生 9 态 Demo 同款。在 Google Flow Frames 模式（或 Vertex AI）以首尾同图生成 `4s / 9:16` 全部 9 态静音片（含真动态 `idle`），放入本地目录后套用 `skills/avatar-pack/examples/project.local_import.yaml`（默认 `use_imported_idle: true`）。
+- **路线 2（开放基座扩展）：自由接入任意开源 / 闭源生视频模型** — 通过 `local_import`、`examples/project.http_template.yaml` 或自定义 `VideoGenProvider` 接入任意开源/闭源模型自行测试横评（实验性/社区可扩展模型矩阵见 [`skills/avatar-pack/SKILL.md`](../skills/avatar-pack/SKILL.md)）。
 
-```bash
-cp skills/avatar-pack/examples/project.local_import.yaml ./my_avatar.yaml
-```
-
-### 步骤 3：构建 24fps 母带 + 自动质检 + 导出 25fps 适配器
+### 步骤 3：构建母带 + 双门禁质检 + 视觉审片
 
 ```bash
 avatar-pack build --spec ./my_avatar.yaml --engine musetalk
 ```
 
-构建完成后，检查产出目录（如 `./dist/my_avatar_v1/`）：
-- `manifest.json`：含 `seam_lock_frames: 10`、`anchor.derivation_method`、`source_kind` 及全量 SHA-256 摘要。
-- `qa/qa_report.json` 与 `qa/adapter_report.json`：均须为 `PASS`。
-- `adapters/livetalking/avatar_emotions.fragment.json`：自动生成符合方案 A 的情绪路由片段。
+构建完成后核对 `./dist/<character_id>_v1/`：
+- `manifest.json`：确认 **`idle_source == "raw_dynamic"`** 且无 `synth_idle_fallback` 告警，并检查全量 SHA-256 摘要。
+- `qa/qa_report.json` 与 `qa/adapter_report.json`：均须为 **`PASS`**。
+- `qa/splice_verify.mp4`：目视或交由多模态视觉 Agent 审片；若个别状态有瑕疵，替换该态原片后运行单态返修（严锁同一 `common_anchor.png`）：
+  ```bash
+  avatar-pack rebuild --spec ./my_avatar.yaml --only-states happy,nod --engine musetalk
+  avatar-pack verify-adapter --pack-dir ./dist/my_avatar_v1 --avatar-id my_avatar --engine musetalk
+  ```
 
-> 如只需重做其中 1–2 个状态且严锁同一 `common_anchor.png`（防止切态跳帧）：
-> ```bash
-> avatar-pack rebuild --spec ./my_avatar.yaml --only-states happy,nod --engine musetalk
-> ```
+### 步骤 4：挂载预览或离线 GPU 烘焙上线
 
-### 步骤 4：离线 GPU 烘焙并挂载到 Runtime
-
-```bash
-# 1. 烘焙 9 态到 ./data/avatars
-avatar-pack bake \
-  --pack-dir ./dist/my_avatar_v1 \
-  --avatar-id my_avatar \
-  --engine musetalk \
-  --worker-root ./backends/livetalking \
-  --models-dir ./weights \
-  --output-dir ./data/avatars
-
-# 2. 将 adapters/livetalking/avatar_emotions.fragment.json 合并到 config/emotions.default.json
-#    （或单独保存并在 config/talkalive.local.yaml 中设置 emotions.profile_path 与 emotions.profile_name）
-```
-
-重启服务后即可切换到你的自定义数字人形象。详细拍摄构图与质检门槛见 [skills/avatar-pack/SKILL.md](../skills/avatar-pack/SKILL.md)。
+- **无卡笔记本 Web Mock 预览**：将 `adapters/livetalking/clips_25fps/` 下的 9 条 `25fps` 视频复制到 `assets/demo-avatar/` 并同步 `manifest.json` 即可在 `quickstart` 本地演练中预览。
+- **NVIDIA GPU 生产烘焙**：
+  ```bash
+  avatar-pack bake \
+    --pack-dir ./dist/my_avatar_v1 \
+    --avatar-id my_avatar \
+    --engine musetalk \
+    --worker-root ./backends/livetalking \
+    --models-dir ./weights \
+    --output-dir ./data/avatars
+  ```
+  随后将 `adapters/livetalking/avatar_emotions.fragment.json` 合并到 `config/emotions.default.json`（或在 `config/talkalive.local.yaml` 中指定 `emotions.profile_path` 与 `emotions.profile_name`）并重启服务即可生效。详细步骤与 FAQ 见 [docs/avatar-pack-guide.md](avatar-pack-guide.md)。
 
 ---
 

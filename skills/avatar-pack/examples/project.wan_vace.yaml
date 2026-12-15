@@ -1,10 +1,12 @@
-# TalkAlive Official Golden Preset (Local Open-Source GPU):
-#   Wan2.1-VACE-14B + LightX2V 4-step distilled 9-state workflow (Apache-2.0)
+# Experimental / pending final visual verification:
+#   Local Open-Source GPU — Wan2.1-VACE-14B + LightX2V 4-step distilled 9-state workflow (Apache-2.0)
+#   Note: Kept for experimental benchmarking; the only currently verified recommended route is
+#   Google Omni 1.2 Flash + examples/project.local_import.yaml.
 #
-# 1-Photo Reproducible Setup — just replace 1 source photo path (`./anchor.png` below):
+# Experimental Setup — replace 1 source photo path (`./anchor.png` below):
 #   - Source photo framing: 9:16 vertical half-body / chest-up portrait (face width >= 384px in 1080x1920),
 #     direct eye contact, gently closed lips (no teeth), bare wrists (no watch/bracelet).
-#   - Locked golden inference params (enforced by run_vace_9states.py preset `vace-14b-lightx2v`):
+#   - Inference params (used by run_vace_9states.py preset `vace-14b-lightx2v`):
 #       resolution=720x1280, fps=24, frames=73 (4n+1 -> auto-adapted to 76f @ 25fps),
 #       steps=4, guidance_scale(CFG)=1.0, flow_shift=5.0,
 #       start/end lock: src_mask=[0, 1, ..., 1, 0] + reference_images=[anchor],

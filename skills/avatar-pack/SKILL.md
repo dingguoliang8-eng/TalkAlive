@@ -5,51 +5,55 @@ description: Build, seam-lock, run deterministic ffprobe/keyframe spec verificat
 
 # TalkAlive 9-State Seamless Avatar Pack Skill (`avatar-pack`)
 
-> **双层定位：模型无关的 9 态数字人基座包（Model-Agnostic Foundation Pack） + 官方黄金复现预设（Golden Presets）**
+> **双层定位：模型无关的 9 态数字人基座包（Model-Agnostic Foundation Pack） + 唯一已实测验收推荐路线**
 >
 > `skills/avatar-pack` 是 TalkAlive 的**模型无关 9 态数字人资产基座包**：
-> 1. **官方黄金复现预设（Golden Presets）**：锁死分辨率、帧率、帧数（含 `4n+1`）、首尾帧硬锁、闭唇/裸手腕提示词与 BT.709 编码参数，外部用户**只需准备 1 张合规半身/胸像竖屏照**即可稳定复现出可用的实时数字人（本地开源 GPU 选 `examples/project.wan_vace.yaml`，云端 API 选 `examples/project.minimax_h3.yaml`）；
-> 2. **开放自定义 Provider 横评接口**：通过标准 `VideoGenProvider` Protocol、`http_template` 通用网关与 `local_import` 零成本导入，用户可自由接入任意开源本地或闭源云端生视频模型横向评测生成效果，统一复用 9 态提示词、首尾锁边、`ffprobe` 硬规格校验与视觉 Agent 审片闭环。
+> 1. **已实测验收推荐（Verified & Recommended）**：当前**唯一完成视觉终审验收的推荐路线**是 **`Google Omni 1.2 Flash`**（Google Flow Frames 首尾帧 / Vertex AI，支持 3–10s 首尾同图硬锁，官方内置女生 9 态 Demo 即采用 `4s / 9:16` 产出），外部用户**只需准备 1 张合规半身/胸像竖屏照**生成 9 态静音片（含真动态 `idle`），即可通过 `examples/project.local_import.yaml` 一键封装复现；
+> 2. **实验性 / 社区可扩展横评生态（Experimental / Community Extensible）**：通过标准 `VideoGenProvider` Protocol、`http_template` 通用网关与 `local_import` 零成本导入，用户可自由接入任意开源本地或闭源云端生视频模型自行测试横评，统一复用 9 态提示词、首尾锁边、`ffprobe` 硬规格校验与视觉 Agent 审片闭环。仓库内同时保留实验性参考配置 `examples/project.wan_vace.yaml` 与 `examples/project.minimax_h3.yaml`（**待最终画质验收，暂不作为主推路线**）。
 
-`avatar-pack` 默认内置 **两条开箱即用黄金路线 + 通用扩展接口**，统一配合 **100% 确定性 `ffprobe` 硬规格校验 + 视觉 Agent 审片闭环**：
-1. **本地开源 GPU 黄金预设（`Wan2.1-VACE-14B` + `LightX2V` 4-step 蒸馏）**：`720×1280` 原生竖版、`73` 帧（`4n+1` @ `24fps` → 自动适配 `76` 帧 @ `25fps`，`steps=4 / CFG=1.0 / flow_shift=5.0`），通过白模首尾零位硬锁 + DWPose 骨骼驱动 + `src_mask` 首尾锚点硬锁，实现 9 态全程闭嘴、零配饰漂移、跨态无缝直拼（内置脚本 `scripts/wan_vace/run_vace_9states.py` 与示例 `examples/project.wan_vace.yaml`）；
-2. **云端原生异步 API 黄金预设（`minimax_h3`）**：内置原生异步 `MiniMaxH3Provider`（支持 `MiniMax-H3` / `MiniMax-H3-Highspeed` / `MiniMax-H3-Lite`，支持国际 `api.minimax.io` 与国内 `api.minimax.cn` 端点及 `first_frame/last_frame` 硬锁），默认生成包含真实动态 `idle` 在内的全部 9 态（见 `examples/project.minimax_h3.yaml`）；
-3. **自由接入与横评接口（`http_template` / `local_import` / 自定义 `VideoGenProvider`）**：接入任意外部生视频模型或自建 ComfyUI/API 网关，只需导入或生成 9 条首尾锁闭唇竖屏视频即可一键走通质检、适配与烘焙。
+`avatar-pack` 统一配合 **100% 确定性 `ffprobe` 硬规格校验 + 视觉 Agent 审片闭环**，提供两条清晰接入路径：
+1. **已实测验收推荐路径（`Google Omni 1.2 Flash` + `local_import`）**：使用首尾同图 `4s / 9:16` 生成含真动态 `idle` 在内的全部 9 态静音底片，直接套用 `examples/project.local_import.yaml` 完成 BT.709 归一化、`seamlock`、双门禁校验与 25fps 适配器导出；
+2. **开放扩展与实验性参考路径（`http_template` / `local_import` / 自定义 `VideoGenProvider`）**：接入任意外部开源/闭源生视频模型或自建 ComfyUI/API 网关（仓库内附带的 `Wan2.1-VACE-14B` 脚本与 `MiniMax H3` Provider 均为**实验性参考实现，待最终视觉终审验收**）。
 
 代码层只做 **100% 确定性的封装/流硬规格与无损拼接关键帧校验**（零误杀、无脆弱像素启发式规则、无第三方换脸/人脸识别权重依赖）；所有画质、身份、服饰手腕与过渡自然度体检全部交由具备视频理解能力的多模态视觉 Agent（如 Gemini）目视审片并驱动单态重抽。
 
-## 开源 + 闭源生视频模型适配矩阵
+## 生视频模型适配矩阵（已验收推荐 vs 实验性/社区可扩展生态）
 
-`avatar-pack` 不绑定任何单一视频模型。下表列出常见开源本地 GPU 模型与闭源云端 API 的适配状态、首尾帧/姿态控制能力、门槛与许可边界：
+`avatar-pack` 不绑定任何单一视频模型。下表严格区分 **已实测验收推荐** 与 **实验性 / 社区可扩展横评生态（待最终画质验收）**：
 
-### A. 开源本地 GPU 模型
+### A. 已实测验收推荐（Verified & Recommended）
+
+| 模型 / 网关 | 验收状态 | 首尾帧硬锁 | 姿态/动作控制 | 接入 / API 门槛 | 许可 / 计费边界 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`Google Omni 1.2 Flash`（Google Flow Frames 首尾帧 / Vertex AI）** | **已实测验收推荐 · 官方女生 9 态 Demo 同款**（生成后经 `local_import` / `http_template` 一键封装，见 `examples/project.local_import.yaml`） | 原生首尾同图硬锁（Google Flow Frames 模式支持 3–10s，官方样例为 `4s / 9:16`） | 提示词 + 首尾同帧锁定 | Google Flow / Vertex AI | Google 托管服务 / 按量计费商业服务 |
+
+### B. 实验性 / 社区可扩展横评生态 — 开源本地 GPU 模型（Experimental · 待最终画质验收）
 
 | 模型 | 适配状态 | 首尾帧硬锁 | 姿态/骨骼控制 | 显存 / 硬件门槛 | 许可边界 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`Wan2.1-VACE-14B` (+ LightX2V 4-step)** | **内置开箱**（黄金预设 `examples/project.wan_vace.yaml`） | 支持（`src_mask` 首尾帧硬锁） | 支持（DWPose + 白模零位驱动） | 48–80 GB VRAM（或 offload 降显存） | **Apache-2.0**（商用友好） |
-| **`Wan2.2-VACE-Fun-A14B`** | 实测适配中 | 支持（VACE 首尾帧条件） | 支持（姿态 / 深度 / 控制视频） | 48–80 GB VRAM（双专家 MoE） | **Apache-2.0**（商用友好） |
-| **`LTX-2 / LTX-2.5 (22B)`** | 实测适配中 | 支持（Keyframe / 首尾条件） | 可选 Control / LoRA 扩展 | 24–48 GB+ VRAM（视精度与量化） | 社区协议（年营收 `< $10M` 免费，详见上游协议） |
-| **`MiniMax-H3 Open Weights (FL2VA / Ref2VA)`** | 实测适配中 | 支持（FL2VA 首尾帧） | 提示词 + 参考图/参考视频驱动 | 48–80 GB+ VRAM | 社区协议（含地区限制，商用前须核验上游条款） |
-| **`HunyuanVideo 1.5`** | 可通过 `http_template` / 自定义 Provider / `local_import` 扩展 | 视社区 I2V/FLF 工作流 | 视社区控制插件 | 24–48 GB+ VRAM | 社区协议（含地区限制，商用前须核验上游条款） |
+| **`Wan2.1-VACE-14B` (+ LightX2V 4-step)** | **实验性参考**（待最终视觉验收，见 `examples/project.wan_vace.yaml`） | 支持（`src_mask` 首尾帧硬锁） | 支持（DWPose + 白模零位驱动） | 48–80 GB VRAM（或 offload 降显存） | **Apache-2.0**（商用友好） |
+| **`Wan2.2-VACE-Fun-A14B`** | 实验性适配中（待最终视觉验收） | 支持（VACE 首尾帧条件） | 支持（姿态 / 深度 / 控制视频） | 48–80 GB VRAM（双专家 MoE） | **Apache-2.0**（商用友好） |
+| **`LTX-2 / LTX-2.5 (22B)`** | 实验性适配中（待最终视觉验收） | 支持（Keyframe / 首尾条件） | 可选 Control / LoRA 扩展 | 24–48 GB+ VRAM（视精度与量化） | 社区协议（年营收 `< $10M` 免费，详见上游协议） |
+| **`MiniMax-H3 Open Weights (FL2VA / Ref2VA)`** | 实验性适配中（待最终视觉验收） | 支持（FL2VA 首尾帧） | 提示词 + 参考图/参考视频驱动 | 48–80 GB+ VRAM | 社区协议（含地区限制，商用前须核验上游条款） |
+| **`HunyuanVideo 1.5`** | 社区可扩展（`http_template` / 自定义 Provider / `local_import`） | 视社区 I2V/FLF 工作流 | 视社区控制插件 | 24–48 GB+ VRAM | 社区协议（含地区限制，商用前须核验上游条款） |
 
-### B. 闭源云端 / 托管模型
+### C. 实验性 / 社区可扩展横评生态 — 闭源云端 / 托管模型（Experimental · 待最终画质验收）
 
 | 模型 / 网关 | 适配状态 | 首尾帧硬锁 | 姿态/动作控制 | 接入 / API 门槛 | 许可 / 计费边界 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`Google Omni 1.2 Flash`（Google Flow Frames 首尾帧 / Vertex AI）** | **已实测跑通 · 官方女生 9 态 Demo 同款**（生成后经 `local_import` / `http_template` 一键封装，见 `examples/project.local_import.yaml`） | 原生首尾同图硬锁（Google Flow Frames 模式支持 3–10s，官方样例为 `4s / 9:16`） | 提示词 + 首尾同帧锁定 | Google Flow / Vertex AI | Google 托管服务 / 按量计费商业服务 |
-| **`MiniMax H3 API`** | **内置开箱**（黄金预设 `examples/project.minimax_h3.yaml`，`intl`/`cn` 双区） | 原生 `first_frame` + `last_frame` | 提示词 + 可选参考模式 | `MINIMAX_API_KEY` | 按量计费商业 API |
-| **`Kling 可灵 2.6 / 3.0`** | 可通过 `http_template` / 自定义 Provider / `local_import` 扩展 | 原生 `image` + `image_tail` | 提示词 / 动作控制 | Kling API Key | 按量计费商业 API |
-| **`Google Veo 3.1`** | 可通过 `http_template` / 自定义 Provider / `local_import` 扩展 | Gemini API / Vertex AI 原生首尾帧 | 提示词 / 参考图控制 | Gemini API Key 或 GCP Vertex AI | 按量计费商业 API |
-| **`Seedance 即梦 2.0 / 2.5`** | 可通过 `http_template` / 自定义 Provider / `local_import` 扩展 | 支持首尾帧（火山方舟 / BytePlus） | 提示词 / 参考驱动 | 火山方舟 / BytePlus API Key | 按量计费商业 API |
-| **`Alibaba Wan 2.5 / 2.6 KF2V`** | 可通过 `http_template` / 自定义 Provider / `local_import` 扩展 | 原生 KF2V 首尾帧（DashScope） | 提示词控制 | DashScope API Key | 按量计费商业 API |
-| **`Runway Gen-4.5 / Act-Two`** | 可通过 `http_template` / 自定义 Provider / `local_import` 扩展 | 支持关键帧 / Act-Two 表演驱动 | Act-Two 表演迁移 | Runway API Key | 按量计费商业 API |
-| **`fal.ai` / `Replicate`** | 可通过 `http_template` / 自定义 Provider / `local_import` 扩展 | 取决于所选上游模型 | 取决于所选上游模型 | 统一聚合 API Key | 按次/按秒计费商业网关 |
+| **`MiniMax H3 API`** | **实验性参考**（待最终视觉验收，见 `examples/project.minimax_h3.yaml`，`intl`/`cn` 双区） | 原生 `first_frame` + `last_frame` | 提示词 + 可选参考模式 | `MINIMAX_API_KEY` | 按量计费商业 API |
+| **`Kling 可灵 2.6 / 3.0`** | 社区可扩展（`http_template` / 自定义 Provider / `local_import`） | 原生 `image` + `image_tail` | 提示词 / 动作控制 | Kling API Key | 按量计费商业 API |
+| **`Google Veo 3.1`** | 社区可扩展（`http_template` / 自定义 Provider / `local_import`） | Gemini API / Vertex AI 原生首尾帧 | 提示词 / 参考图控制 | Gemini API Key 或 GCP Vertex AI | 按量计费商业 API |
+| **`Seedance 即梦 2.0 / 2.5`** | 社区可扩展（`http_template` / 自定义 Provider / `local_import`） | 支持首尾帧（火山方舟 / BytePlus） | 提示词 / 参考驱动 | 火山方舟 / BytePlus API Key | 按量计费商业 API |
+| **`Alibaba Wan 2.5 / 2.6 KF2V`** | 社区可扩展（`http_template` / 自定义 Provider / `local_import`） | 原生 KF2V 首尾帧（DashScope） | 提示词控制 | DashScope API Key | 按量计费商业 API |
+| **`Runway Gen-4.5 / Act-Two`** | 社区可扩展（`http_template` / 自定义 Provider / `local_import`） | 支持关键帧 / Act-Two 表演驱动 | Act-Two 表演迁移 | Runway API Key | 按量计费商业 API |
+| **`fal.ai` / `Replicate`** | 社区可扩展（`http_template` / 自定义 Provider / `local_import`） | 取决于所选上游模型 | 取决于所选上游模型 | 统一聚合 API Key | 按次/按秒计费商业网关 |
 
 ## 一、核心流水线与 9 态动作规范
 
 ```text
 单张合规竖屏半身/胸像照 (source_photo -> precheck 自检 -> common_anchor.png)
-  → 9 态首尾同帧硬锁生视频（官方黄金预设 Wan2.1-VACE-14B / MiniMax H3、已实测跑通的 Google Omni 1.2 Flash，或 http_template / local_import 任意模型）
+  → 9 态首尾同帧硬锁生视频（唯一已验收推荐：Google Omni 1.2 Flash；或经 local_import / http_template / 自定义 Provider 接入任意模型）
   → BT.709 归一化 (1080×1920@96f 或 720×1280@73f, 24fps, CRF=8, faststart) + 轻量首尾锁边与双 I 帧
   → 极简代码硬规格校验 + 12 段无损直拼预览 (verify -> qa/qa_report.json + qa/splice_verify.mp4)
   → 视觉 Agent 开放式审片闭环（定妆锚点图 + 单态视频 / 拼接预览 -> 发现硬伤即修正提示词或重抽单态）
@@ -126,7 +130,10 @@ description: Build, seam-lock, run deterministic ffprobe/keyframe spec verificat
 pip install -e ./skills/avatar-pack
 avatar-pack doctor
 
-# 2A. [本地 Wan2.1-VACE-14B 路线] 白模自动锁零位 -> GPU 生 9 态 -> 720p/73f 建包（自动转 76f @ 25fps）
+# 2A. [已实测验收推荐路线] Google Omni 1.2 Flash（或任意首尾锁 1080p/96f 原片）经 local_import 建包
+avatar-pack build --spec ./skills/avatar-pack/examples/project.local_import.yaml
+
+# 2B. [实验性参考 · 待最终视觉验收] 本地 Wan2.1-VACE-14B 路线（720p/73f -> 自动转 76f @ 25fps）
 python -m pip install -r skills/avatar-pack/scripts/wan_vace/requirements.txt
 python scripts/download_weights.py --engine wan-vace-14b
 python scripts/download_weights.py --engine dwpose
@@ -135,15 +142,12 @@ python skills/avatar-pack/scripts/wan_vace/run_vace_9states.py \
 avatar-pack doctor --spec ./skills/avatar-pack/examples/project.wan_vace.yaml
 avatar-pack build --spec ./skills/avatar-pack/examples/project.wan_vace.yaml
 
-# 2B. [云端 MiniMax H3 API 路线] 配置 MINIMAX_API_KEY 后一键异步生成 9 态并建包
+# 2C. [实验性参考 · 待最终视觉验收] 云端 MiniMax H3 API 路线
 export MINIMAX_API_KEY="your-minimax-api-key"
 avatar-pack doctor --spec ./skills/avatar-pack/examples/project.minimax_h3.yaml
 avatar-pack images --spec ./skills/avatar-pack/examples/project.minimax_h3.yaml
 avatar-pack videos --spec ./skills/avatar-pack/examples/project.minimax_h3.yaml
 avatar-pack build  --spec ./skills/avatar-pack/examples/project.minimax_h3.yaml
-
-# 2C. [通用本地导入路线] 导入外部 1080p/96f 原片并构建母带
-avatar-pack build --spec ./skills/avatar-pack/examples/project.local_import.yaml
 
 # 3. 将 anchors/common_anchor.png + qa/splice_verify.mp4（及异常单态 clips/demo_<state>.mp4）
 #    交由多模态视觉 Agent 按上方 4 大维度审片；若某态有硬伤，替换原片后单态返修：

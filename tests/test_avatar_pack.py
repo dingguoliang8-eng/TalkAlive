@@ -81,7 +81,7 @@ def _synthesize_test_clip(
 
 
 def test_prompts_template_contains_whitelist_blacklist_and_1080p_i2v_route():
-    """prompts_9states.json must define local_gpu, cloud_api, and verified google_omni_1_2_flash presets cleanly."""
+    """prompts_9states.json must keep only the verified google_omni_1_2_flash preset in recommended_presets."""
     prompts = load_prompts()
     assert prompts["schema_version"] == "2.0"
     assert prompts["route"] == "native_1080p_start_end_locked_i2v"
@@ -93,8 +93,7 @@ def test_prompts_template_contains_whitelist_blacklist_and_1080p_i2v_route():
     assert "/home/" not in serialized_lower
     assert "~/" not in serialized_lower
     presets = prompts["recommended_presets"]
-    assert presets["local_gpu"]["id"] == "wan21-vace-14b"
-    assert presets["cloud_api"]["id"] == "minimax_h3"
+    assert set(presets.keys()) == {"google_omni_1_2_flash"}
     omni = presets["google_omni_1_2_flash"]
     assert omni["id"] == "omni-1.2-flash"
     assert omni["model"] == "Google Omni 1.2 Flash"
@@ -102,6 +101,7 @@ def test_prompts_template_contains_whitelist_blacklist_and_1080p_i2v_route():
     assert omni["duration"] == 4
     assert omni["aspect"] == "9:16"
     assert omni["start_end_lock"] is True
+    assert omni["status"] == "verified"
     assert len(prompts["appearance_whitelist"]) >= 4
     assert len(prompts["accessory_blacklist"]) >= 3
     for state in STATE_ORDER:

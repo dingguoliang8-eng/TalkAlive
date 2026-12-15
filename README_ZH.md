@@ -17,7 +17,7 @@
 
 [English](README.md) | **简体中文**
 
-[效果演示](#-实机效果演示demo) · [核心亮点](#-核心亮点与痛点解法) · [系统架构](#️-系统架构) · [60 秒快速开始](#-60-秒零显卡快速开始) · [硬件选型](#-硬件与修嘴引擎选型对照) · [二代白模架构演进](#-下阶段架构演进二代管线3d-白模驱动--离线动作迁移) · [交流共建](#-社区交流与共建)
+[效果演示](#-实机效果演示demo) · [核心亮点](#-核心亮点与痛点解法) · [系统架构](#️-系统架构) · [60 秒快速开始](#-60-秒零显卡快速开始) · [1 张照片定制数字人](#-1-张照片定制你的专属数字人avatar-pack-skill) · [硬件选型](#-硬件与修嘴引擎选型对照) · [二代白模架构演进](#-下阶段架构演进二代管线3d-白模驱动--离线动作迁移) · [交流共建](#-社区交流与共建)
 
 </div>
 
@@ -224,6 +224,18 @@ curl http://127.0.0.1:8000/api/v1/health
 
 ---
 
+## 🎨 1 张照片定制你的专属数字人（`avatar-pack` Skill）
+
+想把自己的形象放进 TalkAlive？**别自己手搓单图视频硬塞**，请直接通过内置的 **`skills/avatar-pack`**（AI Agent Skill + 标准 CLI）生产。只需 **1 张合规的 9:16 竖屏半身/胸像照**，即可自动完成 `precheck` 构图自检、真动态呼吸 `idle`（拒绝静态“纸片人”）、BT.709 `seamlock` 零闪切与视觉审片闭环。
+
+- **🤖 最省心方式——直接喂给你的 AI Agent 自动制包**：在 **Claude Code / Cursor / Codex / Antigravity / OpenClaw** 中加载 [`skills/avatar-pack/SKILL.md`](skills/avatar-pack/SKILL.md)，发一句话附上你的照片路径，Agent 自动跑完 `precheck` → 生成 9 态（含真动态 `idle`）→ `build` → `verify` → 视觉审片单态返修 → 导出适配器。
+- **✅ 唯一官方已实测验收路线——`Google Omni 1.2 Flash`**（**官方女生 9 态 Demo 同款**）：在 Google Flow Frames 首尾帧模式（或 Vertex AI）用首尾同图生成 `4s / 9:16` 9 态静音片（含真动态 `idle`），套用 [`examples/project.local_import.yaml`](skills/avatar-pack/examples/project.local_import.yaml) 一键封装。
+- **🧩 开放模型无关基座扩展**：通过 `local_import`、`http_template` 或自定义 `VideoGenProvider` 自由接入任意开源或闭源生视频模型自行测试横评，统一复用 9 态提示词、首尾锁边、双门禁与视觉审片闭环。
+
+👉 **保姆级教程（含 Agent 一句话提示词模板 + 命令行 5 步实操 + 避坑 FAQ）**：**[简体中文指南](docs/avatar-pack-guide.md)** · **[English Guide](docs/avatar-pack-guide_en.md)** · **[Skill 完整规范与模型矩阵](skills/avatar-pack/SKILL.md)**
+
+---
+
 ## 🎯 典型使用场景
 
 | 场景 | 推荐组合 | 核心价值 |
@@ -277,9 +289,10 @@ curl http://127.0.0.1:8000/api/v1/health
 
 ## 📚 部署指南与文档入口
 
+- **1 张照片定制专属 9 态数字人保姆级指南（`avatar-pack` Skill：Agent 自动制包 + 5 步实操 + 避坑 FAQ）**：[中文版](docs/avatar-pack-guide.md) · [English](docs/avatar-pack-guide_en.md)
 - **完整部署指南（CPU 无卡 / NVIDIA GPU Docker & 裸机 / 权重下载 / 离线烘焙 / 公网 WebRTC）**：[中文版](docs/deployment.md) · [English](docs/deployment_en.md)
 - **完整使用教程（6 大槽位配置 / 方案 A `[emo:*]` 调优 / 定制自有数字人 / 常见排查）**：[中文版](docs/usage.md) · [English](docs/usage_en.md)
-- **`avatar-pack` 模型无关 9 态数字人基座包与 Skill**：只需 **1 张合规半身/胸像竖屏照** 即可通过锁死参数的**官方黄金预设**（本地开源 `Wan2.1-VACE-14B` `720×1280 / 73f` 或云端 `MiniMax H3 API` `intl`/`cn` 双区）稳定复现可用实时数字人；闭源云端/托管矩阵首选**已实测跑通 · 官方女生 9 态 Demo 同款**的 **`Google Omni 1.2 Flash`**（Google Flow Frames 首尾帧 / Vertex AI，支持 3–10s 首尾同图硬锁，官方样例 `4s / 9:16`，生成后经 `local_import` 或 `http_template` 一键封装），并开放 `VideoGenProvider` / `http_template` / `local_import` 自由横评 `Wan2.2-VACE-Fun-A14B`、`LTX-2/2.5`、可灵 `Kling`、`Veo 3.1`、即梦 `Seedance`、`Wan 2.5/2.6 KF2V`、`Runway`、`fal.ai`/`Replicate` 等全系开源与闭源生视频模型——完整矩阵与实操见 [skills/avatar-pack/SKILL.md](skills/avatar-pack/SKILL.md) · [skills/avatar-pack/README.md](skills/avatar-pack/README.md)。
+- **`avatar-pack` 模型无关 9 态数字人基座包与 Skill**：只需 **1 张合规半身/胸像竖屏照** 即可制作无缝 9 态实时数字人。**唯一官方已实测验收推荐路线**为 **`Google Omni 1.2 Flash`**（Google Flow Frames 首尾帧 / Vertex AI，**官方女生 9 态 Demo 同款**，支持 3–10s 首尾同图硬锁，官方样例 `4s / 9:16`，生成后经 `local_import` 或 `http_template` 一键封装）；同时开放 `VideoGenProvider` / `http_template` / `local_import` 接口自由接入实验性及社区开源/闭源生视频模型横评——完整矩阵与实操见 [skills/avatar-pack/SKILL.md](skills/avatar-pack/SKILL.md) · [skills/avatar-pack/README.md](skills/avatar-pack/README.md)。
   Wan 14B、LightX2V 和 DWPose 权重通过 `scripts/download_weights.py` 按需下载，许可见[权重许可证清单](THIRD_PARTY_LICENSES.md)。
 - **AI 编码助手 / 开发者协作规范**：[AGENTS.md](AGENTS.md)
 

@@ -17,7 +17,7 @@
 
 **English** | [简体中文](README_ZH.md)
 
-[Live Demo](#-live-demo) · [Why TalkAlive](#-key-highlights--why-talkalive) · [Architecture](#️-system-architecture) · [60s Quickstart](#-60-second-zero-gpu-quickstart) · [Hardware](#-hardware--lip-sync-backend-comparison) · [Gen-2 White-Model Evolution](#-next-gen-architecture-gen-2-pipeline-3d-white-model--offline-motion-transfer) · [Community](#-community--contributing)
+[Live Demo](#-live-demo) · [Why TalkAlive](#-key-highlights--why-talkalive) · [Architecture](#️-system-architecture) · [60s Quickstart](#-60-second-zero-gpu-quickstart) · [Custom Avatar (1 Photo)](#-build-your-own-avatar-from-1-photo-avatar-pack-skill) · [Hardware](#-hardware--lip-sync-backend-comparison) · [Gen-2 White-Model Evolution](#-next-gen-architecture-gen-2-pipeline-3d-white-model--offline-motion-transfer) · [Community](#-community--contributing)
 
 </div>
 
@@ -224,6 +224,18 @@ curl http://127.0.0.1:8000/api/v1/health
 
 ---
 
+## 🎨 Build Your Own Avatar from 1 Photo (`avatar-pack` Skill)
+
+Want to put **your own character** into TalkAlive? **Don't hand-craft loose single-clip videos** — always generate your 9-state avatar pack through the built-in **`skills/avatar-pack`** (AI Agent Skill + standard CLI). Starting from **just 1 compliant 9:16 half-body/chest-up photo**, it enforces `precheck` framing validation, real dynamic breathing `idle` (preventing "paper-cutout" static fallback), BT.709 `seamlock` zero-flash transitions, and visual-Agent review.
+
+- **🤖 Fastest Way — Feed the Skill to Your AI Agent**: Load [`skills/avatar-pack/SKILL.md`](skills/avatar-pack/SKILL.md) in **Claude Code, Cursor, Codex, Antigravity, or OpenClaw** and send one prompt with your photo path — your agent runs `precheck` → 9-state generation (including real dynamic `idle`) → `build` → `verify` → visual review & single-state re-roll → adapter export automatically.
+- **✅ Verified Recommended Route — `Google Omni 1.2 Flash`** *(Official Female 9-State Demo Model)*: Generate 9 start/end same-image locked `4s / 9:16` silent clips (including real dynamic `idle`) in Google Flow Frames mode (or Vertex AI) and pack via [`examples/project.local_import.yaml`](skills/avatar-pack/examples/project.local_import.yaml).
+- **🧩 Open Model-Agnostic Foundation**: Plug in and benchmark any open-source or commercial video generation model via `local_import`, `http_template`, or a custom `VideoGenProvider` while reusing the same 9-state prompts, seamlock, QA gates, and visual-Agent review loop.
+
+👉 **Step-by-Step Guide (Agent Prompt Template + 5-Step CLI + FAQ)**: **[English Guide](docs/avatar-pack-guide_en.md)** · **[简体中文指南](docs/avatar-pack-guide.md)** · **[Full Skill Spec & Model Matrix](skills/avatar-pack/SKILL.md)**
+
+---
+
 ## 🎯 Use Cases
 
 | Use Case | Recommended Stack | Why It Fits |
@@ -277,9 +289,10 @@ curl http://127.0.0.1:8000/api/v1/health
 
 ## 📚 Deployment & Usage Guides
 
+- **Step-by-Step 1-Photo Custom Avatar Guide (`avatar-pack` Skill — Agent Auto-Build + 5-Step CLI + FAQ)**: [English](docs/avatar-pack-guide_en.md) · [简体中文](docs/avatar-pack-guide.md)
 - **Full Deployment Guide (Zero-GPU CPU / NVIDIA GPU Docker & Bare-Metal / Weights / Baking / Public WebRTC)**: [English](docs/deployment_en.md) · [简体中文](docs/deployment.md)
 - **Full Usage Guide (6 Slots / Scheme A `[emo:*]` Tuning / Custom Avatars / Troubleshooting)**: [English](docs/usage_en.md) · [简体中文](docs/usage.md)
-- **`avatar-pack` Model-Agnostic 9-State Foundation Pack & Skill**: Turn **1 compliant half-body/chest-up vertical photo** into a seamless 9-state real-time avatar pack using locked **Golden Presets** (local open-source `Wan2.1-VACE-14B` `720×1280 / 73f` or cloud `MiniMax H3 API` `intl`/`cn`), or the **verified end-to-end `Google Omni 1.2 Flash`** (Google Flow Frames / Vertex AI — **official female 9-state Demo model**, supporting 3–10s start/end same-image hard lock, official sample `4s / 9:16`, packaged via `local_import` / `http_template`), plus any other open-source/commercial video model (`Wan2.2-VACE-Fun-A14B`, `LTX-2/2.5`, `Kling`, `Veo 3.1`, `Seedance`, `Wan 2.5/2.6 KF2V`, `Runway`, `fal.ai`/`Replicate`) via `VideoGenProvider` / `http_template` / `local_import` — see the full model matrix in [skills/avatar-pack/README.md](skills/avatar-pack/README.md) · [skills/avatar-pack/SKILL.md](skills/avatar-pack/SKILL.md).
+- **`avatar-pack` Model-Agnostic 9-State Foundation Pack & Skill**: Turn **1 compliant half-body/chest-up vertical photo** into a seamless 9-state real-time avatar pack. **Verified & recommended route**: **`Google Omni 1.2 Flash`** (Google Flow Frames / Vertex AI — **official female 9-state Demo model**, supporting 3–10s start/end same-image hard lock, official sample `4s / 9:16`, packaged via `local_import` / `http_template`). Plus open `VideoGenProvider` / `http_template` / `local_import` interfaces to benchmark experimental/community open-source & commercial video models — see the full matrix in [skills/avatar-pack/README.md](skills/avatar-pack/README.md) · [skills/avatar-pack/SKILL.md](skills/avatar-pack/SKILL.md).
   Download the Wan 14B, LightX2V, and DWPose weights on demand with `scripts/download_weights.py`. See the [weight licenses](THIRD_PARTY_LICENSES.md).
 - **AI Coding Agent & Contributor Guide**: [AGENTS.md](AGENTS.md)
 
