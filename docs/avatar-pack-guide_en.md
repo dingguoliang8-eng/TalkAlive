@@ -111,6 +111,8 @@ cp skills/avatar-pack/examples/project.local_import.yaml ./my_avatar.yaml
 
 > See the experimental & community-extensible model matrix (pending final visual verification) and license boundaries in [`skills/avatar-pack/SKILL.md`](../skills/avatar-pack/SKILL.md) and [`skills/avatar-pack/README.md`](../skills/avatar-pack/README.md).
 
+> 🔜 **Coming Next Release**: Visually verified **stable open-source + commercial multi-model `avatar-pack` Skill presets** (covering both local open-source models and mainstream commercial cloud APIs for reliable 1-photo out-of-the-box generation; individual models will ship as verified presets only after final on-device visual sign-off).
+
 ---
 
 ### Step 4: Build Master Pack, Check Dual QA Gates & Run Visual Review

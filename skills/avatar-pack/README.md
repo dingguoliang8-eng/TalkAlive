@@ -7,6 +7,8 @@
 
 - Full Chinese/bilingual specification, appearance whitelist / accessory blacklist, and visual-Agent review workflow: see [SKILL.md](./SKILL.md).
 
+> 🔜 **Coming Next Release**: Visually verified **stable open-source + commercial multi-model `avatar-pack` Skill presets** (covering both local open-source models and mainstream commercial cloud APIs for reliable 1-photo out-of-the-box generation; individual models will ship as verified presets only after final on-device visual sign-off).
+
 ## Video Generation Model Matrix (Verified vs. Experimental / Community Extensible)
 
 ### Verified & Recommended

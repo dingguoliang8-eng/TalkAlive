@@ -234,6 +234,8 @@ curl http://127.0.0.1:8000/api/v1/health
 
 👉 **保姆级教程（含 Agent 一句话提示词模板 + 命令行 5 步实操 + 避坑 FAQ）**：**[简体中文指南](docs/avatar-pack-guide.md)** · **[English Guide](docs/avatar-pack-guide_en.md)** · **[Skill 完整规范与模型矩阵](skills/avatar-pack/SKILL.md)**
 
+> 🔜 **下版本预告**：即将上线经实机画质终审验收的 **「开源 + 闭源」多模型稳定版 `avatar-pack` Skill 预设**（覆盖本地开源模型与主流商业云端 API，1 张照片稳定开箱即用；各具体型号将在完成实机画质终审后正式纳入稳定预设）。
+
 ---
 
 ## 🎯 典型使用场景
@@ -357,7 +359,7 @@ flowchart LR
 - [x] **v0.1.x（早期预览 · 已作为 `v1.0.0` / `v1.1.0` Pre-release 归档）**：Windows / macOS / Linux 60 秒无卡冷启动 + Scheme A 9 态无缝动作编排 + 6 大可插拔槽位 + 5 修嘴后端适配 + 原生 1080p 极简 `avatar-pack` CLI/Skill 与视觉 Agent 审片闭环 + RTX 4090 D 连续有声实机验证
 - [x] **v0.2.0（零安装在线试玩、Pinokio 一键安装与 GHCR 镜像）**：纯静态浏览器在线试玩页（双缓冲零闪黑切态 + 16 条 RTX 4090 D MuseTalk 1.5 实拍有声口型演示）、Pinokio 一键安装脚本、多架构 GHCR Docker 镜像（`linux/amd64` / `linux/arm64`）及 `0.x` 统一发版体系
 - [x] **v0.2.1（VACE-14B / MiniMax H3、CI、Web 麦克风闭环与 BYOK 在线自由对话）**：新增 `Wan2.1-VACE-14B` 720p/73f 工作流与 `MiniMax H3 V2` 母包后端（#18）、补齐 GitHub Actions CI（Python 3.12 `pytest` + Node 22 状态机测试）、打通本地 Web UI `MediaRecorder` 录音 → `/api/v1/asr/transcribe` 语音闭环，并为 Live Demo 升级纯前端内存态 BYOK 自由对话与 `AbortController` 毫秒打断
-- [ ] **v0.3.x（二代强一致母包、声音克隆、全双工与推理加速）**：首尾帧强一致二代样例母包（Gen-2 Avatar Pack）、内置 `f5_tts` / `qwen3_tts` 声音克隆插件、浏览器端双工语音打断（VAD）、高清局部口型清晰度与推理加速（TensorRT / CUDA Graph 探索）
+- [ ] **v0.3.x（多模型稳定版 `avatar-pack` 预设、声音克隆、全双工与推理加速）**：上线经实机画质终审验收的 **「开源 + 闭源」多模型稳定版 `avatar-pack` Skill 预设**（覆盖本地开源模型与主流商业云端 API，1 张照片稳定开箱即用）、首尾帧强一致二代样例母包（Gen-2 Avatar Pack）、内置 `f5_tts` / `qwen3_tts` 声音克隆插件、浏览器端双工语音打断（VAD）、高清局部口型清晰度与推理加速（TensorRT / CUDA Graph 探索）
 - [ ] **v0.4.x+（二代白模管线与多形态架构升级）**：
   - [ ] **Blender Agent Skill + 3D 白模/灰模流水线**：支持固定机位、IK 脚底约束、面部 BlendShape 与统一时间轴 `Enter / Loop / Exit / Interrupt` 连续状态编排
   - [ ] **离线动作迁移工作流接入**：提供 `Wan-Animate-2` / `Wan2.2-Animate` 可复用 ComfyUI 离线迁移与后处理脚本（抠像、超分、色彩校准、质检门禁）

@@ -111,6 +111,8 @@ cp skills/avatar-pack/examples/project.local_import.yaml ./my_avatar.yaml
 
 > 完整实验性 / 社区可扩展模型矩阵（待最终画质验收，含开源本地 GPU 与闭源云端 API 生态）与许可边界，请查阅 [`skills/avatar-pack/SKILL.md`](../skills/avatar-pack/SKILL.md)。
 
+> 🔜 **下版本预告**：即将上线经实机画质终审验收的 **「开源 + 闭源」多模型稳定版 `avatar-pack` Skill 预设**（覆盖本地开源模型与主流商业云端 API，1 张照片稳定开箱即用；各具体型号将在完成实机画质终审后正式纳入稳定预设）。
+
 ---
 
 ### Step 4：构建母带、双门禁核验与视觉审片

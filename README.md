@@ -234,6 +234,8 @@ Want to put **your own character** into TalkAlive? **Don't hand-craft loose sing
 
 👉 **Step-by-Step Guide (Agent Prompt Template + 5-Step CLI + FAQ)**: **[English Guide](docs/avatar-pack-guide_en.md)** · **[简体中文指南](docs/avatar-pack-guide.md)** · **[Full Skill Spec & Model Matrix](skills/avatar-pack/SKILL.md)**
 
+> 🔜 **Coming Next Release**: Visually verified **stable open-source + commercial multi-model `avatar-pack` Skill presets** (covering both local open-source models and mainstream commercial cloud APIs for reliable 1-photo out-of-the-box generation; individual models will ship as verified presets only after final on-device visual sign-off).
+
 ---
 
 ## 🎯 Use Cases
@@ -357,7 +359,7 @@ flowchart LR
 - [x] **v0.1.x (Early Preview · archived as `v1.0.0` / `v1.1.0` pre-releases)**: 60s zero-GPU quickstart (Windows / macOS / Linux), Scheme A 9-state choreography, 6 pluggable slots, 5 lip-sync adapters, minimalist 1080p `avatar-pack` CLI/Skill + visual-Agent review loop, RTX 4090 D seamless audiovisual verification
 - [x] **v0.2.0 (Zero-Install Live Demo, Pinokio & GHCR Release)**: Browser-based zero-backend Live Demo with zero-flash double-buffered playback and 16 RTX 4090 D MuseTalk 1.5 lip-synced audiovisual clips, Pinokio 1-click installer, multi-arch GHCR Docker image (`linux/amd64`, `linux/arm64`), and unified `0.x` release alignment
 - [x] **v0.2.1 (VACE-14B / MiniMax H3, CI, Web Mic Loop & BYOK Live Demo)**: `Wan2.1-VACE-14B` 720p/73f workflow + `MiniMax H3 V2` avatar-pack provider (#18), GitHub Actions CI (`pytest` on Python 3.12 + `node --test` on Node.js 22), local Web UI `MediaRecorder` microphone-to-`/api/v1/asr/transcribe` voice loop, and pure-frontend memory-only BYOK free chat in Live Demo with `AbortController` instant barge-in
-- [ ] **v0.3.x (Gen-2 Avatar Pack, Voice Cloning, Full-Duplex & Acceleration)**: High-consistency first/last-frame-locked Gen-2 avatar pack, built-in `f5_tts` / `qwen3_tts` voice cloning plugins, full-duplex browser VAD barge-in, sharper localized lip-sync & inference acceleration (TensorRT / CUDA Graph)
+- [ ] **v0.3.x (Multi-Model Stable `avatar-pack` Presets, Voice Cloning, Full-Duplex & Acceleration)**: Visually verified **open-source + commercial multi-model stable `avatar-pack` Skill presets** (local open-source models & mainstream commercial cloud APIs, 1-photo out-of-the-box), high-consistency first/last-frame-locked Gen-2 avatar pack, built-in `f5_tts` / `qwen3_tts` voice cloning plugins, full-duplex browser VAD barge-in, sharper localized lip-sync & inference acceleration (TensorRT / CUDA Graph)
 - [ ] **v0.4.x+ (Gen-2 White-Model Pipeline & Multi-Form Architecture)**:
   - [ ] **Blender Agent Skill + 3D White/Gray Model Pipeline**: Fixed camera, IK foot anchoring, facial BlendShapes, and continuous `Enter / Loop / Exit / Interrupt` timeline choreography
   - [ ] **Offline Motion Transfer Workflows**: Reusable ComfyUI pipelines for `Wan-Animate-2` / `Wan2.2-Animate` plus matting, upscaling, color calibration, and automated QA scripts

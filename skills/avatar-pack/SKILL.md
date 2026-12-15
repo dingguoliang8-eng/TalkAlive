@@ -11,6 +11,8 @@ description: Build, seam-lock, run deterministic ffprobe/keyframe spec verificat
 > 1. **已实测验收推荐（Verified & Recommended）**：当前**唯一完成视觉终审验收的推荐路线**是 **`Google Omni 1.2 Flash`**（Google Flow Frames 首尾帧 / Vertex AI，支持 3–10s 首尾同图硬锁，官方内置女生 9 态 Demo 即采用 `4s / 9:16` 产出），外部用户**只需准备 1 张合规半身/胸像竖屏照**生成 9 态静音片（含真动态 `idle`），即可通过 `examples/project.local_import.yaml` 一键封装复现；
 > 2. **实验性 / 社区可扩展横评生态（Experimental / Community Extensible）**：通过标准 `VideoGenProvider` Protocol、`http_template` 通用网关与 `local_import` 零成本导入，用户可自由接入任意开源本地或闭源云端生视频模型自行测试横评，统一复用 9 态提示词、首尾锁边、`ffprobe` 硬规格校验与视觉 Agent 审片闭环。仓库内同时保留实验性参考配置 `examples/project.wan_vace.yaml` 与 `examples/project.minimax_h3.yaml`（**待最终画质验收，暂不作为主推路线**）。
 
+> 🔜 **下版本预告**：即将上线经实机画质终审验收的 **「开源 + 闭源」多模型稳定版 `avatar-pack` Skill 预设**（覆盖本地开源模型与主流商业云端 API，1 张照片稳定开箱即用；各具体型号将在完成实机画质终审后正式纳入稳定预设）。
+
 `avatar-pack` 统一配合 **100% 确定性 `ffprobe` 硬规格校验 + 视觉 Agent 审片闭环**，提供两条清晰接入路径：
 1. **已实测验收推荐路径（`Google Omni 1.2 Flash` + `local_import`）**：使用首尾同图 `4s / 9:16` 生成含真动态 `idle` 在内的全部 9 态静音底片，直接套用 `examples/project.local_import.yaml` 完成 BT.709 归一化、`seamlock`、双门禁校验与 25fps 适配器导出；
 2. **开放扩展与实验性参考路径（`http_template` / `local_import` / 自定义 `VideoGenProvider`）**：接入任意外部开源/闭源生视频模型或自建 ComfyUI/API 网关（仓库内附带的 `Wan2.1-VACE-14B` 脚本与 `MiniMax H3` Provider 均为**实验性参考实现，待最终视觉终审验收**）。
