@@ -57,7 +57,7 @@ description: Build, seam-lock, run deterministic ffprobe/keyframe spec verificat
 Step 0 定妆锚点图准备（anchor_mode: auto | upload | generate）
   ├─ 路径 A（upload）：用户直接上传合规 9:16 定妆锚点图 (provider.anchor_image) -> precheck 体检
   └─ 路径 B（generate）：原始人像照 (source_photo) + 可选自定义背景图 (background_image)
-       -> `avatar-pack anchor-prompt` 获取固化双模板（默认纯静浅灰棚拍 / 自定义背景自然融合）
+       -> `avatar-pack anchor-prompt` 获取固化双模板（默认柔光渐变棚拍 / 自定义背景自然融合）
        -> 生图模型产出标准 9:16 1080×1920 定妆锚点图 -> `precheck` 体检 -> 用户审脸确认闸门
   ↓
 Step 1 9 态首尾同帧硬锁生视频（唯一已验收推荐：Google Omni 1.2 Flash；或经 local_import / http_template / 自定义 Provider 接入任意模型）

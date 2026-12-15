@@ -74,14 +74,22 @@ class HandInfo:
 
 
 def is_mediapipe_available() -> bool:
-    return mp is not None
+    if mp is None:
+        return False
+    solutions = getattr(mp, "solutions", None)
+    return (
+        solutions is not None
+        and hasattr(solutions, "face_mesh")
+        and hasattr(solutions, "hands")
+    )
 
 
 def _require_mediapipe() -> None:
-    if mp is None:
+    if not is_mediapipe_available():
+        detail = _MEDIAPIPE_IMPORT_ERROR or "installed mediapipe package lacks mp.solutions.face_mesh/hands"
         raise RuntimeFailure(
-            "mediapipe is required for face/hand CV checks (install with `pip install 'talkalive-avatar-pack[cv]'` "
-            f"or pass --skip-lipsync-cv): {_MEDIAPIPE_IMPORT_ERROR}"
+            "mediapipe (legacy solutions.face_mesh/hands API) is required for face/hand CV checks "
+            f"(install compatible mediapipe or pass --skip-cv): {detail}"
         )
 
 

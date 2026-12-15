@@ -25,9 +25,11 @@ from avatar_pack.media import DEFAULT_CRF, encoding_args, keyframe_indices, read
 from avatar_pack.pipeline import Pipeline
 from avatar_pack.precheck import (
     FRAMING_SELF_CHECK_REMINDER,
+    precheck_anchor,
     precheck_photo,
     precheck_source_photo,
 )
+from avatar_pack import vision as avatar_vision
 from avatar_pack.prompts import (
     anchor_negative_constraints,
     anchor_prompt,
@@ -1196,4 +1198,62 @@ def test_precheck_source_mode_pass_and_reject_gates(tmp_path: Path):
     assert rep_dark["status"] == "FAIL"
     assert rep_dark["verdict"] == "reject"
     assert any("exposure" in reason.lower() for reason in rep_dark["reasons"])
+
+
+def test_precheck_default_without_skip_cv_handles_mediapipe_without_solutions(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Regression: default CLI `precheck --mode source/anchor` without `--skip-cv` must never crash when mediapipe lacks `solutions`."""
+    rng = np.random.default_rng(123)
+    sharp_source = tmp_path / "sharp_source.png"
+    cv2.imwrite(str(sharp_source), rng.integers(80, 180, size=(720, 1280, 3), dtype=np.uint8))
+
+    tiny_source = tmp_path / "tiny_source.png"
+    cv2.imwrite(str(tiny_source), rng.integers(80, 180, size=(320, 480, 3), dtype=np.uint8))
+
+    anchor_img = tmp_path / "anchor_1080x1920.png"
+    cv2.imwrite(str(anchor_img), _make_base_canvas(1080, 1920))
+
+    runner = CliRunner()
+
+    # 1. Real environment check without --skip-cv (e.g. newer mediapipe lacking mp.solutions)
+    if not avatar_vision.is_mediapipe_available():
+        r_real_src = runner.invoke(cli_main, ["precheck", str(sharp_source), "--mode", "source"])
+        assert r_real_src.exit_code == 0, r_real_src.output
+        assert json.loads(r_real_src.output)["verdict"] == "pass_for_step0"
+
+        r_real_tiny = runner.invoke(cli_main, ["precheck", str(tiny_source), "--mode", "source"])
+        assert r_real_tiny.exit_code == 2, r_real_tiny.output
+        assert json.loads(r_real_tiny.output)["verdict"] == "reject"
+
+        r_real_anc = runner.invoke(cli_main, ["precheck", str(anchor_img), "--mode", "anchor"])
+        assert r_real_anc.exit_code == 0, r_real_anc.output
+        assert json.loads(r_real_anc.output)["status"] == "PASS"
+
+    # 2. Explicitly simulate a newer mediapipe module that has no `solutions` attribute
+    class _MediaPipeTasksOnly:
+        __version__ = "0.10.30"
+
+    monkeypatch.setattr(avatar_vision, "mp", _MediaPipeTasksOnly())
+    assert avatar_vision.is_mediapipe_available() is False
+
+    rep_src = precheck_source_photo(sharp_source, skip_cv=False)
+    assert rep_src["verdict"] == "pass_for_step0"
+    assert {c["name"]: c["status"] for c in rep_src["checks"]}["cv_face_check"] == "WARN"
+
+    rep_anc = precheck_anchor(anchor_img, skip_cv=False)
+    assert rep_anc["status"] == "PASS"
+
+    r_cli_src = runner.invoke(cli_main, ["precheck", str(sharp_source), "--mode", "source"])
+    assert r_cli_src.exit_code == 0, r_cli_src.output
+    assert json.loads(r_cli_src.output)["verdict"] == "pass_for_step0"
+
+    r_cli_tiny = runner.invoke(cli_main, ["precheck", str(tiny_source), "--mode", "source"])
+    assert r_cli_tiny.exit_code == 2, r_cli_tiny.output
+    assert json.loads(r_cli_tiny.output)["verdict"] == "reject"
+
+    r_cli_anc = runner.invoke(cli_main, ["precheck", str(anchor_img), "--mode", "anchor"])
+    assert r_cli_anc.exit_code == 0, r_cli_anc.output
+    assert json.loads(r_cli_anc.output)["status"] == "PASS"
 
