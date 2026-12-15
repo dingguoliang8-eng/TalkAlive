@@ -57,6 +57,26 @@ const EMO_STATUS_LABELS = {
 
 const EMO_ORDER = ['neutral', 'welcome', 'thinking', 'explain', 'happy', 'nod'];
 
+const BYOK_PRESETS = {
+  openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
+  deepseek: { baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
+  openrouter: { baseUrl: 'https://openrouter.ai/api/v1', model: 'openai/gpt-4o-mini' },
+  ollama: { baseUrl: 'http://127.0.0.1:11434/v1', model: 'qwen2.5:7b' },
+};
+
+const BYOK_SYSTEM_PROMPTS = {
+  zh: [
+    '你是 TalkAlive 实时交互数字人助手，请用自然、简洁的中文口语回答用户问题（每次 1~3 句，不要使用 Markdown 列表或 Emoji）。',
+    '你必须在每段话开头输出一个动作控制标签，且只能从以下标签中选择：[emo:welcome]、[emo:explain]、[emo:happy]、[emo:nod]、[emo:thinking]、[emo:neutral]。',
+    '示例：[emo:happy]太棒了！这个问题我来帮你解答。[emo:explain]你可以先从零显卡模式开始体验。',
+  ].join('\n'),
+  en: [
+    'You are TalkAlive, a real-time interactive digital human assistant. Reply in concise, natural spoken English (1-3 sentences, no Markdown lists or emojis).',
+    'Prefix each clause with exactly one motion control tag from: [emo:welcome], [emo:explain], [emo:happy], [emo:nod], [emo:thinking], [emo:neutral].',
+    'Example: [emo:happy]Great question! [emo:explain]TalkAlive decouples 9-state motion choreography from real-time lip-sync.',
+  ].join('\n'),
+};
+
 const I18N = {
   zh: {
     htmlLang: 'zh-CN',
@@ -94,6 +114,24 @@ const I18N = {
     interruptedMsg: '⏹ 已打断播报，{ms}ms 秒回待机',
     ready: '就绪',
     initError: '演示初始化失败',
+    byokToggle: '🔑 BYOK 自由对话',
+    byokToggleActive: '🟢 BYOK 已启用',
+    byokDrawerTitle: '纯前端 BYOK 自由对话（浏览器直连 OpenAI 兼容接口）',
+    byokBaseUrlLabel: 'Base URL',
+    byokModelLabel: 'Model',
+    byokApiKeyLabel: 'API Key（本地 Ollama 可留空）',
+    byokPrivacyNote: '🔒 API Key 仅存当前页面内存变量，绝不写入 localStorage / Cookie，也不经任何第三方中转。',
+    byokApplyBtn: '启用 BYOK',
+    byokDisableBtn: '切回预设演练',
+    byokEnabledNotice: '🟢 已开启 BYOK 自由对话（{model}），当前所有输入将由浏览器直连你的接口并驱动 9 态动作。',
+    byokDisabledNotice: '已切回预设演练模式（零 Key 有声 MuseTalk 1.5 演示）。',
+    byokMissingFields: '请先填写 Base URL 与 Model（本地 Ollama 可留空 API Key）。',
+    byokChatPlaceholder: 'BYOK 模式（{model}）：自由输入任意问题，回车发送...',
+    byokCorsError: '请求被浏览器拦截或网络不可达（常见原因：目标 API 未开启 CORS，或本地 Ollama 未设置 OLLAMA_ORIGINS=*）。建议使用支持浏览器 CORS 的端点（如 OpenRouter / 本地 Ollama）或：',
+    byokAuthError: 'API Key 无效或权限不足（HTTP {status}），请检查 Key 与额度，或：',
+    byokRateError: '上游接口触发速率限制或额度不足（HTTP 429），请稍后重试，或：',
+    byokHttpError: '上游接口返回异常（HTTP {status}：{detail}），请检查 Base URL / Model，或：',
+    byokFallbackBtn: '一键切回预设演练',
   },
   en: {
     htmlLang: 'en',
@@ -131,6 +169,24 @@ const I18N = {
     interruptedMsg: '⏹ Interrupted and snapped back to idle in {ms}ms',
     ready: 'Ready',
     initError: 'Failed to initialize demo',
+    byokToggle: '🔑 BYOK Free Chat',
+    byokToggleActive: '🟢 BYOK Active',
+    byokDrawerTitle: 'Pure-Frontend BYOK Free Chat (Direct Browser Fetch, OpenAI-Compatible)',
+    byokBaseUrlLabel: 'Base URL',
+    byokModelLabel: 'Model',
+    byokApiKeyLabel: 'API Key (optional for local Ollama)',
+    byokPrivacyNote: '🔒 API Key stays in memory only — never stored in localStorage/cookies and never proxied through third-party servers.',
+    byokApplyBtn: 'Enable BYOK',
+    byokDisableBtn: 'Back to Preset Demo',
+    byokEnabledNotice: '🟢 BYOK Free Chat enabled ({model}). Messages now stream directly from your endpoint to drive 9-state motions.',
+    byokDisabledNotice: 'Switched back to Preset Demo mode (zero-key MuseTalk 1.5 audiovisual rehearsal).',
+    byokMissingFields: 'Please enter both Base URL and Model (API Key is optional for local Ollama).',
+    byokChatPlaceholder: 'BYOK mode ({model}): ask anything and press Enter...',
+    byokCorsError: 'Request blocked by CORS or network unreachable (common when the endpoint disallows browser origins or local Ollama lacks OLLAMA_ORIGINS=*). Try a CORS-enabled endpoint (e.g. OpenRouter / local Ollama) or:',
+    byokAuthError: 'Invalid API Key or unauthorized (HTTP {status}). Check your key/quota, or:',
+    byokRateError: 'Upstream rate limit or quota exceeded (HTTP 429). Retry later, or:',
+    byokHttpError: 'Upstream error (HTTP {status}: {detail}). Verify Base URL / Model, or:',
+    byokFallbackBtn: 'Switch to Preset Demo',
   },
 };
 
@@ -220,6 +276,20 @@ const els = {
   devToggleLabel: document.getElementById('devToggleLabel'),
   devToggleCaret: document.getElementById('devToggleCaret'),
   devDrawer: document.getElementById('devDrawer'),
+  byokToggleBtn: document.getElementById('byokToggleBtn'),
+  byokToggleLabel: document.getElementById('byokToggleLabel'),
+  byokToggleCaret: document.getElementById('byokToggleCaret'),
+  byokDrawer: document.getElementById('byokDrawer'),
+  byokDrawerTitle: document.getElementById('byokDrawerTitle'),
+  byokBaseUrlLabel: document.getElementById('byokBaseUrlLabel'),
+  byokModelLabel: document.getElementById('byokModelLabel'),
+  byokApiKeyLabel: document.getElementById('byokApiKeyLabel'),
+  byokBaseUrl: document.getElementById('byokBaseUrl'),
+  byokModel: document.getElementById('byokModel'),
+  byokApiKey: document.getElementById('byokApiKey'),
+  byokPrivacyNote: document.getElementById('byokPrivacyNote'),
+  byokApplyBtn: document.getElementById('byokApplyBtn'),
+  byokDisableBtn: document.getElementById('byokDisableBtn'),
   nineStateTitle: document.getElementById('nineStateTitle'),
   packInfo: document.getElementById('packInfo'),
   fsmInspector: document.getElementById('fsmInspector'),
@@ -267,6 +337,16 @@ let isManualEmotionPick = false;
 let isUserInterrupting = false;
 let currentDisplayEmo = 'neutral';
 let soundEnabled = true;
+
+// Pure in-memory BYOK configuration (never persisted to localStorage / sessionStorage / cookies)
+const byokState = {
+  enabled: false,
+  baseUrl: '',
+  model: '',
+  apiKey: '',
+  history: [],
+};
+let byokAbortController = null;
 
 function t(key) {
   return (I18N[currentLang] || I18N.zh)[key] || key;
@@ -457,13 +537,25 @@ function applyLanguage(lang) {
   els.cleanLabel.textContent = d.cleanLabel;
   els.nineStateTitle.textContent = d.nineStateTitle;
   if (els.welcomeNotice) els.welcomeNotice.innerHTML = d.welcomeHtml;
-  els.chatInput.placeholder = d.chatPlaceholder;
+  els.chatInput.placeholder = byokState.enabled
+    ? d.byokChatPlaceholder.replace('{model}', byokState.model || 'LLM')
+    : d.chatPlaceholder;
   els.sendBtn.textContent = d.sendBtn;
   els.interruptBtn.textContent = d.interruptBtn;
   els.deployLabel.textContent = d.deployLabel;
   els.copyCmdBtn.textContent = d.copyBtn;
   els.linkPinokio.textContent = d.linkPinokio;
   els.linkGpu.textContent = d.linkGpu;
+  if (els.byokToggleLabel) {
+    els.byokToggleLabel.textContent = byokState.enabled ? d.byokToggleActive : d.byokToggle;
+  }
+  if (els.byokDrawerTitle) els.byokDrawerTitle.textContent = d.byokDrawerTitle;
+  if (els.byokBaseUrlLabel) els.byokBaseUrlLabel.textContent = d.byokBaseUrlLabel;
+  if (els.byokModelLabel) els.byokModelLabel.textContent = d.byokModelLabel;
+  if (els.byokApiKeyLabel) els.byokApiKeyLabel.textContent = d.byokApiKeyLabel;
+  if (els.byokPrivacyNote) els.byokPrivacyNote.textContent = d.byokPrivacyNote;
+  if (els.byokApplyBtn) els.byokApplyBtn.textContent = d.byokApplyBtn;
+  if (els.byokDisableBtn) els.byokDisableBtn.textContent = d.byokDisableBtn;
 
   els.langZhBtn.classList.toggle('active', currentLang === 'zh');
   els.langEnBtn.classList.toggle('active', currentLang === 'en');
@@ -675,20 +767,309 @@ function matchLocalReply(userText) {
 }
 
 function triggerRehearsal() {
+  if (byokAbortController) {
+    byokAbortController.abort();
+    byokAbortController = null;
+  }
   const script = REHEARSAL_SCRIPTS[currentLang] || REHEARSAL_SCRIPTS.zh;
   runSimulatedTurn(t('rehearsalUserMsg'), script);
+}
+
+function resolveEmotionAlias(rawEmo) {
+  const key = String(rawEmo || '').trim().toLowerCase();
+  if (!key || !profile?.emotions) return null;
+  if (Object.hasOwn(profile.emotions, key)) return key;
+  for (const [emo, cfg] of Object.entries(profile.emotions)) {
+    if (Array.isArray(cfg.aliases) && cfg.aliases.includes(key)) return emo;
+  }
+  return null;
+}
+
+function appendByokErrorWithFallback(messageText) {
+  const row = document.createElement('div');
+  row.className = 'msg-row interrupt';
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble interrupt';
+  const textSpan = document.createElement('span');
+  textSpan.textContent = messageText;
+  bubble.appendChild(textSpan);
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'btn-inline-fallback';
+  btn.textContent = t('byokFallbackBtn');
+  btn.onclick = () => disableByokMode({ notify: true });
+  bubble.appendChild(btn);
+  row.appendChild(bubble);
+  els.chatLog.appendChild(row);
+  els.chatLog.scrollTop = els.chatLog.scrollHeight;
+}
+
+function updateByokUi() {
+  els.byokToggleBtn?.classList.toggle('active', byokState.enabled);
+  if (els.byokToggleLabel) {
+    els.byokToggleLabel.textContent = byokState.enabled ? t('byokToggleActive') : t('byokToggle');
+  }
+  els.chatInput.placeholder = byokState.enabled
+    ? t('byokChatPlaceholder').replace('{model}', byokState.model || 'LLM')
+    : t('chatPlaceholder');
+}
+
+function toggleByokDrawer(forceOpen) {
+  const willOpen = typeof forceOpen === 'boolean' ? forceOpen : els.byokDrawer.classList.contains('hidden');
+  els.byokDrawer.classList.toggle('hidden', !willOpen);
+  els.byokToggleBtn.classList.toggle('open', willOpen);
+  els.byokToggleBtn.setAttribute('aria-expanded', String(willOpen));
+  els.byokToggleCaret.textContent = willOpen ? '▴' : '▾';
+}
+
+function applyByokPreset(presetKey) {
+  const preset = BYOK_PRESETS[presetKey];
+  if (!preset) return;
+  els.byokBaseUrl.value = preset.baseUrl;
+  els.byokModel.value = preset.model;
+  if (presetKey === 'ollama') {
+    els.byokApiKey.value = '';
+  }
+}
+
+function enableByokMode() {
+  const baseUrl = (els.byokBaseUrl.value || '').trim().replace(/\/+$/, '');
+  const model = (els.byokModel.value || '').trim();
+  const apiKey = (els.byokApiKey.value || '').trim();
+  if (!baseUrl || !model) {
+    appendMessage('interrupt', t('byokMissingFields'));
+    return;
+  }
+  byokState.enabled = true;
+  byokState.baseUrl = baseUrl;
+  byokState.model = model;
+  byokState.apiKey = apiKey;
+  byokState.history = [];
+  updateByokUi();
+  toggleByokDrawer(false);
+  appendMessage('tool', t('byokEnabledNotice').replace('{model}', model));
+}
+
+function disableByokMode({ notify = true } = {}) {
+  if (byokAbortController) {
+    byokAbortController.abort();
+    byokAbortController = null;
+  }
+  byokState.enabled = false;
+  byokState.history = [];
+  updateByokUi();
+  toggleByokDrawer(false);
+  if (notify) {
+    appendMessage('tool', t('byokDisabledNotice'));
+  }
+}
+
+function buildChatCompletionsUrl(baseUrl) {
+  const trimmed = String(baseUrl || '').trim().replace(/\/+$/, '');
+  if (/\/chat\/completions$/i.test(trimmed)) return trimmed;
+  return `${trimmed}/chat/completions`;
+}
+
+async function runByokTurn(userText) {
+  if (byokAbortController) {
+    byokAbortController.abort();
+    byokAbortController = null;
+  }
+  clearStreamTimers();
+  const turnId = `byok-${Date.now()}`;
+  activeTurnId = turnId;
+  const abortCtrl = new AbortController();
+  byokAbortController = abortCtrl;
+
+  controller.begin(turnId);
+  appendMessage('user', userText);
+
+  const filter = new EmotionTextFilter();
+  let rawAcc = '';
+  let cleanAcc = '';
+  let processedTagCount = 0;
+  let firstTokenAt = 0;
+  const startedAt = performance.now();
+
+  els.rawStreamView.textContent = '';
+  els.cleanStreamView.textContent = '';
+  els.strippedCount.textContent = 'stripped: 0 tags';
+  els.leakCheckBadge.textContent = 'leak: 0';
+  els.latencyBadge.textContent = 'BYOK…';
+
+  const assistantSpan = appendMessage('assistant', '', 'BYOK');
+  startVirtualPlayback(turnId);
+
+  const systemPrompt = BYOK_SYSTEM_PROMPTS[currentLang] || BYOK_SYSTEM_PROMPTS.zh;
+  const messages = [
+    { role: 'system', content: systemPrompt },
+    ...byokState.history.slice(-16),
+    { role: 'user', content: userText },
+  ];
+
+  const headers = { 'Content-Type': 'application/json' };
+  if (byokState.apiKey) {
+    headers.Authorization = `Bearer ${byokState.apiKey}`;
+  }
+
+  const handleDelta = (deltaText) => {
+    if (!deltaText || activeTurnId !== turnId) return;
+    if (!firstTokenAt) {
+      firstTokenAt = performance.now();
+      els.latencyBadge.textContent = `${Math.round(firstTokenAt - startedAt)}ms · BYOK`;
+    }
+    rawAcc += deltaText;
+    const allTags = [...rawAcc.matchAll(/[\[(]emo:([^\[\]()\r\n]+)[\])]/gi)];
+    if (allTags.length > processedTagCount) {
+      for (let i = processedTagCount; i < allTags.length; i += 1) {
+        const resolved = resolveEmotionAlias(allTags[i][1]);
+        if (resolved) {
+          seqCounter += 1;
+          controller.emotion({ turn_id: turnId, seq: seqCounter, emo: resolved });
+          setStatusDisplay(resolved, controller.snapshot().currentAvatarId);
+        }
+      }
+      processedTagCount = allTags.length;
+    }
+
+    const clean = filter.feed(deltaText, { final: false });
+    cleanAcc += clean;
+    const leaked = /\[emo:/i.test(cleanAcc) ? 1 : 0;
+    els.rawStreamView.textContent = rawAcc;
+    els.cleanStreamView.textContent = cleanAcc;
+    els.strippedCount.textContent = `stripped: ${processedTagCount} tags`;
+    els.leakCheckBadge.textContent = `leak: ${leaked}`;
+    assistantSpan.textContent = cleanAcc;
+    controller.updateText(turnId, cleanAcc);
+    els.chatLog.scrollTop = els.chatLog.scrollHeight;
+  };
+
+  try {
+    const resp = await fetch(buildChatCompletionsUrl(byokState.baseUrl), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model: byokState.model,
+        messages,
+        stream: true,
+      }),
+      signal: abortCtrl.signal,
+    });
+
+    if (!resp.ok) {
+      let detail = resp.statusText || '';
+      try {
+        const errJson = await resp.json();
+        detail = errJson?.error?.message || errJson?.detail || detail;
+      } catch {
+        // ignore non-json error body
+      }
+      clearStreamTimers();
+      activeTurnId = null;
+      controller.ended(turnId);
+      els.latencyBadge.textContent = t('ready');
+      if (resp.status === 401 || resp.status === 403) {
+        appendByokErrorWithFallback(t('byokAuthError').replace('{status}', String(resp.status)));
+      } else if (resp.status === 429) {
+        appendByokErrorWithFallback(t('byokRateError'));
+      } else {
+        appendByokErrorWithFallback(
+          t('byokHttpError').replace('{status}', String(resp.status)).replace('{detail}', detail || 'error'),
+        );
+      }
+      return;
+    }
+
+    const contentType = resp.headers.get('content-type') || '';
+    if (contentType.includes('application/json') || !resp.body) {
+      const data = await resp.json();
+      const content = data?.choices?.[0]?.message?.content || '';
+      handleDelta(content);
+    } else {
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let sseBuffer = '';
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (activeTurnId !== turnId) {
+          reader.cancel().catch(() => {});
+          return;
+        }
+        sseBuffer += decoder.decode(value, { stream: true });
+        const lines = sseBuffer.split(/\r?\n/);
+        sseBuffer = lines.pop() || '';
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line.startsWith('data:')) continue;
+          const payload = line.slice(5).trim();
+          if (!payload || payload === '[DONE]') continue;
+          try {
+            const parsed = JSON.parse(payload);
+            const delta = parsed?.choices?.[0]?.delta?.content ?? parsed?.choices?.[0]?.message?.content ?? '';
+            if (delta) handleDelta(delta);
+          } catch {
+            // ignore incomplete/keep-alive frames
+          }
+        }
+      }
+    }
+
+    if (activeTurnId !== turnId) return;
+    const tail = filter.feed('', { final: true });
+    if (tail) {
+      cleanAcc += tail;
+      els.cleanStreamView.textContent = cleanAcc;
+      assistantSpan.textContent = cleanAcc;
+    }
+    if (cleanAcc.trim()) {
+      byokState.history.push({ role: 'user', content: userText });
+      byokState.history.push({ role: 'assistant', content: cleanAcc.trim() });
+      if (byokState.history.length > 20) {
+        byokState.history = byokState.history.slice(-20);
+      }
+    }
+    clearStreamTimers();
+    activeTurnId = null;
+    controller.ended(turnId);
+    els.latencyBadge.textContent = t('ready');
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      return;
+    }
+    clearStreamTimers();
+    activeTurnId = null;
+    controller.interrupt(turnId, { hard: true });
+    media?.setMockAvatar(profile.idle_avatar_id, { immediate: true });
+    setStatusDisplay('neutral', profile.idle_avatar_id);
+    els.latencyBadge.textContent = t('ready');
+    appendByokErrorWithFallback(t('byokCorsError'));
+  } finally {
+    if (byokAbortController === abortCtrl) {
+      byokAbortController = null;
+    }
+  }
 }
 
 function triggerSend(text) {
   const clean = text.trim();
   if (!clean) return;
   els.chatInput.value = '';
+  if (byokState.enabled) {
+    void runByokTurn(clean);
+    return;
+  }
   runSimulatedTurn(clean, matchLocalReply(clean));
 }
 
 function triggerInterrupt() {
   const t0 = performance.now();
   const prevTurn = activeTurnId;
+  if (byokAbortController) {
+    byokAbortController.abort();
+    byokAbortController = null;
+  }
   clearStreamTimers();
   activeTurnId = null;
   isUserInterrupting = true;
@@ -815,6 +1196,8 @@ async function bootstrap() {
         rawStream: els.rawStreamView?.textContent || '',
         cleanStream: els.cleanStreamView?.textContent || '',
         devDrawerOpen: !els.devDrawer.classList.contains('hidden'),
+        byokEnabled: byokState.enabled,
+        byokDrawerOpen: !els.byokDrawer.classList.contains('hidden'),
       };
     },
   };
@@ -823,6 +1206,12 @@ async function bootstrap() {
 els.langZhBtn.onclick = () => applyLanguage('zh');
 els.langEnBtn.onclick = () => applyLanguage('en');
 els.soundToggleBtn.onclick = toggleSound;
+els.byokToggleBtn.onclick = () => toggleByokDrawer();
+els.byokApplyBtn.onclick = enableByokMode;
+els.byokDisableBtn.onclick = () => disableByokMode({ notify: true });
+for (const btn of document.querySelectorAll('.btn-preset')) {
+  btn.onclick = () => applyByokPreset(btn.dataset.preset);
+}
 els.devToggleBtn.onclick = toggleDevDrawer;
 els.inlineRehearsalBtn.onclick = triggerRehearsal;
 els.sendBtn.onclick = () => triggerSend(els.chatInput.value);

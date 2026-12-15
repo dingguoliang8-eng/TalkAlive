@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 import secrets
+import wave
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -453,7 +455,19 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
             raise HTTPException(409, "ASR is disabled (asr.provider=off); switch to text chat or enable ASR.")
         raw = await file.read()
         fmt = PCMFormat()
-        aligned = raw[: (len(raw) // fmt.frame_size) * fmt.frame_size]
+        pcm_bytes = raw
+        if len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WAVE":
+            try:
+                with wave.open(io.BytesIO(raw), "rb") as wf:
+                    fmt = PCMFormat(
+                        sample_rate=wf.getframerate(),
+                        channels=wf.getnchannels(),
+                        sample_width=wf.getsampwidth(),
+                    )
+                    pcm_bytes = wf.readframes(wf.getnframes())
+            except wave.Error as exc:
+                raise HTTPException(422, f"Invalid WAV audio payload: {exc}") from exc
+        aligned = pcm_bytes[: (len(pcm_bytes) // fmt.frame_size) * fmt.frame_size]
         if not aligned:
             raise HTTPException(422, "Empty audio payload")
 

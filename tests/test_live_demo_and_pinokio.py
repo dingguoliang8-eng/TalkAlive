@@ -1,4 +1,4 @@
-"""Tests for TalkAlive v0.2.0 static Live Demo bundle, Pinokio scripts, Dockerfile, and CI workflows."""
+"""Tests for TalkAlive v0.2.1 static Live Demo bundle (incl. BYOK), Pinokio scripts, Dockerfile, and CI workflows."""
 
 from __future__ import annotations
 
@@ -106,3 +106,51 @@ def test_dockerfile_and_github_workflows_valid() -> None:
     )
     assert "jobs" in docker_wf and "build-and-push" in docker_wf["jobs"]
     assert docker_wf["env"]["REGISTRY"] == "ghcr.io"
+
+    ci_wf = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    on_block = ci_wf.get("on") or ci_wf.get(True)
+    assert "main" in on_block["push"]["branches"]
+    assert "main" in on_block["pull_request"]["branches"]
+    assert "test-python" in ci_wf["jobs"] and "test-node" in ci_wf["jobs"]
+    py_steps = "\n".join(str(s.get("run", "")) for s in ci_wf["jobs"]["test-python"]["steps"])
+    node_steps = "\n".join(str(s.get("run", "")) for s in ci_wf["jobs"]["test-node"]["steps"])
+    assert "pytest" in py_steps
+    assert "node --test tests/test_emotion_controller.mjs" in node_steps
+
+
+def test_live_demo_byok_mode_and_memory_only_key_guard(tmp_path: Path) -> None:
+    out_dir = tmp_path / "_site"
+    build_live_demo(out_dir, repo_root=REPO_ROOT)
+
+    html = (out_dir / "index.html").read_text(encoding="utf-8")
+    js = (out_dir / "live-demo.js").read_text(encoding="utf-8")
+
+    # Collapsed by default, 4 quick presets, password input for key
+    assert 'id="byokDrawer" class="byok-drawer hidden"' in html
+    for preset in ("openai", "deepseek", "openrouter", "ollama"):
+        assert f'data-preset="{preset}"' in html
+    assert 'id="byokApiKey" type="password"' in html
+
+    # Streaming SSE, AbortController barge-in, [emo:*] system prompt, CORS & auth fallback
+    assert "new AbortController()" in js
+    assert "byokAbortController.abort()" in js
+    assert "BYOK_SYSTEM_PROMPTS" in js
+    assert "[emo:welcome]" in js
+    assert "byokCorsError" in js and "byokAuthError" in js
+    assert "disableByokMode" in js
+
+    # Security guard: API key must never touch localStorage / sessionStorage / cookies
+    assert "sessionStorage." not in js
+    assert "document.cookie" not in js
+    for line in js.splitlines():
+        if "localStorage." in line:
+            assert "LANG_STORAGE_KEY" in line, f"Unexpected localStorage call in live-demo.js: {line}"
+
+    # Syntax check live-demo.js with Node.js
+    res = subprocess.run(
+        ["node", "--check", str(REPO_ROOT / "docs" / "live-demo" / "live-demo.js")],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, f"live-demo.js syntax check failed: {res.stderr}"

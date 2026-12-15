@@ -207,8 +207,16 @@
         welcomeHtml: '欢迎体验 <strong class="text-slate-200">TalkAlive</strong>。所有 <code class="text-sky-400">[emo:*]</code> 控制标签与 Emoji 都会在流式阶段被彻底剥离，仅驱动动作状态机而不进入 TTS 与字幕。',
         asrOff: 'ASR 已关闭',
         asrOffTitle: 'ASR 已关闭，可纯文字直聊或在配置中开启',
-        asrReady: 'ASR 就绪',
-        asrReadyTitle: '语音识别已就绪',
+        asrReady: '🎙 语音',
+        asrReadyTitle: '点击开始录音，再次点击停止并自动转写发送',
+        asrRecording: '🔴 录音中…',
+        asrRecordingTitle: '点击停止录音并发送到语音识别',
+        asrTranscribing: '⏳ 转写中…',
+        asrTranscribingTitle: '正在识别语音，请稍候…',
+        asrUnsupported: '当前浏览器不支持麦克风录音（MediaRecorder 不可用）。',
+        asrPermissionDenied: '无法访问麦克风，请检查浏览器录音权限。',
+        asrEmpty: '未识别到有效语音，请重试。',
+        asrFailedPrefix: '语音识别失败',
         chatPlaceholder: '输入消息，回车发送...',
         sendBtn: '发送',
         interruptBtn: '⏹ 打断',
@@ -257,8 +265,16 @@
         welcomeHtml: 'Welcome to <strong class="text-slate-200">TalkAlive</strong>. All <code class="text-sky-400">[emo:*]</code> control tags and emojis are stripped during streaming so they only drive the motion state machine, never TTS or subtitles.',
         asrOff: 'ASR Off',
         asrOffTitle: 'ASR is disabled; chat via text or enable ASR in config',
-        asrReady: 'ASR Ready',
-        asrReadyTitle: 'Speech recognition is ready',
+        asrReady: '🎙 Voice',
+        asrReadyTitle: 'Click to record voice, click again to stop and send',
+        asrRecording: '🔴 Recording…',
+        asrRecordingTitle: 'Click to stop recording and transcribe',
+        asrTranscribing: '⏳ Transcribing…',
+        asrTranscribingTitle: 'Transcribing speech…',
+        asrUnsupported: 'Microphone recording (MediaRecorder) is not supported in this browser.',
+        asrPermissionDenied: 'Microphone access denied. Please allow microphone permissions.',
+        asrEmpty: 'No speech recognized. Please try again.',
+        asrFailedPrefix: 'Speech transcription failed',
         chatPlaceholder: 'Type a message and press Enter...',
         sendBtn: 'Send',
         interruptBtn: '⏹ Interrupt',
@@ -339,6 +355,10 @@
     let connStateKey = 'connConnecting';
     let connOk = false;
     let asrActive = false;
+    let micState = 'idle'; // 'idle' | 'recording' | 'transcribing'
+    let mediaRecorder = null;
+    let micStream = null;
+    let recordedChunks = [];
 
     let sessionId = null;
     let ws = null;
@@ -398,13 +418,7 @@
       els.voiceHintText.textContent = dict.voiceHint;
       els.saveSettingsBtn.textContent = dict.saveSettingsBtn;
 
-      if (asrActive) {
-        els.micBtn.textContent = dict.asrReady;
-        els.micBtn.title = dict.asrReadyTitle;
-      } else {
-        els.micBtn.textContent = dict.asrOff;
-        els.micBtn.title = dict.asrOffTitle;
-      }
+      updateMicButton();
       els.connText.textContent = dict[connStateKey] || dict.connConnecting;
 
       const activeBtnCls = 'px-2 py-1 rounded-md text-[11px] font-semibold transition bg-sky-500 text-slate-950';
@@ -412,6 +426,165 @@
       els.langZhBtn.className = currentLang === 'zh' ? activeBtnCls : idleBtnCls;
       els.langEnBtn.className = currentLang === 'en' ? activeBtnCls : idleBtnCls;
       media?.setLang(currentLang);
+    }
+
+    function updateMicButton() {
+      const base = 'px-3 py-2 rounded-xl border text-xs shrink-0 transition font-medium';
+      if (!asrActive) {
+        els.micBtn.disabled = true;
+        els.micBtn.textContent = t('asrOff');
+        els.micBtn.title = t('asrOffTitle');
+        els.micBtn.className = `${base} bg-slate-800/60 text-slate-500 border-slate-800 cursor-not-allowed`;
+        return;
+      }
+      if (micState === 'recording') {
+        els.micBtn.disabled = false;
+        els.micBtn.textContent = t('asrRecording');
+        els.micBtn.title = t('asrRecordingTitle');
+        els.micBtn.className = `${base} bg-rose-500/25 hover:bg-rose-500/35 text-rose-200 border-rose-400/70 cursor-pointer animate-pulse`;
+        return;
+      }
+      if (micState === 'transcribing') {
+        els.micBtn.disabled = true;
+        els.micBtn.textContent = t('asrTranscribing');
+        els.micBtn.title = t('asrTranscribingTitle');
+        els.micBtn.className = `${base} bg-amber-500/20 text-amber-200 border-amber-400/50 cursor-wait`;
+        return;
+      }
+      els.micBtn.disabled = false;
+      els.micBtn.textContent = t('asrReady');
+      els.micBtn.title = t('asrReadyTitle');
+      els.micBtn.className = `${base} bg-slate-800 hover:bg-sky-500/20 text-sky-300 border-sky-500/40 cursor-pointer`;
+    }
+
+    async function blobToPcm16k(blob) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+      if (!AudioCtx || !OfflineCtx) return blob;
+      const ctx = new AudioCtx();
+      try {
+        const arrayBuf = await blob.arrayBuffer();
+        const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
+        const targetRate = 16000;
+        const targetLength = Math.max(1, Math.ceil(decoded.duration * targetRate));
+        const offline = new OfflineCtx(1, targetLength, targetRate);
+        const src = offline.createBufferSource();
+        src.buffer = decoded;
+        src.connect(offline.destination);
+        src.start(0);
+        const rendered = await offline.startRendering();
+        const channel = rendered.getChannelData(0);
+        const pcm = new Int16Array(channel.length);
+        for (let i = 0; i < channel.length; i += 1) {
+          const sample = Math.max(-1, Math.min(1, channel[i]));
+          pcm[i] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
+        }
+        return new Blob([pcm.buffer], { type: 'application/octet-stream' });
+      } catch {
+        return blob;
+      } finally {
+        ctx.close().catch(() => {});
+      }
+    }
+
+    function releaseMicStream() {
+      if (micStream) {
+        for (const track of micStream.getTracks()) track.stop();
+        micStream = null;
+      }
+    }
+
+    async function transcribeAndSend(rawBlob) {
+      micState = 'transcribing';
+      updateMicButton();
+      try {
+        const payloadBlob = await blobToPcm16k(rawBlob);
+        const form = new FormData();
+        form.append('file', payloadBlob, 'recording.pcm');
+        const resp = await fetch('/api/v1/asr/transcribe', {
+          method: 'POST',
+          body: form,
+        });
+        let data = {};
+        try {
+          data = await resp.json();
+        } catch {
+          data = {};
+        }
+        if (!resp.ok) {
+          const detail = data.detail || `HTTP ${resp.status}`;
+          appendMessage('error', `${t('asrFailedPrefix')}: ${detail}`);
+          return;
+        }
+        const text = String(data.text || '').trim();
+        if (!text) {
+          appendMessage('error', t('asrEmpty'));
+          return;
+        }
+        els.chatInput.value = text;
+        sendChat(els.chatInput.value);
+      } catch (err) {
+        appendMessage('error', `${t('asrFailedPrefix')}: ${err?.message || err}`);
+      } finally {
+        micState = 'idle';
+        updateMicButton();
+      }
+    }
+
+    async function toggleMicRecording() {
+      if (!asrActive || micState === 'transcribing') return;
+      if (micState === 'recording' && mediaRecorder) {
+        if (mediaRecorder.state !== 'inactive') {
+          mediaRecorder.stop();
+        }
+        return;
+      }
+      if (!navigator.mediaDevices?.getUserMedia || typeof window.MediaRecorder === 'undefined') {
+        appendMessage('error', t('asrUnsupported'));
+        return;
+      }
+      try {
+        micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (err) {
+        appendMessage('error', `${t('asrPermissionDenied')} (${err?.message || err?.name || 'error'})`);
+        return;
+      }
+      recordedChunks = [];
+      try {
+        mediaRecorder = new MediaRecorder(micStream);
+      } catch (err) {
+        releaseMicStream();
+        appendMessage('error', `${t('asrUnsupported')} (${err?.message || err})`);
+        return;
+      }
+      mediaRecorder.ondataavailable = (evt) => {
+        if (evt.data && evt.data.size > 0) recordedChunks.push(evt.data);
+      };
+      mediaRecorder.onerror = (evt) => {
+        releaseMicStream();
+        mediaRecorder = null;
+        micState = 'idle';
+        updateMicButton();
+        appendMessage('error', `${t('asrFailedPrefix')}: ${evt?.error?.message || 'MediaRecorder error'}`);
+      };
+      mediaRecorder.onstop = () => {
+        const mimeType = mediaRecorder?.mimeType || 'audio/webm';
+        const chunks = recordedChunks.slice();
+        recordedChunks = [];
+        mediaRecorder = null;
+        releaseMicStream();
+        const blob = new Blob(chunks, { type: mimeType });
+        if (!blob.size) {
+          micState = 'idle';
+          updateMicButton();
+          appendMessage('error', t('asrEmpty'));
+          return;
+        }
+        void transcribeAndSend(blob);
+      };
+      micState = 'recording';
+      updateMicButton();
+      mediaRecorder.start();
     }
 
     function setConnection(ok, stateKey) {
@@ -651,6 +824,7 @@
       }
     });
     els.interruptBtn.onclick = triggerInterrupt;
+    els.micBtn.onclick = toggleMicRecording;
     els.rehearsalBannerBtn.onclick = triggerRehearsal;
     els.rehearsalInlineBtn.onclick = triggerRehearsal;
 

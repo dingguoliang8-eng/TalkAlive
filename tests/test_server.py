@@ -263,3 +263,77 @@ def test_demo_avatar_manifest_and_nine_mp4_assets_served():
             assert len(resp.content) > 100_000
 
 
+def test_asr_transcribe_pcm_wav_and_empty_payload(monkeypatch):
+    import io
+    import wave
+
+    from runtime.contracts import Transcript
+
+    cfg = load_config()
+    cfg.tts.enabled = False
+    cfg.tts.provider = "off"
+    cfg.asr.enabled = True
+    cfg.asr.provider = "openai_whisper"
+    cfg.lipsync.backend = "mock"
+    app = create_app(cfg)
+
+    seen_formats = []
+
+    class StubASR:
+        async def transcribe(self, stream):
+            total_bytes = 0
+            async for chunk in stream:
+                seen_formats.append((chunk.format.sample_rate, chunk.format.channels, chunk.format.sample_width))
+                total_bytes += len(chunk.data)
+            if total_bytes > 0:
+                yield Transcript(text="你好 TalkAlive", is_final=True, language="zh")
+
+    with TestClient(app) as client:
+        monkeypatch.setattr(client.app.state.runtime.registries, "create_asr", lambda _name: StubASR())
+
+        # 1. Raw 16kHz mono PCM
+        pcm_resp = client.post(
+            "/api/v1/asr/transcribe",
+            files={"file": ("recording.pcm", b"\x00\x01" * 320, "application/octet-stream")},
+        )
+        assert pcm_resp.status_code == 200
+        assert pcm_resp.json() == {"ok": True, "text": "你好 TalkAlive"}
+
+        # 2. WAV container payload
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(16000)
+            wf.writeframes(b"\x00\x02" * 320)
+        wav_resp = client.post(
+            "/api/v1/asr/transcribe",
+            files={"file": ("recording.wav", buf.getvalue(), "audio/wav")},
+        )
+        assert wav_resp.status_code == 200
+        assert wav_resp.json() == {"ok": True, "text": "你好 TalkAlive"}
+        assert seen_formats == [(16000, 1, 2), (16000, 1, 2)]
+
+        # 3. Empty payload rejected with 422
+        empty_resp = client.post(
+            "/api/v1/asr/transcribe",
+            files={"file": ("empty.pcm", b"", "application/octet-stream")},
+        )
+        assert empty_resp.status_code == 422
+
+
+def test_web_ui_mic_button_wired_to_mediarecorder_and_asr():
+    with _make_client() as client:
+        idx = client.get("/")
+        assert idx.status_code == 200
+        html = idx.text
+        assert "els.micBtn.onclick = toggleMicRecording" in html
+        assert "new MediaRecorder(" in html
+        assert "/api/v1/asr/transcribe" in html
+        assert "els.chatInput.value = text;" in html
+        assert "sendChat(els.chatInput.value);" in html
+        assert "录音中" in html and "Recording" in html
+        assert "转写中" in html and "Transcribing" in html
+        assert "asrPermissionDenied" in html
+
+
