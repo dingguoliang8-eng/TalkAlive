@@ -241,14 +241,25 @@ def precheck_photo(path: str | Path, *, skip_cv: bool = False) -> dict:
     return {"status": status, "checks": checks, "metrics": metrics, "suggestions": suggestions}
 
 
-def precheck_anchor(path: str | Path, *, skip_cv: bool = False) -> dict:
+def precheck_anchor(
+    path: str | Path,
+    *,
+    skip_cv: bool = False,
+    expected_width: int = 1080,
+    expected_height: int = 1920,
+) -> dict:
     path = Path(path)
     image = cv2.imread(str(path))
     if image is None:
         raise InputError(f"cannot read anchor image: {path}")
     height, width = image.shape[:2]
     checks = [
-        _check("canvas", "PASS" if (width, height) == (1080, 1920) else "FAIL", [width, height], [1080, 1920])
+        _check(
+            "canvas",
+            "PASS" if (width, height) == (expected_width, expected_height) else "FAIL",
+            [width, height],
+            [expected_width, expected_height],
+        )
     ]
     metrics: dict[str, Any] = {"width": width, "height": height, "path": str(path)}
     if skip_cv or not is_mediapipe_available():

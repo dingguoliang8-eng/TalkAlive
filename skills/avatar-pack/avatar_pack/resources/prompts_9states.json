@@ -41,12 +41,14 @@
   ],
   "anchor": {
     "image_prompt": "Native 9:16 (1080x1920) vertical studio portrait anchor facing straight into the camera at eye level with direct eye contact into the lens. Half-body or medium close-up framing so native face width is >= 384 px (ideal >= 512 px). Fixed outfit fabric, collar, and standing position; bare wrists with zero watches, bracelets, rings, or extra accessories. Lips gently closed in a calm neutral expression with zero teeth, relaxed shoulders and hands well away from the face, soft even lighting, and a clean static background.",
+    "default_studio_prompt": "Create a native 9:16 (1080x1920) vertical studio portrait anchor from the reference portrait photo (Image 1), strictly preserving the exact facial identity, hairstyle, skin tone, and outfit. Place the subject against a clean, soft-lit, seamless solid light-gray studio backdrop with even diffused studio lighting and zero clutter or background drift. Frame as a centered half-body / chest-up portrait at eye level so native face width is >= 384 px (ideal >= 512 px). Direct eye contact straight into the camera lens, lips gently closed in a calm neutral expression with zero teeth, relaxed shoulders and hands well away from the face, and bare wrists with zero watches, smartwatches, bracelets, rings, or extra jewelry.",
+    "custom_background_prompt": "Create a native 9:16 (1080x1920) vertical portrait anchor by strictly preserving the exact facial identity, hairstyle, skin tone, and clothing/outfit of the reference person (Image 1) and naturally integrating them into the user-supplied background scene (Image 2). Lock a static eye-level camera perspective with matched horizon, realistic depth of field, and even soft ambient studio-grade lighting across face and shoulders — no harsh cutout edges, no pasted-on sticker look, no lighting mismatch, and zero background drift. Frame as a centered half-body / chest-up portrait so native face width is >= 384 px (ideal >= 512 px). Direct eye contact straight into the camera lens, lips gently closed in a calm neutral expression with zero teeth, relaxed shoulders and hands well away from the face, and bare wrists with zero watches, smartwatches, bracelets, rings, or extra jewelry.",
     "negative_constraints": [
       "wristwatch, smartwatch, bracelet, ring, extra jewelry, brooch, sunglasses",
       "multiple people, cartoon, CGI, face reshaping, identity drift, mid-clip blur",
       "open mouth, parted lips, teeth, talking, tongue",
       "hand covering mouth, chin, jaw, nose, or eyes",
-      "looking away from camera, camera movement, background text, UI overlay"
+      "looking away from camera, camera movement, background text, UI overlay, harsh cutout edges, sticker-like compositing, lighting mismatch"
     ],
     "retry_prompts": {
       "face_too_small": "Move camera closer (chest/half-body framing) so native face width reaches >= 384 px in 1080x1920 while preserving exact identity, outfit, bare wrists, and static background.",

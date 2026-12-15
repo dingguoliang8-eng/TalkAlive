@@ -13,8 +13,14 @@ from .anchor import extract_common_anchor, normalize_anchor_image, synth_idle
 from .errors import InputError, QAFailure
 from .manifest import build_manifest
 from .media import normalize_video
-from .precheck import precheck_photo
-from .prompts import anchor_prompt, load_prompts, state_image_prompt, state_video_prompt
+from .precheck import precheck_anchor, precheck_photo
+from .prompts import (
+    anchor_prompt,
+    build_anchor_prompt_plan,
+    load_prompts,
+    state_image_prompt,
+    state_video_prompt,
+)
 from .providers import LocalImportProvider, create_provider
 from .seamlock import DEFAULT_BLEND_FRAMES, seamlock_clip
 from .spec import ACTION_STATES, SYNTH_IDLE_FALLBACK_WARNING, ProjectSpec, STATE_ORDER
@@ -76,12 +82,163 @@ class Pipeline:
             return {"status": "SKIPPED", "reason": "source_photo not specified"}
         return precheck_photo(self.spec.source_photo, skip_cv=skip_cv)
 
+    @property
+    def anchor_confirmation_path(self) -> Path:
+        return self.state_dir / "anchor_confirmed.json"
+
+    def is_anchor_confirmed(self) -> bool:
+        if not self.anchor_confirmation_path.is_file():
+            return False
+        try:
+            data = json.loads(self.anchor_confirmation_path.read_text(encoding="utf-8"))
+            return bool(data.get("confirmed"))
+        except Exception:
+            return False
+
+    def confirm_anchor(self, *, note: str = "") -> dict[str, Any]:
+        self.ensure_dirs()
+        payload = {
+            "confirmed": True,
+            "anchor": str(self.anchors / "anchor.png"),
+            "note": note,
+        }
+        self._save_state("anchor_confirmed", payload)
+        return payload
+
+    def anchor_plan(self) -> dict[str, Any]:
+        return build_anchor_prompt_plan(
+            self.prompts,
+            anchor_mode=self.spec.anchor_mode,
+            source_photo=self.spec.source_photo,
+            background_image=self.spec.resolved_background_image,
+            anchor_image=self.spec.provider.anchor_image,
+            framing=self.spec.framing,
+            width=self.spec.width,
+            height=self.spec.height,
+        )
+
+    def stage_anchor(
+        self,
+        *,
+        force: bool = False,
+        dry_run: bool = False,
+        skip_cv: bool = True,
+        confirm_anchor: bool = False,
+    ) -> dict[str, Any]:
+        """Step 0: prepare the standard 9:16 portrait anchor via upload or template-based generation."""
+        self.ensure_dirs()
+        plan = self.anchor_plan()
+        resolved_mode = plan["anchor_mode"]
+        bg = self.spec.resolved_background_image
+        bg_mode = plan["background_mode"]
+        anchor_out = self.anchors / "anchor.png"
+
+        if dry_run:
+            return {
+                "status": "DRY_RUN",
+                "provider": self.provider.name,
+                "anchor": str(anchor_out),
+                **plan,
+            }
+
+        source_precheck: dict[str, Any] | None = None
+        if resolved_mode == "upload":
+            src = self.spec.provider.anchor_image or self.spec.source_photo
+            if src is None:
+                raise InputError(
+                    "anchor_mode='upload' requires provider.anchor_image (or source_photo) to be set"
+                )
+            src_path = Path(src)
+            if not src_path.is_file():
+                raise InputError(f"uploaded anchor image not found: {src_path}")
+            source_precheck = precheck_photo(src_path, skip_cv=skip_cv)
+            if source_precheck.get("status") == "FAIL":
+                raise QAFailure("uploaded anchor image failed precheck", details=source_precheck)
+            if force or not anchor_out.is_file():
+                normalize_anchor_image(
+                    src_path,
+                    anchor_out,
+                    width=self.spec.width,
+                    height=self.spec.height,
+                )
+                step_result: dict[str, Any] = {
+                    "ok": True,
+                    "mode": "upload",
+                    "source": str(src_path),
+                    "path": str(anchor_out),
+                }
+            else:
+                step_result = {"ok": True, "mode": "upload", "cached": True, "path": str(anchor_out)}
+        else:
+            if self.spec.source_photo is not None and not Path(self.spec.source_photo).is_file():
+                raise InputError(f"source_photo not found: {self.spec.source_photo}")
+            if bg is not None and not Path(bg).is_file():
+                raise InputError(f"background_image not found: {bg}")
+            if self.spec.source_photo is None and not isinstance(self.provider, LocalImportProvider):
+                raise InputError("anchor_mode='generate' requires source_photo to be set")
+            refs = [p for p in (self.spec.source_photo, bg) if p is not None]
+            if force or not anchor_out.is_file():
+                step_result = self.provider.generate_image(
+                    plan["positive_prompt"],
+                    refs,
+                    anchor_out,
+                    state="anchor",
+                    background_mode=bg_mode,
+                )
+            else:
+                step_result = {
+                    "ok": True,
+                    "mode": "generate",
+                    "cached": True,
+                    "path": str(anchor_out),
+                }
+
+        anchor_precheck = precheck_anchor(
+            anchor_out,
+            skip_cv=skip_cv,
+            expected_width=self.spec.width,
+            expected_height=self.spec.height,
+        )
+        if anchor_precheck.get("status") == "FAIL":
+            raise QAFailure("anchor image failed precheck", details=anchor_precheck)
+
+        if confirm_anchor:
+            self.confirm_anchor()
+        confirmed = self.is_anchor_confirmed()
+        review_required = bool(self.spec.review)
+        status = "AWAITING_ANCHOR_REVIEW" if (review_required and not confirmed) else "PASS"
+
+        report: dict[str, Any] = {
+            "status": status,
+            "provider": self.provider.name,
+            "anchor": str(anchor_out),
+            "anchor_mode": resolved_mode,
+            "requested_anchor_mode": self.spec.anchor_mode,
+            "background_mode": bg_mode,
+            "reference_order": plan["reference_order"],
+            "reference_images": plan["reference_images"],
+            "positive_prompt": plan["positive_prompt"],
+            "negative_constraints": plan["negative_constraints"],
+            "source_precheck": source_precheck,
+            "precheck": anchor_precheck,
+            "review_gate": {
+                "required": review_required,
+                "confirmed": confirmed,
+                "message": plan["review_gate"],
+            },
+            "result": step_result,
+        }
+        self._save_state("anchor_report", report)
+        return report
+
     def stage_images(
         self,
         *,
         force: bool = False,
         only_states: list[str] | None = None,
         dry_run: bool = False,
+        skip_cv: bool = True,
+        confirm_anchor: bool = False,
     ) -> dict[str, Any]:
         self.ensure_dirs()
         selected = only_states or list(STATE_ORDER)
@@ -90,25 +247,35 @@ class Pipeline:
             raise InputError(f"unknown states: {unknown}")
 
         anchor_out = self.anchors / "anchor.png"
-        refs = [p for p in (self.spec.source_photo, self.spec.stage_background) if p is not None]
+        anchor_step0 = self.stage_anchor(
+            force=force,
+            dry_run=dry_run,
+            skip_cv=skip_cv,
+            confirm_anchor=confirm_anchor,
+        )
         if dry_run:
             return {
                 "status": "DRY_RUN",
                 "provider": self.provider.name,
                 "anchor": str(anchor_out),
+                "anchor_mode": anchor_step0["anchor_mode"],
+                "background_mode": anchor_step0["background_mode"],
+                "reference_order": anchor_step0["reference_order"],
                 "states": selected,
             }
 
-        results: dict[str, Any] = {}
-        if force or not anchor_out.is_file():
-            results["anchor"] = self.provider.generate_image(
-                anchor_prompt(self.prompts),
-                refs,
-                anchor_out,
-                state="anchor",
-            )
-        else:
-            results["anchor"] = {"ok": True, "cached": True, "path": str(anchor_out)}
+        results: dict[str, Any] = {"anchor": anchor_step0["result"]}
+        if anchor_step0["status"] == "AWAITING_ANCHOR_REVIEW":
+            report = {
+                "status": "AWAITING_ANCHOR_REVIEW",
+                "provider": self.provider.name,
+                "anchor_mode": anchor_step0["anchor_mode"],
+                "background_mode": anchor_step0["background_mode"],
+                "anchor_step0": anchor_step0,
+                "images": results,
+            }
+            self._save_state("images_report", report)
+            return report
 
         for state in selected:
             out_path = self.states_dir / f"{state}.png"
@@ -122,7 +289,14 @@ class Pipeline:
                 state=state,
             )
 
-        report = {"status": "PASS", "provider": self.provider.name, "images": results}
+        report = {
+            "status": "PASS",
+            "provider": self.provider.name,
+            "anchor_mode": anchor_step0["anchor_mode"],
+            "background_mode": anchor_step0["background_mode"],
+            "anchor_step0": anchor_step0,
+            "images": results,
+        }
         self._save_state("images_report", report)
         return report
 
@@ -132,6 +306,7 @@ class Pipeline:
         force: bool = False,
         only_states: list[str] | None = None,
         dry_run: bool = False,
+        confirm_anchor: bool = False,
     ) -> dict[str, Any]:
         self.ensure_dirs()
         if only_states is not None:
@@ -154,7 +329,18 @@ class Pipeline:
                 "status": "DRY_RUN",
                 "provider": self.provider.name,
                 "states": target_states,
+                "anchor_review_required": bool(self.spec.review),
+                "anchor_confirmed": self.is_anchor_confirmed() or confirm_anchor,
             }
+
+        if confirm_anchor:
+            self.confirm_anchor()
+        if self.spec.review and not self.is_anchor_confirmed():
+            raise QAFailure(
+                "Anchor facial review confirmation is required before 9-state video generation. "
+                "Inspect anchors/anchor.png and confirm with `--confirm-anchor` (or `pipeline.confirm_anchor()`).",
+                details={"anchor": str(anchor_img), "review_required": True, "confirmed": False},
+            )
 
         results: dict[str, Any] = {}
         for state in target_states:
@@ -521,6 +707,14 @@ class Pipeline:
             "spec": {
                 "character_id": self.spec.character_id,
                 "provider_kind": self.spec.provider.kind,
+                "anchor_mode": self.spec.anchor_mode,
+                "resolved_anchor_mode": self.spec.resolved_anchor_mode,
+                "background_image": str(self.spec.resolved_background_image)
+                if self.spec.resolved_background_image is not None
+                else None,
+                "background_mode": "custom_background"
+                if self.spec.resolved_background_image is not None
+                else "default_studio",
                 "width": self.spec.width,
                 "height": self.spec.height,
                 "frames": self.spec.frames,

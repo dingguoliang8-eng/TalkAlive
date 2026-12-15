@@ -36,7 +36,9 @@
 请严格按照 skills/avatar-pack/SKILL.md 的规范，帮我把 ./my_photo.png 做成 TalkAlive 可用的 9 态数字人底片包（character_id: my_avatar）。
 
 要求：
-1. 先执行 avatar-pack doctor 和 avatar-pack precheck ./my_photo.png --mode photo，确认底图比例、分辨率和半身/胸像构图合规；
+1. 先执行 avatar-pack doctor，并严格执行 Step 0「定妆锚点图准备」：
+   - 若 ./my_photo.png 已是合规 9:16 半身/胸像定妆照，走路径 A（upload）并运行 avatar-pack precheck ./my_photo.png --mode anchor；
+   - 若 ./my_photo.png 是普通原图/横屏照/需要换背景，走路径 B（generate），运行 avatar-pack anchor-prompt --source-photo ./my_photo.png [--background-image ./my_bg.png] --json 获取固化棚拍/自定义背景提示词，生成标准 9:16 定妆锚点图，过 precheck 后先发给我审脸确认，我确认后再进入下一步；
 2. 走【官方已实测验收路线：我已用 Google Omni 1.2 Flash 导出的本地 ./input_videos 目录 / 或走开放基座扩展路线，经 local_import 或 http_template 接入我指定的开源/闭源生视频模型】生成或导入全部 9 态，必须包含真实动态呼吸待机 idle，严禁退回 synth_idle_fallback；
 3. 运行 avatar-pack build 完成 BT.709 归一化、seamlock 锁边、ffprobe 硬规格校验与 25fps 适配器导出；
 4. 检查 anchors/common_anchor.png、qa/splice_verify.mp4 与各单态视频做视觉审片（查身份清晰度、闭唇无露齿、裸手腕无手表、切点无闪跳），发现问题单态返修并运行 avatar-pack rebuild --only-states <state>；
@@ -45,9 +47,31 @@
 
 ---
 
-## 3. 方式 B（开发者命令行手动跑）：从 1 张照片到 9 态底片完整 5 步
+## 3. 方式 B（开发者命令行手动跑）：从 1 张照片到 9 态底片完整流程（Step 0 → Step 5）
 
 > 以下所有命令默认在 **TalkAlive 仓库根目录** 执行。
+
+### Step 0：定妆锚点图准备（标准前置步骤：直接上传 or 原图按模板生成）
+
+在生成 9 态视频前，必须先锁定一张合规的 **9:16 竖屏定妆锚点图（推荐 `1080×1920`）**。`avatar-pack` 支持 `anchor_mode: auto | upload | generate`（默认 `auto`：配置了 `provider.anchor_image` 走路径 A，未配置走路径 B）：
+
+- **路径 A（直接上传合规锚点图，`upload`）**：如果你手里已有 9:16 半身/胸像、直视镜头、闭唇零露齿、裸手腕的定妆照，直接配置 `provider.anchor_image` 并跑 `avatar-pack precheck ./anchor.png --mode anchor` 即可。
+- **路径 B（原始照片按固定模板生成，`generate`）**：如果你只有普通生活照、横屏照或背景杂乱的原图，可用 `avatar-pack anchor-prompt` 获取确定性的分流方案、参考图顺序与固化提示词，直接调用任意生图模型（或 `avatar-pack images`）产出标准定妆锚点图：
+  - **未提供 `background_image`（默认棚拍模式 `default_studio`）**：自动选用 `default_studio_prompt`，固定洁净柔光纯静浅灰棚拍背景、9:16 `1080×1920` 半身/胸像（人脸宽 `>= 384px`）、直视镜头、闭唇零露齿、裸手腕无手表首饰、零杂物零漂移；
+  - **提供 `background_image`（自定义背景模式 `custom_background`，兼容旧字段 `stage_background`）**：自动选用 `custom_background_prompt`，按 `[source_photo, background_image]` 顺序传图，严守原图人物身份与服饰一致、自然融合到背景中并锁定固定机位透视与均匀柔光（禁止生硬抠图贴纸感）。
+
+```bash
+# 1. 获取 Step 0 固化提示词（无背景图 -> 纯静浅灰棚拍；传 --background-image -> 自然融合自定义背景）
+avatar-pack anchor-prompt --source-photo ./raw_photo.jpg
+avatar-pack anchor-prompt --source-photo ./raw_photo.jpg --background-image ./my_bg.png --json
+
+# 2. 对生成的（或上传的）定妆锚点图做 precheck，并由你本人目视审脸确认后再进入 9 态生视频
+avatar-pack precheck ./anchor.png --mode anchor
+```
+
+> **审脸确认闸门**：拿到定妆锚点图并通过 `precheck` 后，请务必目视确认**人脸像本人、闭唇零露齿、裸手腕无手表、光影自然**；若在 YAML 中开启 `review: true`，流水线会自动停在审脸确认闸门，确认后传 `--confirm-anchor` 再进入 9 态生视频。
+
+---
 
 ### Step 1：安装工具并做环境自检
 

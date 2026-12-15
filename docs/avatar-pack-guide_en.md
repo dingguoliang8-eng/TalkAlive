@@ -36,7 +36,9 @@ Replace `<photo path>`, `<character_id>`, and `<chosen route>`, then send to you
 Please follow skills/avatar-pack/SKILL.md strictly to turn ./my_photo.png into a TalkAlive-ready 9-state avatar pack (character_id: my_avatar).
 
 Requirements:
-1. Run `avatar-pack doctor` and `avatar-pack precheck ./my_photo.png --mode photo` first to verify 9:16 portrait ratio, resolution, and half-body/chest-up framing.
+1. Run `avatar-pack doctor`, then execute Step 0 (Anchor Image Preparation):
+   - If `./my_photo.png` is already a compliant 9:16 half-body/chest-up portrait anchor, take Path A (`upload`) and run `avatar-pack precheck ./my_photo.png --mode anchor`.
+   - If `./my_photo.png` is a raw/casual/landscape photo or needs a custom background, take Path B (`generate`): run `avatar-pack anchor-prompt --source-photo ./my_photo.png [--background-image ./my_bg.png] --json`, generate a standard 9:16 anchor using the fixed studio/custom-background prompt, pass `precheck`, and show it to me for facial likeness confirmation before generating 9-state videos.
 2. Use [Verified Recommended Route: my local ./input_videos directory generated with Google Omni 1.2 Flash / or the Open Model-Agnostic Route via local_import or http_template with my chosen open-source or commercial video model] to generate or import all 9 states, including a real dynamic breathing `idle` clip (never fall back to `synth_idle_fallback`).
 3. Run `avatar-pack build` for BT.709 normalization, seamlock, deterministic ffprobe/splice verification, and 25fps adapter export.
 4. Visually review `anchors/common_anchor.png`, `qa/splice_verify.mp4`, and per-state clips (check identity sharpness, closed lips with zero teeth, bare wrists with zero watches/jewelry, and clean transitions). Re-roll any flagged state and run `avatar-pack rebuild --only-states <state>`.
@@ -45,9 +47,31 @@ Requirements:
 
 ---
 
-## 3. Option B (CLI Step-by-Step): 1 Photo to a 9-State Avatar Pack in 5 Steps
+## 3. Option B (CLI Step-by-Step): 1 Photo to a 9-State Avatar Pack (Step 0 → Step 5)
 
 > Run all commands below from the **TalkAlive repository root**.
+
+### Step 0: Anchor Image Preparation (Standard Pre-Step: Upload or Generate from Raw Photo)
+
+Before generating 9-state videos, lock one compliant **9:16 vertical portrait anchor (`1080×1920` recommended)**. `avatar-pack` supports `anchor_mode: auto | upload | generate` (default `auto`: routes to `upload` when `provider.anchor_image` is set, otherwise `generate`):
+
+- **Path A (`upload` — direct compliant anchor)**: If you already have a compliant 9:16 half-body/chest-up portrait (direct gaze, gently closed lips with zero teeth, bare wrists), set `provider.anchor_image` and run `avatar-pack precheck ./anchor.png --mode anchor`.
+- **Path B (`generate` — raw photo + fixed template)**: If you start from a casual, landscape, or cluttered-background photo, run `avatar-pack anchor-prompt` to get deterministic routing, reference image order, and fixed prompts for any image generation model (or `avatar-pack images`):
+  - **Without `background_image` (`default_studio`)**: Uses `default_studio_prompt` — clean soft-lit seamless light-gray studio backdrop, 9:16 `1080×1920` half-body/chest-up framing (face width `>= 384px`), direct eye contact, closed lips with zero teeth, bare wrists with zero watches/jewelry, zero clutter or drift.
+  - **With `background_image` (`custom_background`, backward-compatible with `stage_background`)**: Uses `custom_background_prompt` with reference order `[source_photo, background_image]` — strictly preserves subject identity and outfit while naturally integrating into your background with locked camera perspective and even soft ambient studio lighting (no harsh cutout or sticker look).
+
+```bash
+# 1. Emit deterministic Step 0 routing, reference order, and fixed prompts (plain text or --json)
+avatar-pack anchor-prompt --source-photo ./raw_photo.jpg
+avatar-pack anchor-prompt --source-photo ./raw_photo.jpg --background-image ./my_bg.png --json
+
+# 2. Precheck the generated (or uploaded) anchor and confirm facial likeness before 9-state video generation
+avatar-pack precheck ./anchor.png --mode anchor
+```
+
+> **Facial Review Gate**: After Step 0 passes `precheck`, visually confirm facial identity, closed lips (zero teeth), bare wrists (zero watches/jewelry), and natural lighting before generating 9-state videos. When `review: true` is set in YAML, `stage_images` pauses at `AWAITING_ANCHOR_REVIEW` until you confirm (`--confirm-anchor`).
+
+---
 
 ### Step 1: Install the CLI & Run Environment Check
 

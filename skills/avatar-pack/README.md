@@ -39,6 +39,9 @@
 | **`Runway Gen-4.5 / Act-Two`** | Community extensible (`http_template` / custom Provider / `local_import`) | Keyframe / Act-Two performance transfer | Runway API Key | Performance & I2V API |
 | **`fal.ai` / `Replicate`** | Community extensible (`http_template` / custom Provider / `local_import`) | Upstream model dependent | Gateway API Key | Unified multi-model gateways |
 
+- **Step 0 — Anchor Image Preparation (`anchor_mode: auto | upload | generate`)**:
+  - **Path A (`upload`)**: Supply an already-compliant 9:16 portrait via `provider.anchor_image` and pass `avatar-pack precheck <anchor.png> --mode anchor`.
+  - **Path B (`generate`)**: Start from any raw portrait `source_photo` (plus optional `background_image`, backward-compatible with `stage_background`). Run `avatar-pack anchor-prompt` (supports `--spec`, `--source-photo`, `--background-image`, `--framing`, `--anchor-mode`, `--json`) to get deterministic routing, reference image order (`[source_photo]` or `[source_photo, background_image]`), fixed prompts (`default_studio_prompt` clean light-gray studio backdrop or `custom_background_prompt` natural background integration with zero cutout/sticker look), and negative constraints. Pass `precheck` and confirm facial likeness (`review: true` / `--confirm-anchor`) before generating 9-state videos.
 - **Real dynamic `idle` by default**: Both cloud generation (`avatar-pack videos`) and `local_import` (`use_imported_idle: true` by default) prioritize a real animated `idle` clip with natural blinking and breathing. Falling back to 2D static `synth_idle` is explicitly flagged as `idle_source: "synth_idle_fallback"` with loud warnings in CLI stderr, `build_report`, and `qa/qa_report.json`.
 - **Source-photo `precheck` framing guidance**: Run `avatar-pack precheck <photo.png>` before generating to verify 9:16 portrait orientation, minimum resolution (`>= 720×1280`, recommended `1080×1920`), and half-body/chest-up framing (avoid distant full-body tiny-face shots that cause MuseTalk lip-sync blur).
 - **Code-layer verification (`verify`) — zero fragile pixel heuristics, zero third-party face-ID weights**:
@@ -66,6 +69,11 @@ MiniMax V2 uses `768P` in the example. `MiniMax-H3` supports `480P`, `768P`, and
 ```bash
 pip install -e ./skills/avatar-pack
 avatar-pack doctor
+
+# Step 0: Prepare compliant 9:16 anchor (Path A: upload existing anchor; Path B: generate from raw photo + optional background_image)
+avatar-pack anchor-prompt --source-photo ./raw_photo.jpg --json
+avatar-pack anchor-prompt --source-photo ./raw_photo.jpg --background-image ./my_bg.png --json
+avatar-pack precheck ./anchor.png --mode anchor
 
 # Verified Recommended Route: Google Omni 1.2 Flash (or any start/end-locked 1080p/96f clips via local_import)
 avatar-pack build --spec ./skills/avatar-pack/examples/project.local_import.yaml
