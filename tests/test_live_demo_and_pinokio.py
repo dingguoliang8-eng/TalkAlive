@@ -36,6 +36,26 @@ def test_build_live_demo_packages_all_nine_states(tmp_path: Path) -> None:
     for clip_name in showcase_clips:
         assert (out_dir / "assets" / "demo-avatar" / "showcase" / clip_name).is_file()
 
+    # Male 9-state pack + 16 spoken showcase clips must also be bundled alongside default female pack
+    assert "female" in summary["avatars"] and "male" in summary["avatars"]
+    male_manifest_path = out_dir / "assets" / "demo-avatar-male" / "manifest.json"
+    assert male_manifest_path.is_file()
+    male_manifest = json.loads(male_manifest_path.read_text(encoding="utf-8"))
+    assert len(male_manifest["states"]) == 9
+    for state_key, entry in male_manifest["states"].items():
+        clip_path = out_dir / "assets" / "demo-avatar-male" / entry["video"]
+        assert clip_path.is_file(), f"Missing male clip for {state_key}: {clip_path}"
+
+    male_showcase_src_clips = sorted(
+        p.name for p in (REPO_ROOT / "assets" / "demo-avatar-male" / "showcase").glob("*.mp4")
+    )
+    assert len(male_showcase_src_clips) == 16
+    male_showcase_clips = summary["avatars"]["male"].get("showcase_clips", [])
+    assert len(male_showcase_clips) == 16
+    assert male_showcase_clips == male_showcase_src_clips
+    for clip_name in male_showcase_clips:
+        assert (out_dir / "assets" / "demo-avatar-male" / "showcase" / clip_name).is_file()
+
 
 def test_pinokio_manifest_and_scripts_are_valid() -> None:
     meta = json.loads((REPO_ROOT / "pinokio.json").read_text(encoding="utf-8"))
@@ -148,7 +168,9 @@ def test_live_demo_byok_mode_and_memory_only_key_guard(tmp_path: Path) -> None:
     assert "document.cookie" not in js
     for line in js.splitlines():
         if "localStorage." in line:
-            assert "LANG_STORAGE_KEY" in line, f"Unexpected localStorage call in live-demo.js: {line}"
+            assert (
+                "LANG_STORAGE_KEY" in line or "AVATAR_STORAGE_KEY" in line
+            ), f"Unexpected localStorage call in live-demo.js: {line}"
 
     # Syntax check live-demo.js with Node.js
     res = subprocess.run(
@@ -158,3 +180,45 @@ def test_live_demo_byok_mode_and_memory_only_key_guard(tmp_path: Path) -> None:
         check=False,
     )
     assert res.returncode == 0, f"live-demo.js syntax check failed: {res.stderr}"
+
+
+def test_live_demo_dual_avatar_switcher_and_male_showcase_packaging(tmp_path: Path) -> None:
+    out_dir = tmp_path / "_site"
+    build_live_demo(out_dir, repo_root=REPO_ROOT)
+
+    html = (out_dir / "index.html").read_text(encoding="utf-8")
+    js = (out_dir / "live-demo.js").read_text(encoding="utf-8")
+
+    # Dual avatar UI controls in header
+    assert 'id="avatarFemaleBtn"' in html
+    assert 'id="avatarMaleBtn"' in html
+    assert 'data-avatar="female"' in html
+    assert 'data-avatar="male"' in html
+
+    # Dynamic avatar presets, URL param & storage key, zero hardcoded ASSET_BASE_URL, graceful fallback
+    assert "AVATAR_STORAGE_KEY" in js
+    assert "AVATAR_PRESETS" in js
+    assert "./assets/demo-avatar" in js
+    assert "./assets/demo-avatar-male" in js
+    assert "zh-CN-XiaoxiaoNeural" in js and "en-US-AriaNeural" in js
+    assert "zh-CN-YunxiNeural" in js and "en-US-GuyNeural" in js
+    assert "get('avatar')" in js
+    assert "const ASSET_BASE_URL" not in js
+    assert "const SHOWCASE_BASE_URL" not in js
+    assert "const MANIFEST_URL" not in js
+    assert "buildProfileForManifest" in js
+    assert "switchAvatar" in js
+    assert "fallbackToBaseClip" in js
+
+    # Relative asset paths only (GitHub Pages subpath safe)
+    assert '"/assets/demo-avatar' not in js and "'/assets/demo-avatar" not in js
+
+    # .gitignore whitelist for male showcase clips
+    gitignore = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
+    assert "!assets/demo-avatar-male/showcase/*.mp4" in gitignore
+
+    # Verify real male showcase clips (16/16) match female showcase clip names and are packaged
+    female_sc = sorted(p.name for p in (out_dir / "assets" / "demo-avatar" / "showcase").glob("*.mp4"))
+    male_sc = sorted(p.name for p in (out_dir / "assets" / "demo-avatar-male" / "showcase").glob("*.mp4"))
+    assert len(male_sc) == 16
+    assert male_sc == female_sc
