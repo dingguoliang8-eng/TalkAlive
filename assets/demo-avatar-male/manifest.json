@@ -1,7 +1,7 @@
 {
   "schema_version": "1.2",
   "avatar_pack": "demo_male_9state",
-  "description": "Royalty-free 9-state male anchor demo avatar index for TalkAlive Mock mode (540x960 web preview, 25fps/100f), produced end-to-end with the built-in avatar-pack Skill. Plan A: 5 core emotions + optional thinking slot. Bilingual: Chinese is the primary voice language, English is supported as a secondary locale.",
+  "description": "Royalty-free 9-state male anchor V2 demo avatar index for TalkAlive Mock mode (540x960 web preview, 25fps/100f, H.264 High, 1150kbps, BT.709, faststart, silent), produced end-to-end with the built-in avatar-pack Skill. Plan A: 5 core emotions + optional thinking slot. Bilingual: Chinese is the primary voice language, English is supported as a secondary locale.",
   "fps": 25,
   "frame_count": 100,
   "duration_ms": 4000,
@@ -30,63 +30,72 @@
       "video": "demo_male_idle.mp4",
       "label": "呼吸待机",
       "label_zh": "呼吸待机",
-      "label_en": "Idle breathing"
+      "label_en": "Idle breathing",
+      "sha256": "715e54fea219e354de3757fb073b6e9b5014fbec3a76d93b65b89f7ae76a3ba3"
     },
     "welcome": {
       "avatar_id": "demo_male_welcome",
       "video": "demo_male_welcome.mp4",
       "label": "欢迎开场",
       "label_zh": "欢迎开场",
-      "label_en": "Welcome / greeting"
+      "label_en": "Welcome / greeting",
+      "sha256": "df691355118b441c5698d4fd6ac7065ff2af8e09810c9b17c5637c4e8a2a912d"
     },
     "thinking": {
       "avatar_id": "demo_male_thinking",
       "video": "demo_male_thinking.mp4",
       "label": "思考查询",
       "label_zh": "思考查询",
-      "label_en": "Thinking / lookup"
+      "label_en": "Thinking / lookup",
+      "sha256": "2841a9b7cd82b5597d74314714b145c631a7fecc2851684c79864b047ad4873b"
     },
     "explain_base": {
       "avatar_id": "demo_male_explain_base",
       "video": "demo_male_explain_base.mp4",
       "label": "基础讲解",
       "label_zh": "基础讲解",
-      "label_en": "Explain — base"
+      "label_en": "Explain — base",
+      "sha256": "6a341842e2afc3f3f90d03ba7b35e1a10ae131c31217da1a2f6381e4efe4a709"
     },
     "explain_left": {
       "avatar_id": "demo_male_explain_left",
       "video": "demo_male_explain_left.mp4",
       "label": "左向讲解",
       "label_zh": "左向讲解",
-      "label_en": "Explain — gesture left"
+      "label_en": "Explain — gesture left",
+      "sha256": "bdbf79eb702267fa0c1ed72fa046189fd01b19c87afe7674086a5c612f962394"
     },
     "explain_right": {
       "avatar_id": "demo_male_explain_right",
       "video": "demo_male_explain_right.mp4",
       "label": "右向讲解",
       "label_zh": "右向讲解",
-      "label_en": "Explain — gesture right"
+      "label_en": "Explain — gesture right",
+      "sha256": "a238f51289bd9eed688fa08740de2d638ce967a53f7a7348be0e80899c7d7a3e"
     },
     "explain": {
       "avatar_id": "demo_male_explain",
       "video": "demo_male_explain.mp4",
       "label": "强调讲解",
       "label_zh": "强调讲解",
-      "label_en": "Explain — emphasis"
+      "label_en": "Explain — emphasis",
+      "sha256": "fd8805077bf812e77e8f9476996a651d80609a00a14343e5356de680ca3fe1af"
     },
     "happy": {
       "avatar_id": "demo_male_happy",
       "video": "demo_male_happy.mp4",
       "label": "开心微笑",
       "label_zh": "开心微笑",
-      "label_en": "Happy smile"
+      "label_en": "Happy smile",
+      "sha256": "7ee85d149bcf54734e993edd8b9f55c01ab614858d8b0ff46ed4235b9629740f"
     },
     "nod": {
       "avatar_id": "demo_male_nod",
       "video": "demo_male_nod.mp4",
       "label": "点头认可",
       "label_zh": "点头认可",
-      "label_en": "Nod / acknowledge"
+      "label_en": "Nod / acknowledge",
+      "sha256": "2ecd951c7f44612375b315be995f8b6e4e27ea4604a559771ab801fd34be3b16"
     }
   },
   "emotion_slots": {
