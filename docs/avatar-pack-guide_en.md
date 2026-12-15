@@ -36,7 +36,8 @@ Replace `<photo path>`, `<character_id>`, and `<chosen route>`, then send to you
 Please follow skills/avatar-pack/SKILL.md strictly to turn ./my_photo.png into a TalkAlive-ready 9-state avatar pack (character_id: my_avatar).
 
 Requirements:
-1. Run `avatar-pack doctor` and `avatar-pack precheck ./my_photo.png --mode photo` first to verify 9:16 portrait ratio, resolution, and half-body/chest-up framing.
+1. Run `avatar-pack doctor`, then execute Step 0.0 (Agent Visual Hard Intake Gate, optionally aided by `avatar-pack precheck ./my_photo.png --mode source`) and give an explicit `PASS_DIRECT` / `PASS_FOR_STEP0` / `REJECT` verdict; stop immediately with retake advice if any hard defect is present.
+   - Once cleared, confirm my 3 Step 0 choices (source `upload`/`generate`, framing `full_body` golden ratio / `half_body`, custom `background_image` / default gradient studio backdrop), run `avatar-pack anchor-prompt`, pass `precheck`, and show me the anchor for facial likeness confirmation before generating 9-state videos.
 2. Use [Verified Recommended Route: my local ./input_videos directory generated with Google Omni 1.2 Flash / or the Open Model-Agnostic Route via local_import or http_template with my chosen open-source or commercial video model] to generate or import all 9 states, including a real dynamic breathing `idle` clip (never fall back to `synth_idle_fallback`).
 3. Run `avatar-pack build` for BT.709 normalization, seamlock, deterministic ffprobe/splice verification, and 25fps adapter export.
 4. Visually review `anchors/common_anchor.png`, `qa/splice_verify.mp4`, and per-state clips (check identity sharpness, closed lips with zero teeth, bare wrists with zero watches/jewelry, and clean transitions). Re-roll any flagged state and run `avatar-pack rebuild --only-states <state>`.
@@ -45,9 +46,49 @@ Requirements:
 
 ---
 
-## 3. Option B (CLI Step-by-Step): 1 Photo to a 9-State Avatar Pack in 5 Steps
+## 3. Option B (CLI Step-by-Step): 1 Photo to a 9-State Avatar Pack (Step 0 → Step 5)
 
 > Run all commands below from the **TalkAlive repository root**.
+
+### Step 0.0: Agent Visual Hard Intake Gate (Mandatory Before Any Generation)
+
+Before calling any image or video generation model, **the Agent must visually inspect the uploaded photo** against a 6-point checklist (single clear subject & sharpness, frontal/near-frontal gaze & angle, unobstructed eyes/mouth, readable balanced lighting, framing-goal match — e.g. warn or recommend `half_body` if `full_body` is requested from a headshot-only photo — and direct-upload compliance) and issue one of three verdicts:
+
+- **`PASS_DIRECT` (Already a compliant anchor)**: 9:16 high-res, frontal direct gaze, closed lips with zero teeth, bare wrists, clean lighting/background → may proceed straight to `upload` (or optionally enter Step 0 for polish/re-framing/custom background);
+- **`PASS_FOR_STEP0` (Ready for Step 0 studio polish)**: Clear single frontal/near-frontal face with recognizable features, but cluttered background, non-9:16 aspect, flat/dim lighting, visible teeth, or wristwatch → explain what Step 0 will fix, confirm the 3 choices below, and generate the anchor;
+- **`REJECT` (Hard stop — zero generation cost)**: Multi-person ambiguity, severe blur/low resolution, extreme profile/tilt, sunglasses/mask/bangs/hand blocking eyes or mouth, severe backlight/blown highlights/crushed shadows, or heavy distortion/cartoonization → **stop immediately, list every defect, and give concrete photo-retake advice**.
+
+You can run `avatar-pack precheck ./raw_photo.jpg --mode source` as an objective mechanical pre-filter (resolution, sharpness, exposure, optional CV single-face/angle check emitting `verdict: pass_for_step0 | reject`; **mechanical precheck assists but never replaces Agent visual inspection**).
+
+---
+
+### Step 0: Anchor Image Preparation (Standard Pre-Step · 3 User-Selectable Choices)
+
+Before generating 9-state videos, lock one compliant **9:16 vertical portrait anchor (`1080×1920` recommended)**. Choose freely across 3 Step 0 options:
+
+1. **Anchor Source (`anchor_mode: auto | upload | generate`)**:
+   - **Direct upload (`upload`)**: Supply an already-compliant 9:16 portrait via `provider.anchor_image` and run `avatar-pack precheck ./anchor.png --mode anchor`.
+   - **Generate polished anchor from raw photo (`generate`)**: Fixed templates strictly enforce **Priority 1: Authentic Identity & Bone-Structure Fidelity** (zero face-swap, zero generic influencer face, zero plastic beauty-filter smoothing or age change) + **Priority 2: Commercial Studio On-Camera Polish** (softbox key light, subtle eye catchlights, gentle hair rim light, healthy natural radiance preserving real skin texture and pores, tamed flyaways, crisp collar/fabric, upright relaxed posture, warm closed-lip slight smile).
+   - Default `auto`: routes to `upload` when `provider.anchor_image` is set, otherwise `generate`.
+2. **Framing Ratio (`framing: full_body | half_body`)**:
+   - **Full-Body (`full_body` · Official Female Host Golden Ratio)**: 9:16 `1080×1920`, standing figure fills **`91%–93%`** of frame height, **`~5%`** top headroom (no excess empty wall shrinking the subject), both shoes completely planted on the floor with **`~4%–5%`** footroom + natural ground-contact shadows and subtle floor-horizon transition, native face height **`~185–200 px`** (`>= 95 px` when scaled to `540×960`).
+   - **Half-Body (`half_body` · Waist / Mid-Chest Up)**: 9:16 `1080×1920`, centered upper-body framing with **`~10%–12%`** top headroom, full shoulders and upper-arm/hand gesture zone inside the frame, native face width **`>= 384 px`** (ideal `>= 512 px`).
+3. **Background Choice (`background_image` or default studio)**:
+   - **Custom background (`background_image`, backward-compatible with `stage_background`)**: Reference order `[source_photo, background_image]` with `custom_background_prompt` — strictly preserves authentic facial identity and outfit with studio on-camera polish while naturally integrating into your background with locked camera perspective and cohesive ambient lighting (no harsh cutout or sticker look).
+   - **Skill default studio backdrop (omit background image)**: Uses `default_studio_prompt` — upscale static soft-lit light blue-gray to neutral-gray gradient studio backdrop with delicate bokeh depth (no flat ID-photo white wall).
+
+```bash
+# 1. Emit deterministic Step 0 routing, framing_spec, reference order, and fixed prompts
+avatar-pack anchor-prompt --source-photo ./raw_photo.jpg --framing full_body
+avatar-pack anchor-prompt --source-photo ./raw_photo.jpg --framing half_body --background-image ./my_bg.png --json
+
+# 2. Precheck the generated (or uploaded) anchor and confirm facial likeness before 9-state video generation
+avatar-pack precheck ./anchor.png --mode anchor
+```
+
+> **Facial Review Gate**: After Step 0 passes `precheck`, visually confirm facial identity, closed lips (zero teeth), bare wrists (zero watches/jewelry), and natural lighting before generating 9-state videos. When `review: true` is set in YAML, `stage_images` pauses at `AWAITING_ANCHOR_REVIEW` until you confirm (`--confirm-anchor`).
+
+---
 
 ### Step 1: Install the CLI & Run Environment Check
 

@@ -23,7 +23,11 @@
 
 schema_version: "1.0"
 character_id: demo
+# Step 0 anchor mode: auto | upload | generate (auto -> upload when provider.anchor_image is set)
+anchor_mode: auto
 source_photo: ../../../anchor.png
+# Optional custom background image for Step 0 anchor generation
+# background_image: ../../../custom_background.png
 output_root: ../../../dist
 width: 1080
 height: 1920

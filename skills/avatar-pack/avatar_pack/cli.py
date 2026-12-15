@@ -20,7 +20,8 @@ from .mannequin import (
     lock_mannequin_dir,
 )
 from .pipeline import Pipeline
-from .precheck import precheck_anchor, precheck_photo, precheck_state_image
+from .precheck import precheck_anchor, precheck_photo, precheck_source_photo, precheck_state_image
+from .prompts import build_anchor_prompt_plan, load_prompts
 from .spec import ProjectSpec, SUPPORTED_ENGINES, load_spec
 from .verify import verify_pack
 
@@ -64,15 +65,17 @@ def main() -> None:
 
 @main.command()
 @click.argument("image", type=click.Path(exists=True, dir_okay=False))
-@click.option("--mode", type=click.Choice(["photo", "anchor", "state"]), default="photo")
+@click.option("--mode", type=click.Choice(["source", "photo", "anchor", "state"]), default="photo")
 @click.option("--state", default="idle", help="state id for --mode state")
 @click.option("--skip-cv", is_flag=True, help="skip optional MediaPipe face/hand checks")
 def precheck(image: str, mode: str, state: str, skip_cv: bool) -> None:
-    """Precheck a source photo, anchor image, or state keyframe."""
+    """Precheck a raw source photo (--mode source), 9:16 portrait photo, anchor image, or state keyframe."""
 
     @_guard
     def _run():
-        if mode == "photo":
+        if mode == "source":
+            report = precheck_source_photo(image, skip_cv=skip_cv)
+        elif mode == "photo":
             report = precheck_photo(image, skip_cv=skip_cv)
         elif mode == "anchor":
             report = precheck_anchor(image, skip_cv=skip_cv)
@@ -83,22 +86,91 @@ def precheck(image: str, mode: str, state: str, skip_cv: bool) -> None:
     _run()
 
 
-@main.command()
-@click.option("--spec", "spec_path", required=True, type=click.Path(exists=True, dir_okay=False))
-@click.option("--output-dir", default=None, type=click.Path(file_okay=False))
-@click.option("--force", is_flag=True)
-@click.option("--only-states", default=None)
-@click.option("--dry-run", is_flag=True)
-def images(spec_path: str, output_dir: str | None, force: bool, only_states: str | None, dry_run: bool) -> None:
-    """Generate or import anchor and 9 state keyframes via configured VideoGenProvider."""
+@main.command("anchor-prompt")
+@click.option("--spec", "spec_path", default=None, type=click.Path(exists=True, dir_okay=False), help="optional project spec YAML/JSON")
+@click.option("--source-photo", default=None, type=click.Path(dir_okay=False), help="raw portrait photo path (Image 1)")
+@click.option("--background-image", default=None, type=click.Path(dir_okay=False), help="optional custom background image path (Image 2)")
+@click.option("--anchor-image", default=None, type=click.Path(dir_okay=False), help="optional already-compliant 9:16 anchor image path")
+@click.option("--framing", type=click.Choice(["half_body", "full_body"]), default=None, help="target framing (default: half_body)")
+@click.option("--anchor-mode", type=click.Choice(["auto", "upload", "generate"]), default=None, help="Step 0 routing mode (auto | upload | generate)")
+@click.option("--json", "as_json", is_flag=True, help="emit machine-readable JSON")
+def anchor_prompt_cmd(
+    spec_path: str | None,
+    source_photo: str | None,
+    background_image: str | None,
+    anchor_image: str | None,
+    framing: str | None,
+    anchor_mode: str | None,
+    as_json: bool,
+) -> None:
+    """Emit deterministic Step 0 anchor-preparation routing, reference order, and fixed prompts."""
 
     @_guard
     def _run():
-        spec = load_spec(spec_path)
-        report = Pipeline(spec, output_dir=output_dir).stage_images(
-            force=force, only_states=_states(only_states), dry_run=dry_run
+        spec = load_spec(spec_path) if spec_path else None
+        prompts = load_prompts()
+
+        resolved_source = source_photo if source_photo is not None else (str(spec.source_photo) if spec and spec.source_photo else None)
+        resolved_bg = (
+            background_image
+            if background_image is not None
+            else (str(spec.resolved_background_image) if spec and spec.resolved_background_image else None)
         )
-        _emit(report, 0 if report.get("status") in {"PASS", "DRY_RUN"} else 3)
+        resolved_anchor_img = (
+            anchor_image
+            if anchor_image is not None
+            else (str(spec.provider.anchor_image) if spec and spec.provider.anchor_image else None)
+        )
+        resolved_framing = framing or (spec.framing if spec else "half_body")
+        resolved_requested_mode = anchor_mode or (spec.anchor_mode if spec else "auto")
+        width = spec.width if spec else 1080
+        height = spec.height if spec else 1920
+
+        plan = build_anchor_prompt_plan(
+            prompts,
+            anchor_mode=resolved_requested_mode,  # type: ignore[arg-type]
+            source_photo=resolved_source,
+            background_image=resolved_bg,
+            anchor_image=resolved_anchor_img,
+            framing=resolved_framing,  # type: ignore[arg-type]
+            width=width,
+            height=height,
+        )
+        if as_json:
+            _emit(plan, 0)
+            return
+
+        fspec = plan["framing_spec"]
+        lines = [
+            "=== TalkAlive Step 0: Anchor Preparation Plan ===",
+            f"anchor_mode: {plan['anchor_mode']} (requested: {plan['requested_anchor_mode']})",
+            f"background_mode: {plan['background_mode']}",
+            f"framing: {plan['framing']} ({plan['aspect_ratio']}, {width}x{height}) — {fspec['label']}",
+            (
+                f"framing_spec: height_coverage={fspec['height_coverage']}, "
+                f"headroom={fspec['headroom_pct']}, "
+                f"footroom={fspec['footroom_pct'] or 'n/a'}, "
+                f"face_target={fspec['face_target_px']}"
+            ),
+            f"skip_generation: {plan['skip_generation']}",
+            f"reference_order: {', '.join(plan['reference_order'])}",
+            "reference_images:",
+        ]
+        for ref in plan["reference_images"]:
+            lines.append(f"  - Image {ref['index']} ({ref['role']}): {ref['path'] or '<not specified>'}")
+        lines.extend(
+            [
+                "",
+                "positive_prompt:",
+                plan["positive_prompt"],
+                "",
+                "negative_constraints:",
+            ]
+        )
+        for item in plan["negative_constraints"]:
+            lines.append(f"  - {item}")
+        lines.extend(["", f"review_gate: {plan['review_gate']}"])
+        click.echo("\n".join(lines))
 
     _run()
 
@@ -109,14 +181,59 @@ def images(spec_path: str, output_dir: str | None, force: bool, only_states: str
 @click.option("--force", is_flag=True)
 @click.option("--only-states", default=None)
 @click.option("--dry-run", is_flag=True)
-def videos(spec_path: str, output_dir: str | None, force: bool, only_states: str | None, dry_run: bool) -> None:
+@click.option("--check-cv", is_flag=True, help="enable optional MediaPipe face/mouth CV checks on Step 0 anchor")
+@click.option("--confirm-anchor", is_flag=True, help="mark Step 0 anchor facial review as confirmed")
+def images(
+    spec_path: str,
+    output_dir: str | None,
+    force: bool,
+    only_states: str | None,
+    dry_run: bool,
+    check_cv: bool,
+    confirm_anchor: bool,
+) -> None:
+    """Prepare Step 0 anchor and generate/import 9 state keyframes via configured VideoGenProvider."""
+
+    @_guard
+    def _run():
+        spec = load_spec(spec_path)
+        report = Pipeline(spec, output_dir=output_dir).stage_images(
+            force=force,
+            only_states=_states(only_states),
+            dry_run=dry_run,
+            skip_cv=not check_cv,
+            confirm_anchor=confirm_anchor,
+        )
+        _emit(report, 0 if report.get("status") in {"PASS", "DRY_RUN", "AWAITING_ANCHOR_REVIEW"} else 3)
+
+    _run()
+
+
+@main.command()
+@click.option("--spec", "spec_path", required=True, type=click.Path(exists=True, dir_okay=False))
+@click.option("--output-dir", default=None, type=click.Path(file_okay=False))
+@click.option("--force", is_flag=True)
+@click.option("--only-states", default=None)
+@click.option("--dry-run", is_flag=True)
+@click.option("--confirm-anchor", is_flag=True, help="confirm Step 0 anchor facial review before 9-state video generation")
+def videos(
+    spec_path: str,
+    output_dir: str | None,
+    force: bool,
+    only_states: str | None,
+    dry_run: bool,
+    confirm_anchor: bool,
+) -> None:
     """Generate or import 9-state start-end-locked I2V clips via configured VideoGenProvider."""
 
     @_guard
     def _run():
         spec = load_spec(spec_path)
         report = Pipeline(spec, output_dir=output_dir).stage_videos(
-            force=force, only_states=_states(only_states), dry_run=dry_run
+            force=force,
+            only_states=_states(only_states),
+            dry_run=dry_run,
+            confirm_anchor=confirm_anchor,
         )
         _emit(report, 0 if report.get("status") in {"PASS", "DRY_RUN"} else 3)
 

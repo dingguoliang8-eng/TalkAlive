@@ -39,6 +39,23 @@
 | **`Runway Gen-4.5 / Act-Two`** | Community extensible (`http_template` / custom Provider / `local_import`) | Keyframe / Act-Two performance transfer | Runway API Key | Performance & I2V API |
 | **`fal.ai` / `Replicate`** | Community extensible (`http_template` / custom Provider / `local_import`) | Upstream model dependent | Gateway API Key | Unified multi-model gateways |
 
+- **Step 0.0 — Agent Visual Hard Intake Gate (Zero Wasted Generation)**:
+  - Before invoking any image or video generation model, the Agent **must visually inspect** the user's photo against the 6-point checklist (single clear subject & sharpness, frontal/near-frontal angle, unobstructed eyes/mouth, balanced exposure & authentic likeness, framing-goal compatibility such as flagging headshot-only input when `full_body` is requested, and direct-upload readiness) and issue one of three verdicts:
+    - `PASS_DIRECT`: already a compliant 9:16 anchor (may go straight to `upload`, or optionally run Step 0 polish/re-frame/custom background);
+    - `PASS_FOR_STEP0`: clear single face suitable for Step 0 studio polish (list issues to fix, confirm the 3 choices below, then generate);
+    - `REJECT`: hard stop with zero generation cost (multi-person ambiguity, severe blur/low-res, extreme profile/tilt, sunglasses/mask/hand occluding eyes/mouth, extreme backlight/blown highlights/crushed shadows, or heavy distortion/cartoonization) — explain exact defects and how to retake.
+  - Run `avatar-pack precheck <raw_photo> --mode source` as an objective mechanical aid (minimum resolution, sharpness, exposure, optional CV single-face/angle check returning `verdict: pass_for_step0 | reject`; never replaces Agent visual inspection).
+- **Step 0 — Anchor Image Preparation (3 User-Selectable Choices)**:
+  1. **Anchor Source (`anchor_mode: auto | upload | generate`)**:
+     - `upload`: supply an already-compliant 9:16 portrait via `provider.anchor_image` and pass `avatar-pack precheck <anchor.png> --mode anchor`.
+     - `generate`: start from any raw `source_photo`; fixed prompts enforce **Priority 1 strict facial bone-structure & likeness fidelity** (zero face-swap, zero generic influencer face, zero plastic beauty-filter smoothing) + **Priority 2 commercial studio on-camera polish** (softbox key light, subtle eye catchlights, hair rim light, natural skin texture & radiance, tamed flyaways, neat collar/posture, warm closed-lip slight smile).
+  2. **Framing Ratio (`framing: full_body | half_body`)**:
+     - `full_body` (**Official Female Host Golden Ratio**): 9:16 `1080×1920`, standing figure fills **`91%–93%`** of frame height, **`~5%`** headroom, both shoes fully planted with **`~4%–5%`** footroom + natural ground-contact shadows, native face height **`~185–200 px`** (`>= 95 px` at `540×960`).
+     - `half_body` (**Waist / Mid-Chest Up**): 9:16 `1080×1920`, centered upper-body framing with **`~10%–12%`** headroom, full shoulder/gesture zone, native face width **`>= 384 px`** (ideal `>= 512 px`).
+  3. **Background (`background_image` or default studio)**:
+     - Custom `background_image` (backward-compatible with `stage_background`): reference order `[source_photo, background_image]` with seamless perspective/lighting integration (`custom_background_prompt`).
+     - Default studio backdrop: upscale static soft-lit light blue-gray to neutral-gray gradient studio backdrop with delicate bokeh (`default_studio_prompt`).
+  - Run `avatar-pack anchor-prompt --source-photo <raw.jpg> --framing <full_body|half_body> [--background-image <bg.png>] --json` to emit deterministic routing, `framing_spec`, reference order, positive prompt, and anti-plastic/anti-face-drift negative constraints. Always pass `precheck` and confirm facial likeness (`review: true` / `--confirm-anchor`) before generating 9-state videos.
 - **Real dynamic `idle` by default**: Both cloud generation (`avatar-pack videos`) and `local_import` (`use_imported_idle: true` by default) prioritize a real animated `idle` clip with natural blinking and breathing. Falling back to 2D static `synth_idle` is explicitly flagged as `idle_source: "synth_idle_fallback"` with loud warnings in CLI stderr, `build_report`, and `qa/qa_report.json`.
 - **Source-photo `precheck` framing guidance**: Run `avatar-pack precheck <photo.png>` before generating to verify 9:16 portrait orientation, minimum resolution (`>= 720×1280`, recommended `1080×1920`), and half-body/chest-up framing (avoid distant full-body tiny-face shots that cause MuseTalk lip-sync blur).
 - **Code-layer verification (`verify`) — zero fragile pixel heuristics, zero third-party face-ID weights**:
@@ -66,6 +83,11 @@ MiniMax V2 uses `768P` in the example. `MiniMax-H3` supports `480P`, `768P`, and
 ```bash
 pip install -e ./skills/avatar-pack
 avatar-pack doctor
+
+# Step 0: Prepare compliant 9:16 anchor (Path A: upload existing anchor; Path B: generate from raw photo + optional background_image)
+avatar-pack anchor-prompt --source-photo ./raw_photo.jpg --json
+avatar-pack anchor-prompt --source-photo ./raw_photo.jpg --background-image ./my_bg.png --json
+avatar-pack precheck ./anchor.png --mode anchor
 
 # Verified Recommended Route: Google Omni 1.2 Flash (or any start/end-locked 1080p/96f clips via local_import)
 avatar-pack build --spec ./skills/avatar-pack/examples/project.local_import.yaml

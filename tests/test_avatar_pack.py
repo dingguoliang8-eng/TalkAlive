@@ -20,11 +20,22 @@ import yaml
 from avatar_pack.adapter import DEFAULT_ENDPOINT_BLEND, export_adapter, verify_adapter
 from avatar_pack.bake import bake_pack, verify_baked_avatar
 from avatar_pack.cli import main as cli_main
-from avatar_pack.errors import InputError, RuntimeFailure
+from avatar_pack.errors import InputError, QAFailure, RuntimeFailure
 from avatar_pack.media import DEFAULT_CRF, encoding_args, keyframe_indices, read_frames, write_frames
 from avatar_pack.pipeline import Pipeline
-from avatar_pack.precheck import FRAMING_SELF_CHECK_REMINDER, precheck_photo
-from avatar_pack.prompts import load_prompts, state_video_prompt
+from avatar_pack.precheck import (
+    FRAMING_SELF_CHECK_REMINDER,
+    precheck_anchor,
+    precheck_photo,
+    precheck_source_photo,
+)
+from avatar_pack import vision as avatar_vision
+from avatar_pack.prompts import (
+    anchor_negative_constraints,
+    anchor_prompt,
+    load_prompts,
+    state_video_prompt,
+)
 from avatar_pack.providers import (
     HttpTemplateProvider,
     LocalImportProvider,
@@ -756,4 +767,493 @@ def test_demo_avatar_male_pack_integrity_and_sanitization():
         lower_content = content.lower()
         for token in forbidden_tokens:
             assert token not in lower_content, f"Forbidden token {token!r} in {label}"
+
+
+def test_spec_anchor_mode_three_states_and_background_image_compat(tmp_path: Path):
+    """Spec supports anchor_mode (auto/upload/generate) and background_image with stage_background fallback."""
+    src = tmp_path / "raw.png"
+    bg = tmp_path / "bg.png"
+    legacy_bg = tmp_path / "legacy_bg.png"
+    anchor = tmp_path / "anchor.png"
+    for p in (src, bg, legacy_bg, anchor):
+        cv2.imwrite(str(p), _make_base_canvas(1080, 1920))
+
+    # 1. auto without provider.anchor_image -> generate; legacy stage_background fallback works
+    spec_auto_gen = tmp_path / "auto_gen.yaml"
+    spec_auto_gen.write_text(
+        yaml.safe_dump(
+            {
+                "character_id": "demo",
+                "source_photo": "./raw.png",
+                "stage_background": "./legacy_bg.png",
+                "output_root": "./dist",
+            }
+        ),
+        encoding="utf-8",
+    )
+    loaded_gen = load_spec(spec_auto_gen)
+    assert loaded_gen.anchor_mode == "auto"
+    assert loaded_gen.resolved_anchor_mode == "generate"
+    assert loaded_gen.background_image is None
+    assert loaded_gen.stage_background == legacy_bg.resolve()
+    assert loaded_gen.resolved_background_image == legacy_bg.resolve()
+
+    # 2. auto with provider.anchor_image -> upload; background_image takes precedence over stage_background
+    spec_auto_up = tmp_path / "auto_up.yaml"
+    spec_auto_up.write_text(
+        yaml.safe_dump(
+            {
+                "character_id": "demo",
+                "source_photo": "./raw.png",
+                "background_image": "./bg.png",
+                "stage_background": "./legacy_bg.png",
+                "output_root": "./dist",
+                "provider": {"kind": "local_import", "anchor_image": "./anchor.png"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    loaded_up = load_spec(spec_auto_up)
+    assert loaded_up.anchor_mode == "auto"
+    assert loaded_up.resolved_anchor_mode == "upload"
+    assert loaded_up.background_image == bg.resolve()
+    assert loaded_up.resolved_background_image == bg.resolve()
+
+    # 3. explicit upload & explicit generate override auto heuristic
+    explicit_gen = ProjectSpec(
+        character_id="demo",
+        anchor_mode="generate",
+        source_photo=src,
+        provider={"kind": "local_import", "anchor_image": anchor},
+    )
+    assert explicit_gen.resolved_anchor_mode == "generate"
+
+    explicit_up = ProjectSpec(
+        character_id="demo",
+        anchor_mode="upload",
+        source_photo=src,
+    )
+    assert explicit_up.resolved_anchor_mode == "upload"
+
+    # 4. invalid anchor_mode rejected by load_spec
+    bad_spec = tmp_path / "bad_mode.yaml"
+    bad_spec.write_text(yaml.safe_dump({"character_id": "demo", "anchor_mode": "invalid"}), encoding="utf-8")
+    with pytest.raises(InputError):
+        load_spec(bad_spec)
+
+
+def test_anchor_dual_prompt_templates_and_cli_anchor_prompt(tmp_path: Path):
+    """prompts_9states.json provides dual Step 0 templates and `avatar-pack anchor-prompt` emits text & JSON."""
+    prompts = load_prompts()
+    anchor_cfg = prompts["anchor"]
+    assert anchor_cfg.get("image_prompt")
+    assert anchor_cfg.get("default_studio_prompt")
+    assert anchor_cfg.get("custom_background_prompt")
+    studio_p = anchor_prompt(prompts, has_background_image=False).lower()
+    assert "priority 1" in studio_p and "bone structure" in studio_p
+    assert "priority 2" in studio_p and "softbox" in studio_p and "catchlights" in studio_p
+    assert "blue-gray" in studio_p and "gradient studio backdrop" in studio_p
+    assert "384" in studio_p
+    assert "bare wrists" in studio_p
+    custom_p = anchor_prompt(prompts, has_background_image=True).lower()
+    assert "priority 1" in custom_p and "bone structure" in custom_p
+    assert "priority 2" in custom_p and "softbox" in custom_p
+    assert "image 2" in custom_p
+    assert "sticker" in custom_p or "cutout" in custom_p
+    assert "bare wrists" in custom_p
+    full_body_p = anchor_prompt(prompts, has_background_image=False, framing="full_body").lower()
+    assert "91%-93%" in full_body_p
+    assert "~5%" in full_body_p
+    assert "4%-5%" in full_body_p
+    assert "shoes" in full_body_p
+    assert "185-200 px" in full_body_p
+    assert "half-body" not in full_body_p
+    assert "chest-up" not in full_body_p
+    assert "priority 1" in full_body_p and "priority 2" in full_body_p
+
+    half_body_p = anchor_prompt(prompts, has_background_image=False, framing="half_body").lower()
+    assert "half-body" in half_body_p
+    assert "10%-12%" in half_body_p
+    assert ">= 384 px" in half_body_p
+    assert "91%-93%" not in half_body_p
+    assert "shoes" not in half_body_p
+
+    neg_joined = " | ".join(anchor_negative_constraints(prompts)).lower()
+    for required_neg in (
+        "over-smoothed plastic skin",
+        "heavy beauty filter",
+        "generic influencer face",
+        "altered bone structure",
+        "age change",
+        "sloppy posture",
+        "messy flyaway hair",
+        "harsh flat flash lighting",
+    ):
+        assert required_neg in neg_joined, f"missing negative constraint: {required_neg}"
+
+    runner = CliRunner()
+
+    # 1. Standalone default_studio JSON output
+    r_studio_json = runner.invoke(
+        cli_main,
+        ["anchor-prompt", "--source-photo", "./raw.jpg", "--json"],
+    )
+    assert r_studio_json.exit_code == 0, r_studio_json.output
+    studio_payload = json.loads(r_studio_json.output)
+    assert studio_payload["anchor_mode"] == "generate"
+    assert studio_payload["background_mode"] == "default_studio"
+    assert studio_payload["skip_generation"] is False
+    assert studio_payload["reference_order"] == ["source_photo"]
+    assert len(studio_payload["reference_images"]) == 1
+    assert studio_payload["positive_prompt"] == anchor_prompt(prompts, has_background_image=False)
+    assert studio_payload["framing_spec"]["framing"] == "half_body"
+    assert studio_payload["framing_spec"]["headroom_pct"] == "10%-12%"
+    assert ">= 384 px" in studio_payload["framing_spec"]["face_target_px"]
+    assert studio_payload["negative_constraints"]
+
+    # 1b. Standalone full_body vs half_body CLI framing comparison (zero conflicting copy)
+    r_full_json = runner.invoke(
+        cli_main,
+        ["anchor-prompt", "--source-photo", "./raw.jpg", "--framing", "full_body", "--json"],
+    )
+    assert r_full_json.exit_code == 0, r_full_json.output
+    full_payload = json.loads(r_full_json.output)
+    assert full_payload["framing"] == "full_body"
+    assert full_payload["framing_spec"]["height_coverage"] == "91%-93%"
+    assert full_payload["framing_spec"]["headroom_pct"] == "~5%"
+    assert full_payload["framing_spec"]["footroom_pct"] == "4%-5%"
+    assert "185-200 px" in full_payload["framing_spec"]["face_target_px"]
+    full_prompt_l = full_payload["positive_prompt"].lower()
+    assert "91%-93%" in full_prompt_l and "~5%" in full_prompt_l and "shoes" in full_prompt_l
+    assert "half-body" not in full_prompt_l and "chest-up" not in full_prompt_l
+
+    r_half_json = runner.invoke(
+        cli_main,
+        ["anchor-prompt", "--source-photo", "./raw.jpg", "--framing", "half_body", "--json"],
+    )
+    assert r_half_json.exit_code == 0, r_half_json.output
+    half_payload = json.loads(r_half_json.output)
+    assert half_payload["framing"] == "half_body"
+    assert half_payload["framing_spec"]["headroom_pct"] == "10%-12%"
+    assert ">= 384 px" in half_payload["framing_spec"]["face_target_px"]
+    half_prompt_l = half_payload["positive_prompt"].lower()
+    assert ">= 384 px" in half_prompt_l and "half-body" in half_prompt_l
+    assert "91%-93%" not in half_prompt_l and "shoes" not in half_prompt_l
+
+    # 2. Standalone custom_background plain text + JSON output
+    r_bg_text = runner.invoke(
+        cli_main,
+        [
+            "anchor-prompt",
+            "--source-photo",
+            "./raw.jpg",
+            "--background-image",
+            "./office_bg.png",
+            "--framing",
+            "half_body",
+        ],
+    )
+    assert r_bg_text.exit_code == 0, r_bg_text.output
+    assert "anchor_mode: generate" in r_bg_text.output
+    assert "background_mode: custom_background" in r_bg_text.output
+    assert "reference_order: source_photo, background_image" in r_bg_text.output
+    assert "positive_prompt:" in r_bg_text.output
+    assert "negative_constraints:" in r_bg_text.output
+
+    r_bg_json = runner.invoke(
+        cli_main,
+        [
+            "anchor-prompt",
+            "--source-photo",
+            "./raw.jpg",
+            "--background-image",
+            "./office_bg.png",
+            "--json",
+        ],
+    )
+    assert r_bg_json.exit_code == 0, r_bg_json.output
+    bg_payload = json.loads(r_bg_json.output)
+    assert bg_payload["anchor_mode"] == "generate"
+    assert bg_payload["background_mode"] == "custom_background"
+    assert bg_payload["reference_order"] == ["source_photo", "background_image"]
+    assert [r["role"] for r in bg_payload["reference_images"]] == ["source_photo", "background_image"]
+    assert bg_payload["positive_prompt"] == anchor_prompt(prompts, has_background_image=True)
+
+    # 3. Spec-driven auto -> upload routing & CLI override to generate
+    spec_file = tmp_path / "spec_upload.yaml"
+    spec_file.write_text(
+        yaml.safe_dump(
+            {
+                "character_id": "demo",
+                "source_photo": "./raw.jpg",
+                "provider": {"kind": "local_import", "anchor_image": "./ready_anchor.png"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    r_spec_up = runner.invoke(cli_main, ["anchor-prompt", "--spec", str(spec_file), "--json"])
+    assert r_spec_up.exit_code == 0, r_spec_up.output
+    up_payload = json.loads(r_spec_up.output)
+    assert up_payload["anchor_mode"] == "upload"
+    assert up_payload["skip_generation"] is True
+    assert up_payload["reference_order"] == ["anchor_image"]
+
+    r_spec_override = runner.invoke(
+        cli_main,
+        ["anchor-prompt", "--spec", str(spec_file), "--anchor-mode", "generate", "--json"],
+    )
+    assert r_spec_override.exit_code == 0, r_spec_override.output
+    ov_payload = json.loads(r_spec_override.output)
+    assert ov_payload["anchor_mode"] == "generate"
+    assert ov_payload["skip_generation"] is False
+
+
+def test_pipeline_step0_upload_generate_precheck_and_review_gate(tmp_path: Path):
+    """Pipeline routes upload/generate, passes [source] or [source, bg], runs precheck, and enforces review gate."""
+    raw_photo = tmp_path / "raw_photo.png"
+    bg_photo = tmp_path / "bg_photo.png"
+    good_anchor = tmp_path / "good_anchor.png"
+    bad_landscape = tmp_path / "bad_landscape.png"
+    cv2.imwrite(str(raw_photo), _make_base_canvas(1080, 1920))
+    cv2.imwrite(str(bg_photo), _make_base_canvas(1080, 1920))
+    cv2.imwrite(str(good_anchor), _make_base_canvas(1080, 1920))
+    cv2.imwrite(str(bad_landscape), _make_base_canvas(1920, 1080))
+
+    class RecordingProvider:
+        name = "recording_mock"
+
+        def __init__(self, *, out_w: int = 1080, out_h: int = 1920) -> None:
+            self.out_w = out_w
+            self.out_h = out_h
+            self.image_calls: list[dict] = []
+            self.video_calls: list[dict] = []
+
+        def generate_image(self, prompt: str, refs: list[Path], out_file: Path, **kwargs):
+            self.image_calls.append(
+                {
+                    "prompt": prompt,
+                    "refs": [Path(r) for r in refs],
+                    "out_file": Path(out_file),
+                    "kwargs": kwargs,
+                }
+            )
+            out_file = Path(out_file)
+            out_file.parent.mkdir(parents=True, exist_ok=True)
+            cv2.imwrite(str(out_file), _make_base_canvas(self.out_w, self.out_h))
+            return {"ok": True, "provider": self.name, "path": str(out_file)}
+
+        def generate_video(self, prompt: str, start_img: Path, end_img: Path | None, out_file: Path, **kwargs):
+            self.video_calls.append({"state": kwargs.get("state"), "out_file": Path(out_file)})
+            out_file = Path(out_file)
+            out_file.parent.mkdir(parents=True, exist_ok=True)
+            out_file.write_bytes(b"mock-mp4")
+            return {"ok": True, "provider": self.name, "path": str(out_file)}
+
+        def doctor(self):
+            return {"ok": True, "provider": self.name}
+
+    # Case 1: upload mode uses uploaded anchor directly (never calls provider.generate_image for anchor) and passes precheck
+    spec_upload = ProjectSpec(
+        character_id="demo",
+        anchor_mode="upload",
+        output_root=tmp_path / "out_upload",
+        provider={"kind": "local_import", "anchor_image": good_anchor},
+    )
+    pipe_up = Pipeline(spec_upload)
+    rec_up = RecordingProvider()
+    pipe_up.provider = rec_up
+    res_up = pipe_up.stage_anchor(skip_cv=True)
+    assert res_up["status"] == "PASS"
+    assert res_up["anchor_mode"] == "upload"
+    assert res_up["precheck"]["status"] == "PASS"
+    assert len(rec_up.image_calls) == 0
+    assert (pipe_up.anchors / "anchor.png").is_file()
+
+    # Case 2: upload mode rejects non-portrait uploaded anchor via precheck
+    spec_bad_up = ProjectSpec(
+        character_id="demo",
+        anchor_mode="upload",
+        output_root=tmp_path / "out_bad_upload",
+        provider={"kind": "local_import", "anchor_image": bad_landscape},
+    )
+    pipe_bad_up = Pipeline(spec_bad_up)
+    with pytest.raises(QAFailure):
+        pipe_bad_up.stage_anchor(skip_cv=True)
+
+    # Case 3: generate mode without background_image selects default_studio_prompt & passes [source_photo]
+    spec_gen_studio = ProjectSpec(
+        character_id="demo",
+        anchor_mode="generate",
+        source_photo=raw_photo,
+        output_root=tmp_path / "out_gen_studio",
+        provider={"kind": "http_template", "endpoint_url": "https://api.example.test"},
+    )
+    pipe_studio = Pipeline(spec_gen_studio)
+    rec_studio = RecordingProvider()
+    pipe_studio.provider = rec_studio
+    res_studio = pipe_studio.stage_anchor(skip_cv=True)
+    assert res_studio["status"] == "PASS"
+    assert res_studio["anchor_mode"] == "generate"
+    assert res_studio["background_mode"] == "default_studio"
+    assert len(rec_studio.image_calls) == 1
+    assert rec_studio.image_calls[0]["refs"] == [raw_photo]
+    assert "gradient studio backdrop" in rec_studio.image_calls[0]["prompt"].lower()
+    assert "bone structure" in rec_studio.image_calls[0]["prompt"].lower()
+    assert res_studio["precheck"]["status"] == "PASS"
+
+    # Case 4: generate mode WITH background_image selects custom_background_prompt, passes [source_photo, bg_photo],
+    #         and enforces review=True facial confirmation gate before 9-state videos
+    spec_gen_bg = ProjectSpec(
+        character_id="demo",
+        anchor_mode="generate",
+        source_photo=raw_photo,
+        background_image=bg_photo,
+        review=True,
+        output_root=tmp_path / "out_gen_bg",
+        provider={"kind": "http_template", "endpoint_url": "https://api.example.test"},
+    )
+    pipe_bg = Pipeline(spec_gen_bg)
+    rec_bg = RecordingProvider()
+    pipe_bg.provider = rec_bg
+
+    # stage_images stops at Step 0 AWAITING_ANCHOR_REVIEW before generating 9 state images
+    img_gate = pipe_bg.stage_images(skip_cv=True)
+    assert img_gate["status"] == "AWAITING_ANCHOR_REVIEW"
+    assert img_gate["background_mode"] == "custom_background"
+    assert len(rec_bg.image_calls) == 1
+    assert rec_bg.image_calls[0]["refs"] == [raw_photo, bg_photo]
+    assert "image 2" in rec_bg.image_calls[0]["prompt"].lower()
+
+    # stage_videos is blocked until anchor facial review is confirmed
+    with pytest.raises(QAFailure):
+        pipe_bg.stage_videos(only_states=["idle"])
+
+    # Once confirmed, stage_videos proceeds cleanly
+    vid_res = pipe_bg.stage_videos(only_states=["idle"], confirm_anchor=True)
+    assert vid_res["status"] == "PASS"
+    assert len(rec_bg.video_calls) == 1
+    assert pipe_bg.is_anchor_confirmed() is True
+
+    # Case 5: generated anchor with wrong dimensions fails precheck gate
+    spec_bad_gen = ProjectSpec(
+        character_id="demo",
+        anchor_mode="generate",
+        source_photo=raw_photo,
+        output_root=tmp_path / "out_bad_gen",
+        provider={"kind": "http_template", "endpoint_url": "https://api.example.test"},
+    )
+    pipe_bad_gen = Pipeline(spec_bad_gen)
+    pipe_bad_gen.provider = RecordingProvider(out_w=720, out_h=1280)
+    with pytest.raises(QAFailure):
+        pipe_bad_gen.stage_anchor(skip_cv=True)
+
+
+def test_precheck_source_mode_pass_and_reject_gates(tmp_path: Path):
+    """Step 0.0 `--mode source` accepts sharp landscape/raw photos and rejects low-res, blurry, or blown-out inputs."""
+    # 1. Sharp landscape raw photo (non-9:16 allowed in --mode source) -> pass_for_step0
+    rng = np.random.default_rng(42)
+    sharp_img = rng.integers(80, 180, size=(720, 1280, 3), dtype=np.uint8)
+    cv2.rectangle(sharp_img, (420, 140), (860, 620), (160, 175, 190), 4)
+    sharp_path = tmp_path / "raw_landscape_sharp.png"
+    cv2.imwrite(str(sharp_path), sharp_img)
+
+    rep_ok = precheck_source_photo(sharp_path, skip_cv=True)
+    assert rep_ok["mode"] == "source"
+    assert rep_ok["verdict"] == "pass_for_step0"
+    assert rep_ok["reasons"] == []
+    assert rep_ok["agent_visual_review_required"] is True
+
+    runner = CliRunner()
+    r_ok = runner.invoke(cli_main, ["precheck", str(sharp_path), "--mode", "source", "--skip-cv"])
+    assert r_ok.exit_code == 0, r_ok.output
+    assert json.loads(r_ok.output)["verdict"] == "pass_for_step0"
+
+    # 2. Low-resolution photo (short side < 512) -> reject
+    tiny_img = rng.integers(80, 180, size=(320, 480, 3), dtype=np.uint8)
+    tiny_path = tmp_path / "raw_tiny.png"
+    cv2.imwrite(str(tiny_path), tiny_img)
+    rep_tiny = precheck_source_photo(tiny_path, skip_cv=True)
+    assert rep_tiny["status"] == "FAIL"
+    assert rep_tiny["verdict"] == "reject"
+    assert any("too low" in reason.lower() for reason in rep_tiny["reasons"])
+
+    r_tiny = runner.invoke(cli_main, ["precheck", str(tiny_path), "--mode", "source", "--skip-cv"])
+    assert r_tiny.exit_code == 2, r_tiny.output
+    assert json.loads(r_tiny.output)["verdict"] == "reject"
+
+    # 3. Severely blurry / flat image -> reject
+    blurry_img = np.full((720, 960, 3), 128, dtype=np.uint8)
+    blurry_path = tmp_path / "raw_blurry.png"
+    cv2.imwrite(str(blurry_path), blurry_img)
+    rep_blur = precheck_source_photo(blurry_path, skip_cv=True)
+    assert rep_blur["status"] == "FAIL"
+    assert rep_blur["verdict"] == "reject"
+    assert any("blurry" in reason.lower() for reason in rep_blur["reasons"])
+
+    # 4. Blown-out / crushed exposure -> reject
+    dark_img = rng.integers(0, 12, size=(720, 960, 3), dtype=np.uint8)
+    dark_path = tmp_path / "raw_dark.png"
+    cv2.imwrite(str(dark_path), dark_img)
+    rep_dark = precheck_source_photo(dark_path, skip_cv=True)
+    assert rep_dark["status"] == "FAIL"
+    assert rep_dark["verdict"] == "reject"
+    assert any("exposure" in reason.lower() for reason in rep_dark["reasons"])
+
+
+def test_precheck_default_without_skip_cv_handles_mediapipe_without_solutions(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Regression: default CLI `precheck --mode source/anchor` without `--skip-cv` must never crash when mediapipe lacks `solutions`."""
+    rng = np.random.default_rng(123)
+    sharp_source = tmp_path / "sharp_source.png"
+    cv2.imwrite(str(sharp_source), rng.integers(80, 180, size=(720, 1280, 3), dtype=np.uint8))
+
+    tiny_source = tmp_path / "tiny_source.png"
+    cv2.imwrite(str(tiny_source), rng.integers(80, 180, size=(320, 480, 3), dtype=np.uint8))
+
+    anchor_img = tmp_path / "anchor_1080x1920.png"
+    cv2.imwrite(str(anchor_img), _make_base_canvas(1080, 1920))
+
+    runner = CliRunner()
+
+    # 1. Real environment check without --skip-cv (e.g. newer mediapipe lacking mp.solutions)
+    if not avatar_vision.is_mediapipe_available():
+        r_real_src = runner.invoke(cli_main, ["precheck", str(sharp_source), "--mode", "source"])
+        assert r_real_src.exit_code == 0, r_real_src.output
+        assert json.loads(r_real_src.output)["verdict"] == "pass_for_step0"
+
+        r_real_tiny = runner.invoke(cli_main, ["precheck", str(tiny_source), "--mode", "source"])
+        assert r_real_tiny.exit_code == 2, r_real_tiny.output
+        assert json.loads(r_real_tiny.output)["verdict"] == "reject"
+
+        r_real_anc = runner.invoke(cli_main, ["precheck", str(anchor_img), "--mode", "anchor"])
+        assert r_real_anc.exit_code == 0, r_real_anc.output
+        assert json.loads(r_real_anc.output)["status"] == "PASS"
+
+    # 2. Explicitly simulate a newer mediapipe module that has no `solutions` attribute
+    class _MediaPipeTasksOnly:
+        __version__ = "0.10.30"
+
+    monkeypatch.setattr(avatar_vision, "mp", _MediaPipeTasksOnly())
+    assert avatar_vision.is_mediapipe_available() is False
+
+    rep_src = precheck_source_photo(sharp_source, skip_cv=False)
+    assert rep_src["verdict"] == "pass_for_step0"
+    assert {c["name"]: c["status"] for c in rep_src["checks"]}["cv_face_check"] == "WARN"
+
+    rep_anc = precheck_anchor(anchor_img, skip_cv=False)
+    assert rep_anc["status"] == "PASS"
+
+    r_cli_src = runner.invoke(cli_main, ["precheck", str(sharp_source), "--mode", "source"])
+    assert r_cli_src.exit_code == 0, r_cli_src.output
+    assert json.loads(r_cli_src.output)["verdict"] == "pass_for_step0"
+
+    r_cli_tiny = runner.invoke(cli_main, ["precheck", str(tiny_source), "--mode", "source"])
+    assert r_cli_tiny.exit_code == 2, r_cli_tiny.output
+    assert json.loads(r_cli_tiny.output)["verdict"] == "reject"
+
+    r_cli_anc = runner.invoke(cli_main, ["precheck", str(anchor_img), "--mode", "anchor"])
+    assert r_cli_anc.exit_code == 0, r_cli_anc.output
+    assert json.loads(r_cli_anc.output)["status"] == "PASS"
 

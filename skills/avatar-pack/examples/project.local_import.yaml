@@ -5,17 +5,24 @@
 #   `Google Omni 1.2 Flash` (Google Flow Frames start/end same-image lock, 4s, 9:16) and packaged via this config.
 #
 # 1-Photo Reproducible Workflow:
-#   1. Replace `source_photo` / `anchor_image` with your 1 compliant 9:16 half-body/chest-up portrait
-#      (closed lips, bare wrists, direct eye contact) and run `avatar-pack precheck <photo> --mode photo`.
-#   2. Put 9 generated clips (`demo_<state>.mp4` or `<state>.mp4`, including real dynamic `demo_idle.mp4`)
+#   0. Step 0 (Anchor Preparation):
+#      - Path A (upload): set `provider.anchor_image` to your already-compliant 9:16 portrait anchor
+#        and run `avatar-pack precheck <anchor.png> --mode anchor`.
+#      - Path B (generate from raw photo): run `avatar-pack anchor-prompt --source-photo <raw.jpg> [--background-image <bg.png>]`
+#        to get the fixed studio/custom-background prompt, generate a compliant 9:16 anchor, pass `precheck`, and confirm face likeness.
+#   1. Put 9 generated clips (`demo_<state>.mp4` or `<state>.mp4`, including real dynamic `demo_idle.mp4`)
 #      into `provider.import_dir`.
-#   3. Run:
+#   2. Run:
 #        avatar-pack build --spec ./skills/avatar-pack/examples/project.local_import.yaml
 #        avatar-pack bake  --pack-dir ./dist/demo_v1 --avatar-id demo --engine musetalk --dry-run
 
 schema_version: "1.0"
 character_id: demo
+# Step 0 anchor mode: auto (upload if provider.anchor_image is set, else generate) | upload | generate
+anchor_mode: auto
 source_photo: ./input_videos/anchor.png
+# Optional custom background image for Step 0 anchor generation (also supports legacy `stage_background`)
+# background_image: ./input_videos/background.png
 output_root: ./dist
 width: 1080
 height: 1920

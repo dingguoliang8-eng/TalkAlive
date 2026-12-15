@@ -51,15 +51,73 @@ description: Build, seam-lock, run deterministic ffprobe/keyframe spec verificat
 | **`Runway Gen-4.5 / Act-Two`** | 社区可扩展（`http_template` / 自定义 Provider / `local_import`） | 支持关键帧 / Act-Two 表演驱动 | Act-Two 表演迁移 | Runway API Key | 按量计费商业 API |
 | **`fal.ai` / `Replicate`** | 社区可扩展（`http_template` / 自定义 Provider / `local_import`） | 取决于所选上游模型 | 取决于所选上游模型 | 统一聚合 API Key | 按次/按秒计费商业网关 |
 
-## 一、核心流水线与 9 态动作规范
+## 一、核心流水线（含 Step 0 定妆锚点图准备）与 9 态动作规范
 
 ```text
-单张合规竖屏半身/胸像照 (source_photo -> precheck 自检 -> common_anchor.png)
-  → 9 态首尾同帧硬锁生视频（唯一已验收推荐：Google Omni 1.2 Flash；或经 local_import / http_template / 自定义 Provider 接入任意模型）
+Step 0 定妆锚点图准备（anchor_mode: auto | upload | generate）
+  ├─ 路径 A（upload）：用户直接上传合规 9:16 定妆锚点图 (provider.anchor_image) -> precheck 体检
+  └─ 路径 B（generate）：原始人像照 (source_photo) + 可选自定义背景图 (background_image)
+       -> `avatar-pack anchor-prompt` 获取固化双模板（默认柔光渐变棚拍 / 自定义背景自然融合）
+       -> 生图模型产出标准 9:16 1080×1920 定妆锚点图 -> `precheck` 体检 -> 用户审脸确认闸门
+  ↓
+Step 1 9 态首尾同帧硬锁生视频（唯一已验收推荐：Google Omni 1.2 Flash；或经 local_import / http_template / 自定义 Provider 接入任意模型）
   → BT.709 归一化 (1080×1920@96f 或 720×1280@73f, 24fps, CRF=8, faststart) + 轻量首尾锁边与双 I 帧
   → 极简代码硬规格校验 + 12 段无损直拼预览 (verify -> qa/qa_report.json + qa/splice_verify.mp4)
   → 视觉 Agent 开放式审片闭环（定妆锚点图 + 单态视频 / 拼接预览 -> 发现硬伤即修正提示词或重抽单态）
   → 全部过审后导出 25fps 适配器 (100f / 76f)、执行 SHA-256 烘焙并呈人工终审
+```
+
+### Step 0.0：Agent 看图初筛硬门槛（Hard Intake Gate — 调用任何生成模型前必执行）
+
+> **绝对前置规则**：只要用户提供原始照片或现成定妆图，在调用任何生图或生视频模型之前，**Agent 必须先亲自“看图”完成视觉初筛**（可先运行 `avatar-pack precheck <raw_photo> --mode source` 获取分辨率/模糊度/曝光/人脸检出的客观量化辅助，**但机械初筛绝不可替代 Agent 亲自看图复核**），并向用户给出明确的三档裁决：
+
+| 三档裁决 | 判定条件 | 后续动作 |
+| :--- | :--- | :--- |
+| **`PASS_DIRECT`**（已合规定妆锚点） | 9:16 高清、正脸直视、闭唇零露齿、裸手腕、光影背景干净 | 提示可直接走 `upload` 路径（也允许用户主动选择进 Step 0 精修/换背景/换景别） |
+| **`PASS_FOR_STEP0`**（适合进入 Step 0 精修定妆） | 清晰单人正脸/微侧脸、五官可辨识，但背景杂乱、非 9:16、光线平暗、露齿或戴手表等 | 明确告知将在 Step 0 自动修正哪些问题，与用户确认下方「三项自选菜单」后再生成定妆锚点图 |
+| **`REJECT`**（硬拦停 · 零生成消耗） | 命中任一硬伤：多人未明确主体、严重模糊/低像素看不清五官、大角度侧脸/俯仰角过大、墨镜/口罩/厚刘海/手部遮挡眼嘴、极端逆光/过曝死白/死黑、严重畸变或卡通化无法还原真脸 | **立即拦停，严禁往下调用任何生图/生视频模型**；逐项告知不合格原因并给出具体换图建议 |
+
+#### Agent 必查 6 项视觉初筛清单
+1. **单人清晰度**：画面为单人明确主体（或已清晰指定主体），五官清晰、无严重运动模糊或低像素马赛克；
+2. **角度与眼神**：正脸或轻微侧脸，无大角度侧脸或极端俯仰角；
+3. **五官与嘴部无遮挡**：眼睛、鼻梁、嘴唇无墨镜、口罩、厚重刘海或手部遮挡；
+4. **光线与真实度可辨识**：无极端逆光、死黑或过曝死白，无严重广角畸变或卡通/二次元化导致无法还原真脸；
+5. **景别需求匹配度**：核对用户目标景别——例如用户选择 `full_body` 全身照但原图只有大头照时，必须明确提示全身补全的体型/穿搭推理风险，并建议改选 `half_body` 或补充半身/全身参考照；
+6. **是否已合规直通**：确认是否已满足 9:16、闭唇零露齿、裸手腕、光影背景干净，以决定判 `PASS_DIRECT` 还是 `PASS_FOR_STEP0`。
+
+```bash
+# Step 0.0 机械初筛量化辅助（不替代 Agent 看图复核；输出 verdict: pass_for_step0 | reject 与具体原因）
+avatar-pack precheck ./raw_photo.jpg --mode source
+```
+
+### Step 0：定妆锚点图准备规范（标准前置步骤 · 用户三项自选菜单）
+
+进入 9 态生视频前，必须先通过 **Step 0** 锁定一张标准 9:16（推荐 `1080×1920`）定妆锚点图（`anchors/anchor.png`）。Agent 或用户在 Step 0 只需确认以下 **3 项自选配置**：
+
+1. **① 定妆来源（`anchor_mode: auto | upload | generate`）**：
+   - `upload`：直接上传已合规的 9:16 定妆锚点图（`provider.anchor_image`），跳过生图直接标准化并过 `precheck`；
+   - `generate`：提供原始人像照（`source_photo`），由 Skill 按固化双模板生成**「第一优先级严格身份骨相保真 + 第二优先级影棚级专业出镜精修」**的标准定妆图；
+   - `auto`（默认）：有 `provider.anchor_image` 自动走 `upload`，否则走 `generate`。
+2. **② 景别比例（`framing: full_body | half_body`）**：
+   - **全身照（`full_body` · 1:1 锁定官方女主播实测黄金比例）**：9:16 `1080×1920` 全身站姿占满画幅高度 **`91%–93%`**，头顶留白严格 **`~5%`**（杜绝头顶空出大片白墙导致人物偏小），完整露出双鞋自然踩地、脚底留白 **`~4%–5%`** 并带自然地面接触阴影与轻微地平线过渡，原生 `1080×1920` 人脸高度达 **`~185–200 px`**（缩至 `540×960` 仍保持 `>= 95 px`）；
+   - **半身照（`half_body` · 胸腰以上半身比例）**：9:16 `1080×1920` 居中腰部/中胸以上半身构图，头顶留白 **`~10%–12%`**，双肩与上臂/手势活动区完整在画内，原生人脸宽度 **`>= 384 px`**（理想 `>= 512 px`）。
+3. **③ 背景选择（`background_image` / 默认棚拍）**：
+   - **自定义背景图（`background_image`，兼容旧 `stage_background`）**：按 `[source_photo, background_image]` 传图，选用 `custom_background_prompt`，严守身份服饰一致并自然融合进图 2 背景（锁定机位透视与环境柔光，禁止生硬抠图贴纸感）；
+   - **Skill 默认高级棚拍背景（不传背景图）**：选用 `default_studio_prompt`，采用女主播同级**柔光浅蓝灰/中性灰渐变摄影棚背景 + 柔和散景光晕与自然过渡**（绝对静止、零杂物、零文字、零漂移）。
+
+| 路径 | 适用场景 | 输入与参考图顺序 | 提示词模板与执行动作 |
+| :--- | :--- | :--- | :--- |
+| **路径 A：`upload`** | 用户已有合规 9:16 定妆照 | `[anchor_image]`（`provider.anchor_image`） | 跳过生图，直接标准化并执行 `avatar-pack precheck <anchor.png> --mode anchor` |
+| **路径 B-1：`generate`（默认渐变棚拍）** | 提供普通原图，未提供背景图 | `[source_photo]`（图 1 人物） | `default_studio_prompt` + 对应 `framing` 比例规范（`full_body` 91%–93% 黄金比例 / `half_body` `>= 384px` 半身比例）：第一优先级身份骨相保真（零变脸/反塑料磨皮）+ 第二优先级影棚柔光/眼神光/发丝光/自然气色/仪态精修 + 浅蓝灰/中性灰渐变棚拍背景 |
+| **路径 B-2：`generate`（自定义背景）** | 提供原图 + `background_image` | `[source_photo, background_image]`（图 1 人物、图 2 背景） | `custom_background_prompt` + 对应 `framing` 比例规范：第一优先级身份骨相与服饰保真 + 第二优先级影棚出镜精修 + 自然无缝融合图 2 背景（禁止抠图贴纸感） |
+
+> **审脸确认闸门（Mandatory Review Gate）**：任何 AI Agent 或 CLI 流程在 Step 0 产出锚点图并通过 `precheck` 后，**必须**展示该锚点图供用户审脸确认（重点确认：是不是本人、无网红脸/塑料磨皮、影棚光影气色自然、景别比例达标、闭唇无露齿、裸手腕无手表、背景融合自然）；开启 `review: true` 时，`stage_images` 会停在 `AWAITING_ANCHOR_REVIEW`，需确认后（`--confirm-anchor`）才允许进入 9 态生视频。
+
+```bash
+# 查看 Step 0 分流模式、framing_spec、参考图顺序、固化正向提示词与负向约束（支持 --framing full_body | half_body）
+avatar-pack anchor-prompt --source-photo ./raw_photo.jpg --framing full_body --json
+avatar-pack anchor-prompt --source-photo ./raw_photo.jpg --framing half_body --background-image ./my_bg.png --json
+avatar-pack anchor-prompt --spec ./skills/avatar-pack/examples/project.http_template.yaml --json
 ```
 
 ### 外观白名单与配饰黑名单（已内置 `prompts_9states.json`）
@@ -131,6 +189,10 @@ description: Build, seam-lock, run deterministic ffprobe/keyframe spec verificat
 # 1. 安装与环境自检（仅依赖 ffmpeg / ffprobe，无第三方换脸或人脸识别权重）
 pip install -e ./skills/avatar-pack
 avatar-pack doctor
+
+# 1.5 Step 0 定妆锚点图准备（无现成合规 9:16 锚点图时，获取固化棚拍/自定义背景提示词并完成 precheck + 审脸确认）
+avatar-pack anchor-prompt --source-photo ./raw_photo.jpg [--background-image ./my_bg.png] --json
+avatar-pack precheck ./anchor.png --mode anchor
 
 # 2A. [已实测验收推荐路线] Google Omni 1.2 Flash（或任意首尾锁 1080p/96f 原片）经 local_import 建包
 avatar-pack build --spec ./skills/avatar-pack/examples/project.local_import.yaml

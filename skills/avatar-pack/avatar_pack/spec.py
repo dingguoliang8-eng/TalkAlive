@@ -154,7 +154,9 @@ class BakeConfig(BaseModel):
 class ProjectSpec(BaseModel):
     schema_version: str = "1.0"
     character_id: str = "demo"
+    anchor_mode: Literal["auto", "upload", "generate"] = "auto"
     source_photo: Path | None = None
+    background_image: Path | None = None
     stage_background: Path | None = None
     output_root: Path = Path("./dist")
     width: int = 1080
@@ -204,6 +206,18 @@ class ProjectSpec(BaseModel):
         return self
 
     @property
+    def resolved_background_image(self) -> Path | None:
+        return self.background_image if self.background_image is not None else self.stage_background
+
+    @property
+    def resolved_anchor_mode(self) -> Literal["upload", "generate"]:
+        if self.anchor_mode == "upload":
+            return "upload"
+        if self.anchor_mode == "generate":
+            return "generate"
+        return "upload" if self.provider.anchor_image is not None else "generate"
+
+    @property
     def resolved_adapter_frames(self) -> int:
         if self.adapter_frames is not None:
             return self.adapter_frames
@@ -248,7 +262,7 @@ def load_spec(path: str | Path) -> ProjectSpec:
         raise InputError("spec must be a JSON/YAML object")
 
     base = path.parent
-    for key in ("source_photo", "stage_background", "output_root"):
+    for key in ("source_photo", "background_image", "stage_background", "output_root"):
         if data.get(key):
             data[key] = _resolve_relative(base, data[key])
 
