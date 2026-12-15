@@ -279,7 +279,7 @@ curl http://127.0.0.1:8000/api/v1/health
 
 - **完整部署指南（CPU 无卡 / NVIDIA GPU Docker & 裸机 / 权重下载 / 离线烘焙 / 公网 WebRTC）**：[中文版](docs/deployment.md) · [English](docs/deployment_en.md)
 - **完整使用教程（6 大槽位配置 / 方案 A `[emo:*]` 调优 / 定制自有数字人 / 常见排查）**：[中文版](docs/usage.md) · [English](docs/usage_en.md)
-- **`avatar-pack` 9 态制包工具链与 Skill 文档**（已内置本地 `Wan2.1-VACE-14B` + `LightX2V` 4-step `720×1280 / 73f` 生视频闭环与原生异步 `MiniMax H3 API` Provider）：[skills/avatar-pack/README.md](skills/avatar-pack/README.md) · [skills/avatar-pack/SKILL.md](skills/avatar-pack/SKILL.md)
+- **`avatar-pack` 模型无关 9 态数字人基座包与 Skill**：只需 **1 张合规半身/胸像竖屏照** 即可通过锁死参数的**官方黄金预设**（本地开源 `Wan2.1-VACE-14B` `720×1280 / 73f` 或云端 `MiniMax H3 API` `intl`/`cn` 双区）稳定复现可用实时数字人，并开放 `VideoGenProvider` / `http_template` / `local_import` 自由横评 `Wan2.2-VACE-Fun-A14B`、`LTX-2/2.5`、可灵 `Kling`、`Veo 3.1`、即梦 `Seedance`、`Wan 2.5/2.6 KF2V`、`Runway`、`fal.ai`/`Replicate` 等全系开源与闭源生视频模型——完整矩阵与实操见 [skills/avatar-pack/SKILL.md](skills/avatar-pack/SKILL.md) · [skills/avatar-pack/README.md](skills/avatar-pack/README.md)。
   Wan 14B、LightX2V 和 DWPose 权重通过 `scripts/download_weights.py` 按需下载，许可见[权重许可证清单](THIRD_PARTY_LICENSES.md)。
 - **AI 编码助手 / 开发者协作规范**：[AGENTS.md](AGENTS.md)
 

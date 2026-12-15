@@ -1,7 +1,18 @@
-# TalkAlive 9-state avatar-pack example using native MiniMax H3 Video Generation V2 API.
+# TalkAlive Official Golden Preset (Cloud API):
+#   Native MiniMax H3 Video Generation V2 API (intl & cn endpoints, first_frame + last_frame lock)
 #
-# Quick Start:
+# 1-Photo Reproducible Setup — just replace `source_photo` / `anchor_image` below with your 1 photo:
+#   - Source photo framing: 9:16 vertical half-body / chest-up portrait (1080x1920 recommended, face width >= 384px),
+#     direct eye contact, gently closed lips (no teeth), bare wrists (no watch/bracelet).
+#   - Locked golden params:
+#       model=MiniMax-H3, resolution=768P (normalized to 1080x1920 @ 24fps / 96f -> 100f @ 25fps),
+#       duration=6s, aspect=9:16, reference_mode=first_last_frame, generate_audio=false,
+#       use_imported_idle=true (generates all 9 states including real dynamic breathing/blinking idle),
+#       prompt constraints from prompts_9states.json (closed lips, bare wrists, static camera).
+#
+# Quick Start (run from TalkAlive repository root):
 #   export MINIMAX_API_KEY="your-minimax-api-key"
+#   avatar-pack precheck ./anchor.png --mode photo
 #   avatar-pack doctor --spec ./skills/avatar-pack/examples/project.minimax_h3.yaml
 #   avatar-pack images --spec ./skills/avatar-pack/examples/project.minimax_h3.yaml
 #   avatar-pack videos --spec ./skills/avatar-pack/examples/project.minimax_h3.yaml
@@ -33,6 +44,8 @@ provider:
   aspect: "9:16"
   poll_interval_seconds: 5.0
   timeout_seconds: 600
+  # Generate real dynamic idle clip by default (avoids 2D static synth_idle fallback).
+  use_imported_idle: true
   # Default first/last frame lock mode (strictly mutually exclusive with reference_* fields):
   reference_mode: first_last_frame
   # To switch to reference-image mode instead, set:

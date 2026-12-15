@@ -17,7 +17,7 @@ from .precheck import precheck_photo
 from .prompts import anchor_prompt, load_prompts, state_image_prompt, state_video_prompt
 from .providers import LocalImportProvider, create_provider
 from .seamlock import DEFAULT_BLEND_FRAMES, seamlock_clip
-from .spec import ACTION_STATES, ProjectSpec, STATE_ORDER
+from .spec import ACTION_STATES, SYNTH_IDLE_FALLBACK_WARNING, ProjectSpec, STATE_ORDER
 from .verify import verify_pack
 
 
@@ -134,13 +134,16 @@ class Pipeline:
         dry_run: bool = False,
     ) -> dict[str, Any]:
         self.ensure_dirs()
-        target_states = only_states or list(ACTION_STATES)
-        if (
-            only_states is None
-            and isinstance(self.provider, LocalImportProvider)
-            and self.provider.find_local_video("idle") is not None
-        ):
-            target_states = list(STATE_ORDER)
+        if only_states is not None:
+            target_states = list(only_states)
+        elif isinstance(self.provider, LocalImportProvider):
+            if self.spec.provider.use_imported_idle and self.provider.find_local_video("idle") is not None:
+                target_states = list(STATE_ORDER)
+            else:
+                target_states = list(ACTION_STATES)
+        else:
+            # Prefer generating a real dynamic idle clip by default for cloud/API providers.
+            target_states = list(STATE_ORDER) if self.spec.provider.use_imported_idle else list(ACTION_STATES)
         unknown = [s for s in target_states if s not in STATE_ORDER]
         if unknown:
             raise InputError(f"unknown states: {unknown}")
@@ -186,6 +189,8 @@ class Pipeline:
         if not isinstance(self.provider, LocalImportProvider):
             return
         for state in STATE_ORDER:
+            if state == "idle" and not self.spec.provider.use_imported_idle:
+                continue
             if self._find_raw_clip(state) is None and self.provider.find_local_video(state) is not None:
                 raw_path = self.raw_dir / f"{state}.mp4"
                 self.provider.generate_video("", Path(), None, raw_path, state=state)
@@ -229,8 +234,10 @@ class Pipeline:
                 preset=preset,
             )
 
-        raw_idle = self._find_raw_clip("idle")
+        raw_idle = self._find_raw_clip("idle") if self.spec.provider.use_imported_idle else None
         use_dynamic_idle = raw_idle is not None
+        idle_source = "raw_dynamic" if use_dynamic_idle else "synth_idle_fallback"
+        build_warnings: list[str] = [] if use_dynamic_idle else [SYNTH_IDLE_FALLBACK_WARNING]
         if use_dynamic_idle and raw_idle is not None:
             normalize_video(
                 raw_idle,
@@ -316,6 +323,8 @@ class Pipeline:
             width=target_width,
             height=target_height,
             make_demo=make_demo,
+            idle_source=idle_source,
+            warnings=build_warnings,
         )
 
         # 6. Export & verify 25fps LiveTalking adapter (auto-computed integer frames, e.g. 96->100, 73->76)
@@ -358,7 +367,8 @@ class Pipeline:
             if qa_report.get("status") == "PASS" and adapter_verify.get("status") == "PASS"
             else "FAIL",
             "pack_dir": str(self.pack_dir),
-            "idle_source": "raw_dynamic" if use_dynamic_idle else "synth_idle",
+            "idle_source": idle_source,
+            "warnings": build_warnings,
             "anchor": anchor_report,
             "qa": str(self.qa_dir / "qa_report.json"),
             "qa_status": qa_report.get("status"),
@@ -406,7 +416,11 @@ class Pipeline:
         )
         self._stage_raw_inputs_if_local()
         for state in only_states:
-            raw_clip = self._find_raw_clip(state)
+            raw_clip = (
+                self._find_raw_clip(state)
+                if (state != "idle" or self.spec.provider.use_imported_idle)
+                else None
+            )
             if state == "idle" and raw_clip is None:
                 synth_idle(
                     common_anchor,
@@ -441,6 +455,11 @@ class Pipeline:
                 )
 
         target_engine = engine or self.spec.bake.engine
+        use_dynamic_idle = (
+            self.spec.provider.use_imported_idle and self._find_raw_clip("idle") is not None
+        )
+        idle_source = "raw_dynamic" if use_dynamic_idle else "synth_idle_fallback"
+        rebuild_warnings: list[str] = [] if use_dynamic_idle else [SYNTH_IDLE_FALLBACK_WARNING]
         qa_report = verify_pack(
             self.pack_dir,
             anchor_path=common_anchor,
@@ -448,6 +467,8 @@ class Pipeline:
             frames=self.spec.frames,
             width=target_width,
             height=target_height,
+            idle_source=idle_source,
+            warnings=rebuild_warnings,
         )
         adapter_manifest = export_adapter(
             self.pack_dir,
@@ -476,7 +497,7 @@ class Pipeline:
             adapter_report=adapter_manifest,
             adapter_verify=adapter_verify,
             provider_kind=self.provider.name,
-            idle_source="raw_dynamic_idle" if self._find_raw_clip("idle") is not None else "procedural_idle",
+            idle_source="raw_dynamic_idle" if use_dynamic_idle else "procedural_idle",
             seam_lock_frames=blend_frames,
             anchor_method="reused",
         )
@@ -485,6 +506,8 @@ class Pipeline:
         return {
             "status": "PASS",
             "rebuilt_states": only_states,
+            "idle_source": idle_source,
+            "warnings": rebuild_warnings,
             "qa_status": qa_report["status"],
             "splice_preview": qa_report.get("splice_preview"),
             "adapter_verify": adapter_verify["status"],

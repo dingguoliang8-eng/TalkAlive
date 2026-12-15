@@ -26,6 +26,8 @@ from .verify import verify_pack
 
 
 def _emit(payload: dict, exit_code: int = 0) -> None:
+    for warning in payload.get("warnings") or []:
+        click.echo(f"[avatar-pack][WARNING] {warning}", err=True)
     click.echo(json.dumps(payload, ensure_ascii=False))
     if exit_code:
         raise SystemExit(exit_code)

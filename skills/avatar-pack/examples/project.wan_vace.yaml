@@ -1,7 +1,19 @@
-# TalkAlive 9-state local Wan2.1-VACE-14B + LightX2V 4-step workflow spec.
+# TalkAlive Official Golden Preset (Local Open-Source GPU):
+#   Wan2.1-VACE-14B + LightX2V 4-step distilled 9-state workflow (Apache-2.0)
+#
+# 1-Photo Reproducible Setup — just replace 1 source photo path (`./anchor.png` below):
+#   - Source photo framing: 9:16 vertical half-body / chest-up portrait (face width >= 384px in 1080x1920),
+#     direct eye contact, gently closed lips (no teeth), bare wrists (no watch/bracelet).
+#   - Locked golden inference params (enforced by run_vace_9states.py preset `vace-14b-lightx2v`):
+#       resolution=720x1280, fps=24, frames=73 (4n+1 -> auto-adapted to 76f @ 25fps),
+#       steps=4, guidance_scale(CFG)=1.0, flow_shift=5.0,
+#       start/end lock: src_mask=[0, 1, ..., 1, 0] + reference_images=[anchor],
+#       prompt constraints: closed lips, zero teeth, bare wrists, static camera.
 #
 # Run commands from the TalkAlive repository root. Media paths below are relative to this YAML.
-# Step 1 (on CUDA GPU host): generate 9 silent 720x1280 24fps 73f (4n+1) clips:
+# Step 0 (precheck your 1 source photo):
+#   avatar-pack precheck ./anchor.png --mode photo
+# Step 1 (on CUDA GPU host): generate 9 silent 720x1280 24fps 73f (4n+1) clips (including real dynamic idle):
 #   python skills/avatar-pack/scripts/wan_vace/run_vace_9states.py \
 #     --character-id demo \
 #     --anchor ./anchor.png \
@@ -14,6 +26,7 @@
 
 schema_version: "1.0"
 character_id: demo
+source_photo: ../../../anchor.png
 output_root: ../../../dist
 
 # Native Wan2.1-VACE vertical 720p & 3D Causal VAE 4n+1 frame alignment (73f @ 24fps -> 76f @ 25fps)
@@ -32,6 +45,7 @@ provider:
   #   demo_explain.mp4, demo_happy.mp4, demo_nod.mp4
   import_dir: ../../../vace_outputs
   anchor_image: ../../../vace_outputs/anchor.png
+  # Always prefer real dynamic idle video (natural blinking & breathing) over 2D static synth_idle fallback.
   use_imported_idle: true
 
 bake:

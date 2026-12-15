@@ -279,7 +279,7 @@ curl http://127.0.0.1:8000/api/v1/health
 
 - **Full Deployment Guide (Zero-GPU CPU / NVIDIA GPU Docker & Bare-Metal / Weights / Baking / Public WebRTC)**: [English](docs/deployment_en.md) · [简体中文](docs/deployment.md)
 - **Full Usage Guide (6 Slots / Scheme A `[emo:*]` Tuning / Custom Avatars / Troubleshooting)**: [English](docs/usage_en.md) · [简体中文](docs/usage.md)
-- **`avatar-pack` Toolchain & Skill Docs** (includes local `Wan2.1-VACE-14B` + `LightX2V` 4-step `720×1280 / 73f` workflow & native async `MiniMax H3 API` provider): [skills/avatar-pack/README.md](skills/avatar-pack/README.md) · [skills/avatar-pack/SKILL.md](skills/avatar-pack/SKILL.md)
+- **`avatar-pack` Model-Agnostic 9-State Foundation Pack & Skill**: Turn **1 compliant half-body/chest-up vertical photo** into a seamless 9-state real-time avatar pack using locked **Golden Presets** (local open-source `Wan2.1-VACE-14B` `720×1280 / 73f` or cloud `MiniMax H3 API` `intl`/`cn`), or plug in any open-source/commercial video model (`Wan2.2-VACE-Fun-A14B`, `LTX-2/2.5`, `Kling`, `Veo 3.1`, `Seedance`, `Wan 2.5/2.6 KF2V`, `Runway`, `fal.ai`/`Replicate`) via `VideoGenProvider` / `http_template` / `local_import` — see the full model matrix in [skills/avatar-pack/README.md](skills/avatar-pack/README.md) · [skills/avatar-pack/SKILL.md](skills/avatar-pack/SKILL.md).
   Download the Wan 14B, LightX2V, and DWPose weights on demand with `scripts/download_weights.py`. See the [weight licenses](THIRD_PARTY_LICENSES.md).
 - **AI Coding Agent & Contributor Guide**: [AGENTS.md](AGENTS.md)
 

@@ -13,7 +13,7 @@ from .media import (
     sha256_file,
     video_info,
 )
-from .spec import SPLICE_SEQUENCE, STATE_ORDER
+from .spec import SPLICE_SEQUENCE, STATE_ORDER, SYNTH_IDLE_FALLBACK_WARNING
 from .vision import contact_sheet
 
 
@@ -113,6 +113,8 @@ def verify_pack(
     height: int | None = None,
     fps: int = 24,
     make_demo: bool = True,
+    idle_source: str | None = None,
+    warnings: list[str] | None = None,
 ) -> dict[str, Any]:
     """Run deterministic ffprobe spec checks and 12-segment lossless concat keyframe verification.
 
@@ -127,14 +129,31 @@ def verify_pack(
         raise InputError(f"missing common anchor: {anchor_path}")
 
     manifest_media: dict[str, Any] = {}
+    manifest_data: dict[str, Any] = {}
     manifest_path = pack_dir / "manifest.json"
     if manifest_path.is_file():
         try:
-            manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+            parsed_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if isinstance(parsed_manifest, dict):
+                manifest_data = parsed_manifest
             if isinstance(manifest_data.get("media_spec"), dict):
                 manifest_media = manifest_data["media_spec"]
         except Exception:
             manifest_media = {}
+
+    if idle_source is None and isinstance(manifest_data.get("states"), list):
+        for item in manifest_data["states"]:
+            if isinstance(item, dict) and item.get("state_id") == "idle":
+                sk = item.get("source_kind")
+                if sk == "procedural_idle":
+                    idle_source = "synth_idle_fallback"
+                elif sk == "raw_dynamic_idle":
+                    idle_source = "raw_dynamic"
+                break
+
+    report_warnings: list[str] = list(warnings or [])
+    if idle_source == "synth_idle_fallback" and SYNTH_IDLE_FALLBACK_WARNING not in report_warnings:
+        report_warnings.append(SYNTH_IDLE_FALLBACK_WARNING)
 
     if frames is None:
         frames = int(manifest_media.get("frame_count") or 96)
@@ -212,6 +231,8 @@ def verify_pack(
         "schema_version": "3.0",
         "status": "PASS" if all_ok else "FAIL",
         "pack_dir": str(pack_dir),
+        "idle_source": idle_source or "unknown",
+        "warnings": report_warnings,
         "anchor": {"path": str(anchor_path), "sha256": sha256_file(anchor_path)},
         "media_spec": {
             "width": width,

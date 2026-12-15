@@ -1,7 +1,29 @@
 {
   "schema_version": "2.0",
   "route": "native_1080p_start_end_locked_i2v",
-  "recommended_model": "vertex/gemini-omni-1.2-flash",
+  "recommended_presets": {
+    "local_gpu": {
+      "id": "wan21-vace-14b",
+      "spec": "examples/project.wan_vace.yaml",
+      "resolution": "720x1280",
+      "frames": 73,
+      "fps": 24,
+      "steps": 4,
+      "cfg": 1.0,
+      "flow_shift": 5.0,
+      "license": "Apache-2.0",
+      "notes": "Open-source local GPU golden preset (Wan2.1-VACE-14B + LightX2V 4-step, DWPose + src_mask hard start/end anchor lock)."
+    },
+    "cloud_api": {
+      "id": "minimax_h3",
+      "spec": "examples/project.minimax_h3.yaml",
+      "model": "MiniMax-H3",
+      "resolution": "768P",
+      "duration": 6,
+      "regions": ["intl", "cn"],
+      "notes": "Managed async cloud API golden preset with native first_frame + last_frame lock."
+    }
+  },
   "motion_policy": "lipsync_safe_visibility",
   "state_order": [
     "idle",

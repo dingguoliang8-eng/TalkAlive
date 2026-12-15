@@ -22,6 +22,7 @@ from avatar_pack.cli import main as cli_main
 from avatar_pack.errors import InputError, RuntimeFailure
 from avatar_pack.media import DEFAULT_CRF, encoding_args, keyframe_indices, read_frames, write_frames
 from avatar_pack.pipeline import Pipeline
+from avatar_pack.precheck import FRAMING_SELF_CHECK_REMINDER, precheck_photo
 from avatar_pack.prompts import load_prompts, state_video_prompt
 from avatar_pack.providers import (
     HttpTemplateProvider,
@@ -30,7 +31,13 @@ from avatar_pack.providers import (
     create_provider,
 )
 from avatar_pack.seamlock import DEFAULT_BLEND_FRAMES, seamlock_frames
-from avatar_pack.spec import ACTION_STATES, ProjectSpec, STATE_ORDER, load_spec
+from avatar_pack.spec import (
+    ACTION_STATES,
+    STATE_ORDER,
+    SYNTH_IDLE_FALLBACK_WARNING,
+    ProjectSpec,
+    load_spec,
+)
 from avatar_pack.verify import splice_boundaries_are_keyframes
 from runtime.emotions import load_emotion_profile
 
@@ -74,11 +81,17 @@ def _synthesize_test_clip(
 
 
 def test_prompts_template_contains_whitelist_blacklist_and_1080p_i2v_route():
-    """prompts_9states.json must define native 1080p I2V route, appearance whitelist, and accessory blacklist."""
+    """prompts_9states.json must define neutral recommended_presets without legacy vertex residue."""
     prompts = load_prompts()
     assert prompts["schema_version"] == "2.0"
     assert prompts["route"] == "native_1080p_start_end_locked_i2v"
-    assert prompts["recommended_model"] == "vertex/gemini-omni-1.2-flash"
+    assert "recommended_model" not in prompts
+    serialized = json.dumps(prompts, ensure_ascii=False)
+    assert "gemini-omni" not in serialized
+    assert "vertex/" not in serialized
+    presets = prompts["recommended_presets"]
+    assert presets["local_gpu"]["id"] == "wan21-vace-14b"
+    assert presets["cloud_api"]["id"] == "minimax_h3"
     assert len(prompts["appearance_whitelist"]) >= 4
     assert len(prompts["accessory_blacklist"]) >= 3
     for state in STATE_ORDER:
@@ -485,6 +498,10 @@ def test_stage_build_prefers_real_dynamic_idle_and_exports_scheme_a_fragment(tmp
     )
     assert res_dyn["status"] == "PASS"
     assert res_dyn["idle_source"] == "raw_dynamic"
+    assert res_dyn["warnings"] == []
+    dyn_qa = json.loads((pipe_dyn.pack_dir / "qa" / "qa_report.json").read_text(encoding="utf-8"))
+    assert dyn_qa["idle_source"] == "raw_dynamic"
+    assert dyn_qa["warnings"] == []
 
     dyn_manifest = json.loads((pipe_dyn.pack_dir / "manifest.json").read_text(encoding="utf-8"))
     dyn_states = {s["state_id"]: s for s in dyn_manifest["states"]}
@@ -516,10 +533,27 @@ def test_stage_build_prefers_real_dynamic_idle_and_exports_scheme_a_fragment(tmp
         preset="veryfast",
     )
     assert res_fb["status"] == "PASS"
-    assert res_fb["idle_source"] == "synth_idle"
+    assert res_fb["idle_source"] == "synth_idle_fallback"
+    assert SYNTH_IDLE_FALLBACK_WARNING in res_fb["warnings"]
+    fb_build_report = json.loads((pipe_fb.pack_dir / "state" / "build_report.json").read_text(encoding="utf-8"))
+    assert fb_build_report["idle_source"] == "synth_idle_fallback"
+    assert SYNTH_IDLE_FALLBACK_WARNING in fb_build_report["warnings"]
+    fb_qa = json.loads((pipe_fb.pack_dir / "qa" / "qa_report.json").read_text(encoding="utf-8"))
+    assert fb_qa["idle_source"] == "synth_idle_fallback"
+    assert SYNTH_IDLE_FALLBACK_WARNING in fb_qa["warnings"]
     fb_manifest = json.loads((pipe_fb.pack_dir / "manifest.json").read_text(encoding="utf-8"))
     fb_states = {s["state_id"]: s for s in fb_manifest["states"]}
     assert fb_states["idle"]["source_kind"] == "procedural_idle"
+
+    # CLI verify must emit explicit warning on stderr while preserving JSON on stdout
+    runner = CliRunner()
+    r_fb_ver = runner.invoke(
+        cli_main,
+        ["verify", "--pack-dir", str(pipe_fb.pack_dir), "--prefix", "demo", "--frames", "24", "--width", "270", "--height", "480", "--no-demo"],
+    )
+    assert r_fb_ver.exit_code == 0, r_fb_ver.output
+    assert "[avatar-pack][WARNING]" in r_fb_ver.output
+    assert "synth_idle_fallback" in r_fb_ver.output
 
 
 def test_keyframe_indices_accept_ffprobe44_sei_side_data_and_legacy_output(monkeypatch: pytest.MonkeyPatch):
@@ -551,3 +585,87 @@ def test_splice_keyframe_gate_checks_boundaries_not_ffmpeg_gop_count():
     assert splice_boundaries_are_keyframes([0, 24, 48, 72], 24, 4) is True
     assert splice_boundaries_are_keyframes([0, 12, 24, 36, 72], 24, 4) is False
     assert splice_boundaries_are_keyframes([0, 12, 24, 36, 48, 60, 72], 24, 4) is True
+
+
+def test_stage_videos_includes_real_dynamic_idle_by_default_for_cloud_providers(tmp_path: Path):
+    spec_default = ProjectSpec(
+        character_id="demo",
+        output_root=tmp_path,
+        provider={
+            "kind": "http_template",
+            "endpoint_url": "https://api.example.test",
+            "api_key_env": "TEST_KEY",
+        },
+    )
+    dry_default = Pipeline(spec_default).stage_videos(dry_run=True)
+    assert dry_default["states"] == STATE_ORDER
+
+    spec_opt_out = ProjectSpec(
+        character_id="demo",
+        output_root=tmp_path,
+        provider={
+            "kind": "http_template",
+            "endpoint_url": "https://api.example.test",
+            "api_key_env": "TEST_KEY",
+            "use_imported_idle": False,
+        },
+    )
+    dry_opt_out = Pipeline(spec_opt_out).stage_videos(dry_run=True)
+    assert dry_opt_out["states"] == ACTION_STATES
+
+
+def test_example_golden_presets_load_cleanly():
+    examples_dir = Path(__file__).resolve().parents[1] / "skills" / "avatar-pack" / "examples"
+    yaml_files = sorted(examples_dir.glob("project.*.yaml"))
+    expected_names = {
+        "project.http_template.yaml",
+        "project.local_import.yaml",
+        "project.minimax_h3.yaml",
+        "project.wan_vace.yaml",
+    }
+    assert {p.name for p in yaml_files} == expected_names
+
+    loaded = {p.name: load_spec(p) for p in yaml_files}
+    for name, spec in loaded.items():
+        assert spec.framing == "half_body", name
+        assert spec.fps == 24, name
+        assert spec.provider.use_imported_idle is True, name
+
+    wan = loaded["project.wan_vace.yaml"]
+    assert (wan.width, wan.height, wan.frames, wan.resolved_adapter_frames) == (720, 1280, 73, 76)
+
+    mm = loaded["project.minimax_h3.yaml"]
+    assert (mm.width, mm.height, mm.frames, mm.resolved_adapter_frames) == (1080, 1920, 96, 100)
+    assert mm.provider.kind == "minimax_h3"
+    assert mm.provider.reference_mode == "first_last_frame"
+    assert mm.provider.video_model == "MiniMax-H3"
+
+
+def test_precheck_photo_checks_portrait_resolution_and_framing_reminder(tmp_path: Path):
+    good = tmp_path / "good_1080x1920.png"
+    cv2.imwrite(str(good), _make_base_canvas(1080, 1920))
+    rep_good = precheck_photo(good, skip_cv=True)
+    checks_good = {c["name"]: c for c in rep_good["checks"]}
+    assert checks_good["portrait_aspect"]["status"] == "PASS"
+    assert checks_good["resolution"]["status"] == "PASS"
+    assert checks_good["framing_guidance"]["status"] == "PASS"
+    assert FRAMING_SELF_CHECK_REMINDER in rep_good["suggestions"]
+
+    hd720 = tmp_path / "portrait_720x1280.png"
+    cv2.imwrite(str(hd720), _make_base_canvas(720, 1280))
+    rep_720 = precheck_photo(hd720, skip_cv=True)
+    checks_720 = {c["name"]: c for c in rep_720["checks"]}
+    assert checks_720["portrait_aspect"]["status"] == "PASS"
+    assert checks_720["resolution"]["status"] == "WARN"
+
+    landscape = tmp_path / "landscape_1920x1080.png"
+    cv2.imwrite(str(landscape), _make_base_canvas(1920, 1080))
+    rep_land = precheck_photo(landscape, skip_cv=True)
+    assert rep_land["status"] == "FAIL"
+    assert {c["name"]: c["status"] for c in rep_land["checks"]}["portrait_aspect"] == "FAIL"
+
+    tiny = tmp_path / "tiny_360x640.png"
+    cv2.imwrite(str(tiny), _make_base_canvas(360, 640))
+    rep_tiny = precheck_photo(tiny, skip_cv=True)
+    assert rep_tiny["status"] == "FAIL"
+    assert {c["name"]: c["status"] for c in rep_tiny["checks"]}["resolution"] == "FAIL"

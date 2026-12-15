@@ -7,7 +7,7 @@ from typing import Any
 import cv2
 
 from ..errors import InputError
-from ..spec import ACTION_STATES, STATE_ORDER
+from ..spec import ACTION_STATES, STATE_ORDER, SYNTH_IDLE_FALLBACK_WARNING
 
 
 class LocalImportProvider:
@@ -172,6 +172,8 @@ class LocalImportProvider:
     def doctor(self) -> dict[str, Any]:
         found_videos = [s for s in STATE_ORDER if self.find_local_video(s) is not None]
         missing_actions = [s for s in ACTION_STATES if s not in found_videos]
+        has_dynamic_idle = "idle" in found_videos
+        warnings = [] if has_dynamic_idle else [SYNTH_IDLE_FALLBACK_WARNING]
         return {
             "ok": True,
             "provider": self.name,
@@ -179,5 +181,7 @@ class LocalImportProvider:
             "import_dir_exists": bool(self.import_dir and self.import_dir.is_dir()),
             "anchor_image": str(self.anchor_image) if self.anchor_image else None,
             "found_videos": found_videos,
+            "has_dynamic_idle": has_dynamic_idle,
             "missing_action_videos": missing_actions,
+            "warnings": warnings,
         }

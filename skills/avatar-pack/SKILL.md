@@ -5,21 +5,54 @@ description: Build, seam-lock, run deterministic ffprobe/keyframe spec verificat
 
 # TalkAlive 9-State Seamless Avatar Pack Skill (`avatar-pack`)
 
-`avatar-pack` 支持 **两条开箱即用主路线 + 通用扩展接口**，统一配合 **100% 确定性 `ffprobe` 硬规格校验 + 视觉 Agent 审片闭环**：
-1. **本地开源 GPU 路线（`Wan2.1-VACE-14B` + `LightX2V` 4-step 蒸馏）**：`720×1280` 原生竖版、`73` 帧（`4n+1` @ `24fps` → 自动适配 `76` 帧 @ `25fps`），通过白模首尾零位硬锁 + DWPose 骨骼驱动 + `src_mask` 首尾锚点硬锁，实现 9 态全程闭嘴、零配饰漂移、跨态无缝直拼（内置脚本 `scripts/wan_vace/run_vace_9states.py` 与示例 `examples/project.wan_vace.yaml`）；
-2. **云端原生异步 API 路线（`minimax_h3` / `http_template`）**：内置原生异步 `MiniMaxH3Provider`（支持 `MiniMax-H3` / `MiniMax-H3-Highspeed` / `MiniMax-H3-Lite`，支持国际 `api.minimax.io` 与国内 `api.minimax.cn` 端点及 `first_frame/last_frame` 硬锁），同时保留 `local_import` 通用本地导入与 `http_template` 网关适配。
+> **双层定位：模型无关的 9 态数字人基座包（Model-Agnostic Foundation Pack） + 官方黄金复现预设（Golden Presets）**
+>
+> `skills/avatar-pack` 是 TalkAlive 的**模型无关 9 态数字人资产基座包**：
+> 1. **官方黄金复现预设（Golden Presets）**：锁死分辨率、帧率、帧数（含 `4n+1`）、首尾帧硬锁、闭唇/裸手腕提示词与 BT.709 编码参数，外部用户**只需准备 1 张合规半身/胸像竖屏照**即可稳定复现出可用的实时数字人（本地开源 GPU 选 `examples/project.wan_vace.yaml`，云端 API 选 `examples/project.minimax_h3.yaml`）；
+> 2. **开放自定义 Provider 横评接口**：通过标准 `VideoGenProvider` Protocol、`http_template` 通用网关与 `local_import` 零成本导入，用户可自由接入任意开源本地或闭源云端生视频模型横向评测生成效果，统一复用 9 态提示词、首尾锁边、`ffprobe` 硬规格校验与视觉 Agent 审片闭环。
+
+`avatar-pack` 默认内置 **两条开箱即用黄金路线 + 通用扩展接口**，统一配合 **100% 确定性 `ffprobe` 硬规格校验 + 视觉 Agent 审片闭环**：
+1. **本地开源 GPU 黄金预设（`Wan2.1-VACE-14B` + `LightX2V` 4-step 蒸馏）**：`720×1280` 原生竖版、`73` 帧（`4n+1` @ `24fps` → 自动适配 `76` 帧 @ `25fps`，`steps=4 / CFG=1.0 / flow_shift=5.0`），通过白模首尾零位硬锁 + DWPose 骨骼驱动 + `src_mask` 首尾锚点硬锁，实现 9 态全程闭嘴、零配饰漂移、跨态无缝直拼（内置脚本 `scripts/wan_vace/run_vace_9states.py` 与示例 `examples/project.wan_vace.yaml`）；
+2. **云端原生异步 API 黄金预设（`minimax_h3`）**：内置原生异步 `MiniMaxH3Provider`（支持 `MiniMax-H3` / `MiniMax-H3-Highspeed` / `MiniMax-H3-Lite`，支持国际 `api.minimax.io` 与国内 `api.minimax.cn` 端点及 `first_frame/last_frame` 硬锁），默认生成包含真实动态 `idle` 在内的全部 9 态（见 `examples/project.minimax_h3.yaml`）；
+3. **自由接入与横评接口（`http_template` / `local_import` / 自定义 `VideoGenProvider`）**：接入任意外部生视频模型或自建 ComfyUI/API 网关，只需导入或生成 9 条首尾锁闭唇竖屏视频即可一键走通质检、适配与烘焙。
 
 代码层只做 **100% 确定性的封装/流硬规格与无损拼接关键帧校验**（零误杀、无脆弱像素启发式规则、无第三方换脸/人脸识别权重依赖）；所有画质、身份、服饰手腕与过渡自然度体检全部交由具备视频理解能力的多模态视觉 Agent（如 Gemini）目视审片并驱动单态重抽。
+
+## 开源 + 闭源生视频模型适配矩阵
+
+`avatar-pack` 不绑定任何单一视频模型。下表列出常见开源本地 GPU 模型与闭源云端 API 的适配状态、首尾帧/姿态控制能力、门槛与许可边界：
+
+### A. 开源本地 GPU 模型
+
+| 模型 | 适配状态 | 首尾帧硬锁 | 姿态/骨骼控制 | 显存 / 硬件门槛 | 许可边界 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`Wan2.1-VACE-14B` (+ LightX2V 4-step)** | **内置开箱**（黄金预设 `examples/project.wan_vace.yaml`） | 支持（`src_mask` 首尾帧硬锁） | 支持（DWPose + 白模零位驱动） | 48–80 GB VRAM（或 offload 降显存） | **Apache-2.0**（商用友好） |
+| **`Wan2.2-VACE-Fun-A14B`** | 实测适配中 | 支持（VACE 首尾帧条件） | 支持（姿态 / 深度 / 控制视频） | 48–80 GB VRAM（双专家 MoE） | **Apache-2.0**（商用友好） |
+| **`LTX-2 / LTX-2.5 (22B)`** | 实测适配中 | 支持（Keyframe / 首尾条件） | 可选 Control / LoRA 扩展 | 24–48 GB+ VRAM（视精度与量化） | 社区协议（年营收 `< $10M` 免费，详见上游协议） |
+| **`MiniMax-H3 Open Weights (FL2VA / Ref2VA)`** | 实测适配中 | 支持（FL2VA 首尾帧） | 提示词 + 参考图/参考视频驱动 | 48–80 GB+ VRAM | 社区协议（含地区限制，商用前须核验上游条款） |
+| **`HunyuanVideo 1.5`** | 可通过 `http_template` / 自定义 Provider / `local_import` 扩展 | 视社区 I2V/FLF 工作流 | 视社区控制插件 | 24–48 GB+ VRAM | 社区协议（含地区限制，商用前须核验上游条款） |
+
+### B. 闭源云端 API 模型
+
+| 模型 / 网关 | 适配状态 | 首尾帧硬锁 | 姿态/动作控制 | API 门槛 | 许可 / 计费边界 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`MiniMax H3 API`** | **内置开箱**（黄金预设 `examples/project.minimax_h3.yaml`，`intl`/`cn` 双区） | 原生 `first_frame` + `last_frame` | 提示词 + 可选参考模式 | `MINIMAX_API_KEY` | 按量计费商业 API |
+| **`Kling 可灵 2.6 / 3.0`** | 可通过 `http_template` / 自定义 Provider / `local_import` 扩展 | 原生 `image` + `image_tail` | 提示词 / 动作控制 | Kling API Key | 按量计费商业 API |
+| **`Google Veo 3.1`** | 可通过 `http_template` / 自定义 Provider / `local_import` 扩展 | Gemini API / Vertex AI 原生首尾帧 | 提示词 / 参考图控制 | Gemini API Key 或 GCP Vertex AI | 按量计费商业 API |
+| **`Seedance 即梦 2.0 / 2.5`** | 可通过 `http_template` / 自定义 Provider / `local_import` 扩展 | 支持首尾帧（火山方舟 / BytePlus） | 提示词 / 参考驱动 | 火山方舟 / BytePlus API Key | 按量计费商业 API |
+| **`Alibaba Wan 2.5 / 2.6 KF2V`** | 可通过 `http_template` / 自定义 Provider / `local_import` 扩展 | 原生 KF2V 首尾帧（DashScope） | 提示词控制 | DashScope API Key | 按量计费商业 API |
+| **`Runway Gen-4.5 / Act-Two`** | 可通过 `http_template` / 自定义 Provider / `local_import` 扩展 | 支持关键帧 / Act-Two 表演驱动 | Act-Two 表演迁移 | Runway API Key | 按量计费商业 API |
+| **`fal.ai` / `Replicate`** | 可通过 `http_template` / 自定义 Provider / `local_import` 扩展 | 取决于所选上游模型 | 取决于所选上游模型 | 统一聚合 API Key | 按次/按秒计费商业网关 |
 
 ## 一、核心流水线与 9 态动作规范
 
 ```text
-单张 1080×1920 定妆锚点图 (common_anchor.png)
-  → 原生 1080p 首尾同帧硬锁 I2V 生成（推荐 Vertex gemini-omni-1.2-flash）或 local_import 导入
-  → BT.709 归一化 (1080×1920, 24fps, 96 帧, CRF=8, faststart) + 轻量首尾锁边与双 I 帧
+单张合规竖屏半身/胸像照 (source_photo -> precheck 自检 -> common_anchor.png)
+  → 9 态首尾同帧硬锁生视频（官方黄金预设 Wan2.1-VACE-14B / MiniMax H3，或 http_template / local_import 任意模型）
+  → BT.709 归一化 (1080×1920@96f 或 720×1280@73f, 24fps, CRF=8, faststart) + 轻量首尾锁边与双 I 帧
   → 极简代码硬规格校验 + 12 段无损直拼预览 (verify -> qa/qa_report.json + qa/splice_verify.mp4)
   → 视觉 Agent 开放式审片闭环（定妆锚点图 + 单态视频 / 拼接预览 -> 发现硬伤即修正提示词或重抽单态）
-  → 全部过审后导出 25fps/100f 适配器、执行 SHA-256 烘焙并呈人工终审
+  → 全部过审后导出 25fps 适配器 (100f / 76f)、执行 SHA-256 烘焙并呈人工终审
 ```
 
 ### 外观白名单与配饰黑名单（已内置 `prompts_9states.json`）
@@ -29,7 +62,7 @@ description: Build, seam-lock, run deterministic ffprobe/keyframe spec verificat
 
 | 状态 ID | 语义 | 情绪分组 | 关键拍摄/生成约束 |
 | :--- | :--- | :--- | :--- |
-| `idle` | 呼吸待机 | `neutral` | **优先使用真实动态待机片**（`raw/<character_id>_idle.mp4` 或 `raw/idle.mp4`），获得自然眨眼与微呼吸；未提供时自动退回本地确定性 `synth_idle` 兜底 |
+| `idle` | 呼吸待机 | `neutral` | **默认优先使用真实动态待机片**（云端默认生成 9 态含 `idle`；本地导入默认 `use_imported_idle: true` 读取 `raw/<character_id>_idle.mp4` 或 `raw/idle.mp4`），获得自然眨眼与微呼吸；仅在未提供真动态 `idle` 时退回 `synth_idle_fallback`，并在 CLI stderr、`build_report` 与 `qa/qa_report.json` 中写入显式告警 |
 | `welcome` | 挥手欢迎 | `welcome` | 人物右手（观众视角左侧）抬手欢迎，裸手腕无手表，不遮嘴/眼，闭唇微笑，首尾自然回归锚点 |
 | `thinking` | 思考倾听 | `thinking` | 轻微侧头思考手势，手低于下巴，严禁托腮/遮嘴 |
 | `explain_base` | 基础讲解 | `explain` | 胸腹前自然开口语手势，作为说话主基态，裸手腕且全程直视镜头 |
@@ -39,7 +72,7 @@ description: Build, seam-lock, run deterministic ffprobe/keyframe spec verificat
 | `happy` | 开心赞许 | `happy` | 闭唇亲和微笑（**零露齿、零张口**，避免与实时修嘴冲突） |
 | `nod` | 点头认可 | `nod` | 轻柔肯定点头，避免大幅低头遮眼 |
 
-> **构图建议**：为避免口型推理阶段大幅上采样导致嘴部发糊，建议采用**胸像或中近景构图**（1080×1920 下人脸框尽量宽大清晰），全片闭唇、无音轨、固定机位。
+> **构图与 `precheck` 源图自检**：在生成前请先执行 `avatar-pack precheck <photo.png> --mode photo`（纯本地零新增权重），核查 **9:16 竖屏比例**、**最低分辨率（`>= 720×1280`，推荐 `1080×1920`）**，并严格遵循**半身/胸像中近景构图**（1080×1920 下人脸框尽量 `>= 384px`、直视镜头、闭唇无露齿、裸手腕无饰品；切勿喂远景全身小脸照，否则后续 MuseTalk 实时口型推理会大幅上采样导致嘴部发糊与动作僵硬）。
 
 ## 二、极简代码硬规格校验（`verify.py`）
 
