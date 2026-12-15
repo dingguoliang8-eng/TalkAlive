@@ -856,7 +856,9 @@ function disableByokMode({ notify = true } = {}) {
     byokAbortController = null;
   }
   byokState.enabled = false;
+  byokState.apiKey = '';
   byokState.history = [];
+  if (els.byokApiKey) els.byokApiKey.value = '';
   updateByokUi();
   toggleByokDrawer(false);
   if (notify) {

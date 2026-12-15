@@ -114,6 +114,8 @@ def test_dockerfile_and_github_workflows_valid() -> None:
     assert "test-python" in ci_wf["jobs"] and "test-node" in ci_wf["jobs"]
     py_steps = "\n".join(str(s.get("run", "")) for s in ci_wf["jobs"]["test-python"]["steps"])
     node_steps = "\n".join(str(s.get("run", "")) for s in ci_wf["jobs"]["test-node"]["steps"])
+    assert "ffmpeg" in py_steps
+    assert "skills/avatar-pack" in py_steps
     assert "pytest" in py_steps
     assert "node --test tests/test_emotion_controller.mjs" in node_steps
 
@@ -138,6 +140,8 @@ def test_live_demo_byok_mode_and_memory_only_key_guard(tmp_path: Path) -> None:
     assert "[emo:welcome]" in js
     assert "byokCorsError" in js and "byokAuthError" in js
     assert "disableByokMode" in js
+    assert "byokState.apiKey = ''" in js
+    assert "els.byokApiKey.value = ''" in js
 
     # Security guard: API key must never touch localStorage / sessionStorage / cookies
     assert "sessionStorage." not in js

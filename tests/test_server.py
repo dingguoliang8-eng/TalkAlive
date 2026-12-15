@@ -321,6 +321,32 @@ def test_asr_transcribe_pcm_wav_and_empty_payload(monkeypatch):
         )
         assert empty_resp.status_code == 422
 
+        # 4. Malformed WAV (framerate=0) rejected with 422 instead of 500
+        import struct
+
+        bad_wav = (
+            b"RIFF"
+            + struct.pack("<I", 36 + 4)
+            + b"WAVE"
+            + b"fmt "
+            + struct.pack("<IHHIIHH", 16, 1, 1, 0, 0, 2, 16)
+            + b"data"
+            + struct.pack("<I", 4)
+            + b"\x00\x00\x00\x00"
+        )
+        bad_wav_resp = client.post(
+            "/api/v1/asr/transcribe",
+            files={"file": ("zero_rate.wav", bad_wav, "audio/wav")},
+        )
+        assert bad_wav_resp.status_code == 422
+
+        # 5. Oversized payload (>16 MiB) rejected with 413
+        oversized_resp = client.post(
+            "/api/v1/asr/transcribe",
+            files={"file": ("huge.pcm", b"\x00" * (16 * 1024 * 1024 + 1), "application/octet-stream")},
+        )
+        assert oversized_resp.status_code == 413
+
 
 def test_web_ui_mic_button_wired_to_mediarecorder_and_asr():
     with _make_client() as client:
@@ -335,5 +361,7 @@ def test_web_ui_mic_button_wired_to_mediarecorder_and_asr():
         assert "录音中" in html and "Recording" in html
         assert "转写中" in html and "Transcribing" in html
         assert "asrPermissionDenied" in html
+        assert "asrDecodeFailed" in html
+        assert "return blob;" not in html
 
 

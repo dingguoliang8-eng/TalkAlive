@@ -216,6 +216,7 @@
         asrUnsupported: '当前浏览器不支持麦克风录音（MediaRecorder 不可用）。',
         asrPermissionDenied: '无法访问麦克风，请检查浏览器录音权限。',
         asrEmpty: '未识别到有效语音，请重试。',
+        asrDecodeFailed: '录音音频解码失败，无法转换为 16kHz PCM，请重试或改用文字输入。',
         asrFailedPrefix: '语音识别失败',
         chatPlaceholder: '输入消息，回车发送...',
         sendBtn: '发送',
@@ -274,6 +275,7 @@
         asrUnsupported: 'Microphone recording (MediaRecorder) is not supported in this browser.',
         asrPermissionDenied: 'Microphone access denied. Please allow microphone permissions.',
         asrEmpty: 'No speech recognized. Please try again.',
+        asrDecodeFailed: 'Failed to decode recorded audio to 16kHz PCM. Please retry or use text chat.',
         asrFailedPrefix: 'Speech transcription failed',
         chatPlaceholder: 'Type a message and press Enter...',
         sendBtn: 'Send',
@@ -460,7 +462,9 @@
     async function blobToPcm16k(blob) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-      if (!AudioCtx || !OfflineCtx) return blob;
+      if (!AudioCtx || !OfflineCtx) {
+        throw new Error(t('asrDecodeFailed'));
+      }
       const ctx = new AudioCtx();
       try {
         const arrayBuf = await blob.arrayBuffer();
@@ -480,8 +484,9 @@
           pcm[i] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
         }
         return new Blob([pcm.buffer], { type: 'application/octet-stream' });
-      } catch {
-        return blob;
+      } catch (err) {
+        const detail = err?.message ? ` (${err.message})` : '';
+        throw new Error(`${t('asrDecodeFailed')}${detail}`);
       } finally {
         ctx.close().catch(() => {});
       }

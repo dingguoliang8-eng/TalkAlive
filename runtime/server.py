@@ -448,12 +448,19 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
             "avatar_id": rec.lipsync.current_avatar_id,
         }
 
+    max_asr_upload_bytes = 16 * 1024 * 1024
+
     @app.post("/api/v1/asr/transcribe")
     async def transcribe_audio(file: UploadFile = File(...)) -> dict[str, Any]:
         asr_name = state.config.active_asr_provider
         if asr_name == "off":
             raise HTTPException(409, "ASR is disabled (asr.provider=off); switch to text chat or enable ASR.")
-        raw = await file.read()
+        raw = await file.read(max_asr_upload_bytes + 1)
+        if len(raw) > max_asr_upload_bytes:
+            raise HTTPException(
+                413,
+                f"Audio payload exceeds maximum allowed size ({max_asr_upload_bytes // (1024 * 1024)} MiB).",
+            )
         fmt = PCMFormat()
         pcm_bytes = raw
         if len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WAVE":
@@ -465,7 +472,7 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
                         sample_width=wf.getsampwidth(),
                     )
                     pcm_bytes = wf.readframes(wf.getnframes())
-            except wave.Error as exc:
+            except (wave.Error, ValueError, EOFError) as exc:
                 raise HTTPException(422, f"Invalid WAV audio payload: {exc}") from exc
         aligned = pcm_bytes[: (len(pcm_bytes) // fmt.frame_size) * fmt.frame_size]
         if not aligned:
