@@ -33,9 +33,9 @@ Run `avatar-pack presets [--json]` to inspect all built-in presets and their `ve
 
 | Preset / Model | Status | Step 0 Image Default | Step 1 Video Default | Access / Auth & Key Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| **`aliyun_dashscope`** (`examples/project.aliyun_dashscope.yaml`) | **Experimental** | `wan2.7-image-pro` *(switchable: `qwen-image-3.0-pro`, `qwen-image-2.0-pro`, `wan2.6-image`)* | `wan3.0-video-prime` (`4s / 1080P` unified async API; switchable: `wan3.0-video`, `wan2.7-i2v`, or legacy 5s `wan2.2-kf2v-flash` auto `frames=120`) | `DASHSCOPE_API_KEY`; strict `region: cn \| intl` separation + optional `workspace_id` / `base_url`; RGB in-memory data URI (auto JPEG q95 > 7 MB) |
+| **`aliyun_dashscope`** (`examples/project.aliyun_dashscope.yaml`) | **Experimental** | `qwen-image-3.0-pro` *(live-verified default; switchable: `wan2.7-image-pro`, `qwen-image-2.0-pro`, `wan2.6-image`)* | `wan3.0-video-prime` (`4s / 1080P` unified async API; switchable: `wan3.0-video`, `wan2.7-i2v`, or legacy 5s `wan2.2-kf2v-flash` auto `frames=120`) | `DASHSCOPE_API_KEY`; strict `region: cn \| intl` separation + optional `workspace_id` / `base_url`; RGB in-memory data URI (auto JPEG q95 > 7 MB) |
 | **`google_gemini`** (`examples/project.google_gemini.yaml`) | **Experimental** | `gemini-nano-banana-3` (`2K 9:16` -> local `LANCZOS4` `1080×1920`; switchable: `gemini-3-pro-image`, `gemini-3.1-flash-image`) | `gemini-omni-1.2-flash` (`4s / 1080P` Interactions API) | `GEMINI_API_KEY` (AI Studio Paid Tier, single key for image + video) or `backend: vertex_adc`. **`VERTEX_API_KEY` (Vertex Express Mode) is image-only and blocked in `doctor` & `videos --dry-run`.** |
-| **`google_gflow`** (`examples/project.google_gflow.yaml`) | **Experimental** | `nano2` *(override `nano3` when available)* | `omni-1.2-flash` (`4s / 9:16`) | **Google AI Pro/Ultra personal subscription local cost-saving adapter** via local `gflow` CLI (`shell=False`); inject `GFLOW_PROFILE` / `GFLOW_PROJECT` / `GFLOW_CLI_MAX_CREDITS` via YAML or env |
+| **`google_gflow`** (`examples/project.google_gflow.yaml`) | **Experimental** | `nano2` *(aliases: `nano-2.1`, `nano-pro`, `nano2-lite`, `imagen4`)* | `omni-1.2-flash` (`4s / 9:16`) | **Google AI Pro/Ultra personal subscription local cost-saving adapter** via local `gflow` CLI (`shell=False`); inject `GFLOW_PROFILE` / `GFLOW_PROJECT` / `GFLOW_CLI_MAX_CREDITS` via YAML or env |
 | **`MiniMax H3 API`** | **Experimental** (`examples/project.minimax_h3.yaml`, pending final visual verification) | Reuse local anchor/photo | `MiniMax-H3` (`first_frame` + `last_frame`) | `MINIMAX_API_KEY` (`intl` `api.minimax.io` & `cn` `api.minimax.cn`) |
 | **`Kling 2.6 / 3.0`** | Community extensible (`http_template` / custom Provider / `local_import`) | Custom | Native `image` + `image_tail` | Kling API Key |
 | **`Seedance 2.0 / 2.5`** | Community extensible (`http_template` / custom Provider / `local_import`) | Custom | Start/end frame (Volcengine Ark / BytePlus) | Ark / BytePlus API Key |
@@ -109,7 +109,7 @@ avatar-pack build --spec ./skills/avatar-pack/examples/project.wan_vace.yaml
 # List built-in presets (verified | experimental)
 avatar-pack presets --json
 
-# Experimental: Aliyun DashScope (Domestic Flagship: wan2.7-image-pro + wan3.0-video-prime)
+# Experimental: Aliyun DashScope (Domestic Flagship: qwen-image-3.0-pro + wan3.0-video-prime)
 export DASHSCOPE_API_KEY="your-dashscope-key"
 avatar-pack doctor --spec ./skills/avatar-pack/examples/project.aliyun_dashscope.yaml
 avatar-pack images --spec ./skills/avatar-pack/examples/project.aliyun_dashscope.yaml --dry-run

@@ -23,6 +23,8 @@ from ._http_safety import (
     PublicResolver,
     download_public_file,
     encode_rgb_data_uri,
+    format_client_error,
+    format_http_error,
     request_timeout,
     validate_download_target,
 )
@@ -84,9 +86,9 @@ class AliyunDashScopeProvider:
     """Native Aliyun DashScope provider for Step 0 image and Step 1 start-end-locked video.
 
     Defaults (Route B · Quality First):
-      - Step 0 Image: `wan2.7-image-pro` (sync multimodal-generation API; also supports
-        `qwen-image-3.0-pro`, `qwen-image-2.0-pro`, `wan2.6-image`; rejects removed
-        `qwen-image-edit-plus`).
+      - Step 0 Image: `qwen-image-3.0-pro` (live-verified winner on closed-lip fidelity &
+        seamless studio gradient; also supports `wan2.7-image-pro`, `qwen-image-2.0-pro`,
+        `wan2.6-image`; rejects removed `qwen-image-edit-plus`).
       - Step 1 Video: `wan3.0-video-prime` (unified async video-synthesis API with
         `input.media: [first_frame, last_frame]`, native 4s / 1080P; switchable to
         `wan3.0-video`, `wan2.7-i2v`, or legacy 5s economy `wan2.2-kf2v-flash`).
@@ -101,7 +103,7 @@ class AliyunDashScopeProvider:
         base_url: str | None = None,
         workspace_id: str | None = None,
         api_key_env: str = "DASHSCOPE_API_KEY",
-        image_model: str = "wan2.7-image-pro",
+        image_model: str = "qwen-image-3.0-pro",
         video_model: str = "wan3.0-video-prime",
         resolution: str = "1080P",
         duration: int = 4,
@@ -340,12 +342,15 @@ class AliyunDashScopeProvider:
                 timeout=request_timeout(deadline),
             ) as response:
                 if response.status >= 300:
-                    raise RuntimeFailure(f"aliyun_dashscope {operation} HTTP {response.status}")
+                    body_text = await response.text(errors="replace")
+                    raise RuntimeFailure(
+                        format_http_error(self.name, operation, response.status, body_text)
+                    )
                 parsed = await response.json(content_type=None)
         except TimeoutError:
             raise
-        except (aiohttp.ClientError, ValueError):
-            raise RuntimeFailure(f"aliyun_dashscope {operation} failed") from None
+        except (aiohttp.ClientError, OSError, ValueError) as exc:
+            raise RuntimeFailure(format_client_error(self.name, operation, exc)) from None
         if not isinstance(parsed, dict):
             raise RuntimeFailure(f"aliyun_dashscope {operation} expected a JSON object")
         if parsed.get("code") and str(parsed.get("code")) not in {"200", "0"}:
@@ -381,7 +386,7 @@ class AliyunDashScopeProvider:
         try:
             async with asyncio.timeout_at(deadline), aiohttp.ClientSession(
                 connector=aiohttp.TCPConnector(resolver=resolver, use_dns_cache=False),
-                trust_env=False,
+                trust_env=True,
                 cookie_jar=aiohttp.DummyCookieJar(),
             ) as session:
                 resp = await self._request_json(
@@ -464,7 +469,7 @@ class AliyunDashScopeProvider:
         try:
             async with asyncio.timeout_at(deadline), aiohttp.ClientSession(
                 connector=aiohttp.TCPConnector(resolver=resolver, use_dns_cache=False),
-                trust_env=False,
+                trust_env=True,
                 cookie_jar=aiohttp.DummyCookieJar(),
             ) as session:
                 if not task_id:

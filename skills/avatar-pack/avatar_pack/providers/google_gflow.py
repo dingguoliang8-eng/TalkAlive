@@ -112,11 +112,11 @@ class GoogleGFlowProvider:
                 model,
                 "--aspect",
                 str(kwargs.get("aspect", self.aspect)),
-                "--prompt",
-                prompt,
                 "--out-file",
                 str(out_file),
                 "--json",
+                "--",
+                prompt,
             ]
         )
         return cmd
@@ -159,15 +159,13 @@ class GoogleGFlowProvider:
                 str(duration),
                 "--aspect",
                 str(kwargs.get("aspect", self.aspect)),
-                "--prompt",
-                prompt,
                 "--out-file",
                 str(out_file),
             ]
         )
         if max_credits is not None:
             cmd.extend(["--max-credits", str(int(max_credits))])
-        cmd.append("--json")
+        cmd.extend(["--json", "--", prompt])
         return cmd
 
     def _run_cli(self, argv: list[str], *, operation: str) -> dict[str, Any]:

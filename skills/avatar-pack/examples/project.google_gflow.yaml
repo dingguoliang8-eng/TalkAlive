@@ -22,7 +22,7 @@ provider:
   # gflow_profile: null                 # leave unset to read GFLOW_PROFILE env var
   # gflow_project: null                 # leave unset to read GFLOW_PROJECT env var
   # max_credits: 50                     # or set GFLOW_CLI_MAX_CREDITS env var
-  # Step 0 image model (default: nano2; override with nano3 when available on your account)
+  # Step 0 image model (default: nano2; supported gflow aliases: nano2, nano-2.1, nano-pro, nano2-lite, imagen4)
   image_model: "nano2"
   # Step 1 start-end locked video model (4s 9:16)
   video_model: "omni-1.2-flash"

@@ -19,6 +19,8 @@ from ._http_safety import (
     PublicResolver,
     download_public_file,
     encode_rgb_bytes,
+    format_client_error,
+    format_http_error,
     request_timeout,
     validate_download_target,
 )
@@ -235,6 +237,9 @@ class GoogleGeminiProvider:
                     "(or GOOGLE_ACCESS_TOKEN)"
                 )
             headers["authorization"] = f"Bearer {token}"
+            project = self._resolved_vertex_project()
+            if project:
+                headers["x-goog-user-project"] = project
             return headers
 
         # ai_studio (default)
@@ -301,18 +306,27 @@ class GoogleGeminiProvider:
                 "data": base64.b64encode(end_raw).decode("ascii"),
             },
         ]
+        duration = int(kwargs.get("duration", self.duration))
+        aspect = str(kwargs.get("aspect", self.aspect))
+        resolution = str(kwargs.get("resolution", self.resolution))
         return {
             "model": str(kwargs.get("model") or self.video_model),
+            "background": True,
             "input": inputs,
-            "config": {
-                "aspect_ratio": str(kwargs.get("aspect", self.aspect)),
-                "duration_seconds": int(kwargs.get("duration", self.duration)),
-                "resolution": str(kwargs.get("resolution", self.resolution)),
-            },
+            "response_format": [
+                {
+                    "type": "video",
+                    "resolution": resolution.lower(),
+                    "aspect_ratio": aspect,
+                    "duration": f"{duration}s",
+                    "delivery": "inline",
+                }
+            ],
         }
 
     def _extract_image_bytes(self, resp: dict[str, Any]) -> bytes:
         candidates = resp.get("candidates")
+        final_data: str | None = None
         if isinstance(candidates, list):
             for cand in candidates:
                 content = cand.get("content") if isinstance(cand, dict) else None
@@ -321,10 +335,14 @@ class GoogleGeminiProvider:
                     for part in parts:
                         if not isinstance(part, dict):
                             continue
+                        if part.get("thought") is True:
+                            continue
                         inline = part.get("inlineData") or part.get("inline_data")
                         if isinstance(inline, dict) and inline.get("data"):
-                            return base64.b64decode(str(inline["data"]))
-        raise RuntimeFailure("google_gemini image response missing inline image data")
+                            final_data = str(inline["data"])
+        if final_data is not None:
+            return base64.b64decode(final_data)
+        raise RuntimeFailure("google_gemini image response missing non-thought inline image data")
 
     def _extract_interaction_id(self, resp: dict[str, Any]) -> str:
         iid = resp.get("id") or resp.get("name") or resp.get("interaction_id")
@@ -338,6 +356,24 @@ class GoogleGeminiProvider:
         self, resp: dict[str, Any]
     ) -> tuple[str, bytes | None, str | None]:
         status = str(resp.get("status") or "").strip().lower()
+        # 1. Preferred live Interactions API schema: steps[type="model_output"].content[type="video"]
+        steps = resp.get("steps")
+        if isinstance(steps, list):
+            for step in steps:
+                if not isinstance(step, dict) or step.get("type") != "model_output":
+                    continue
+                content = step.get("content")
+                if not isinstance(content, list):
+                    continue
+                for item in content:
+                    if not isinstance(item, dict) or item.get("type") != "video":
+                        continue
+                    if item.get("data"):
+                        return status, base64.b64decode(str(item["data"])), None
+                    for key in ("video_url", "uri", "url"):
+                        if item.get(key):
+                            return status, None, str(item[key])
+        # 2. Fallback: outputs[]
         outputs = resp.get("outputs")
         if isinstance(outputs, list):
             for item in outputs:
@@ -374,12 +410,15 @@ class GoogleGeminiProvider:
                 timeout=request_timeout(deadline),
             ) as response:
                 if response.status >= 300:
-                    raise RuntimeFailure(f"google_gemini {operation} HTTP {response.status}")
+                    body_text = await response.text(errors="replace")
+                    raise RuntimeFailure(
+                        format_http_error(self.name, operation, response.status, body_text)
+                    )
                 parsed = await response.json(content_type=None)
         except TimeoutError:
             raise
-        except (aiohttp.ClientError, ValueError):
-            raise RuntimeFailure(f"google_gemini {operation} failed") from None
+        except (aiohttp.ClientError, OSError, ValueError) as exc:
+            raise RuntimeFailure(format_client_error(self.name, operation, exc)) from None
         if not isinstance(parsed, dict):
             raise RuntimeFailure(f"google_gemini {operation} expected a JSON object")
         if isinstance(parsed.get("error"), dict):
@@ -410,7 +449,7 @@ class GoogleGeminiProvider:
         try:
             async with asyncio.timeout_at(deadline), aiohttp.ClientSession(
                 connector=aiohttp.TCPConnector(resolver=resolver, use_dns_cache=False),
-                trust_env=False,
+                trust_env=True,
                 cookie_jar=aiohttp.DummyCookieJar(),
             ) as session:
                 resp = await self._request_json(
@@ -484,7 +523,7 @@ class GoogleGeminiProvider:
         try:
             async with asyncio.timeout_at(deadline), aiohttp.ClientSession(
                 connector=aiohttp.TCPConnector(resolver=resolver, use_dns_cache=False),
-                trust_env=False,
+                trust_env=True,
                 cookie_jar=aiohttp.DummyCookieJar(),
             ) as session:
                 if not interaction_id:

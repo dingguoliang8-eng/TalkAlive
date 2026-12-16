@@ -29,7 +29,12 @@ from avatar_pack.providers import (
     VideoGenProvider,
     create_provider,
 )
-from avatar_pack.providers._http_safety import encode_rgb_data_uri
+from avatar_pack.providers._http_safety import (
+    encode_rgb_data_uri,
+    format_client_error,
+    format_http_error,
+    is_public_ip,
+)
 from avatar_pack.providers.aliyun_dashscope import (
     DASHSCOPE_LEGACY_KF2V_PATH,
     DASHSCOPE_UNIFIED_VIDEO_PATH,
@@ -164,15 +169,24 @@ def test_dashscope_prompt_compilation_length_and_boss_v3_relighting():
 
 
 def test_dashscope_models_4s_vs_5s_and_rgb_data_uri(tmp_path: Path):
-    # Default flagship: wan2.7-image-pro + wan3.0-video-prime -> 4s / frames=96 / adapter=100
+    # Default flagship: qwen-image-3.0-pro (live-verified winner) + wan3.0-video-prime -> 4s / frames=96 / adapter=100
     spec_prime = ProjectSpec(character_id="cn_demo", preset="aliyun_dashscope", output_root=tmp_path)
     assert spec_prime.review is True
     assert spec_prime.provider.region == "cn"
-    assert spec_prime.provider.image_model == "wan2.7-image-pro"
+    assert spec_prime.provider.image_model == "qwen-image-3.0-pro"
     assert spec_prime.provider.video_model == "wan3.0-video-prime"
     assert spec_prime.provider.duration == 4
     assert spec_prime.frames == 96
     assert spec_prime.resolved_adapter_frames == 100
+
+    # wan2.7-image-pro remains selectable as an explicit override
+    spec_wan27_img = ProjectSpec(
+        character_id="cn_demo",
+        preset="aliyun_dashscope",
+        provider={"image_model": "wan2.7-image-pro"},
+        output_root=tmp_path,
+    )
+    assert spec_wan27_img.provider.image_model == "wan2.7-image-pro"
 
     # wan2.7-i2v also 4s / frames=96
     spec_27 = ProjectSpec(
@@ -435,7 +449,7 @@ def test_google_gflow_mock_shell_false_and_env_injection(tmp_path: Path, monkeyp
     monkeypatch.setenv("GFLOW_PROJECT", "env_project_uuid")
     monkeypatch.setenv("GFLOW_CLI_MAX_CREDITS", "42")
 
-    p = GoogleGFlowProvider(gflow_bin="gflow", image_model="nano3", video_model="omni-1.2-flash")
+    p = GoogleGFlowProvider(gflow_bin="gflow", image_model="nano-pro", video_model="omni-1.2-flash")
     assert isinstance(p, VideoGenProvider)
 
     src = _write_png(tmp_path / "src.png", 64, 64)
@@ -455,19 +469,170 @@ def test_google_gflow_mock_shell_false_and_env_injection(tmp_path: Path, monkeyp
 
     monkeypatch.setattr("avatar_pack.providers.google_gflow.subprocess.run", fake_run)
 
-    r_img = p.generate_image("studio prompt", [src], out_img)
+    r_img = p.generate_image("-leading-dash studio prompt", [src], out_img)
     assert r_img["ok"] is True
     assert recorded[0][1] is False  # shell=False enforced
+    assert "--prompt" not in recorded[0][0]
+    assert recorded[0][0][-2:] == ["--", "-leading-dash studio prompt"]
     assert "--profile" in recorded[0][0] and "env_profile_demo" in recorded[0][0]
     assert "--project" in recorded[0][0] and "env_project_uuid" in recorded[0][0]
-    assert "--model" in recorded[0][0] and "nano3" in recorded[0][0]
+    assert "--model" in recorded[0][0] and "nano-pro" in recorded[0][0]
 
     r_vid = p.generate_video("idle prompt", out_img, out_img, out_vid)
     assert r_vid["ok"] is True
     assert recorded[1][1] is False
+    assert "--prompt" not in recorded[1][0]
+    assert recorded[1][0][-2:] == ["--", "idle prompt"]
     assert "--initial-frame" in recorded[1][0]
     assert "--end-frame" in recorded[1][0]
     assert "--max-credits" in recorded[1][0] and "42" in recorded[1][0]
+
+
+# ---------------------------------------------------------------------------
+# 6a. Real-world P0 regression tests (Fake-IP proxy, error sanitization,
+#     Gemini thought-part skip + Interactions API schema + x-goog-user-project,
+#     gflow model aliases & DashScope default qwen-image-3.0-pro)
+# ---------------------------------------------------------------------------
+
+
+def test_http_safety_allows_fake_ip_proxy_blocks_private_and_sanitizes_errors():
+    # RFC 2544 Clash/Mihomo/Surge Fake-IP range (198.18.0.0/15) is allowed by default
+    assert is_public_ip("198.18.0.1") is True
+    assert is_public_ip("198.19.255.254") is True
+    assert is_public_ip("198.18.0.1", allow_fake_ip_proxy=False) is False
+
+    # All true private / loopback / cloud metadata / multicast ranges remain strictly blocked
+    for blocked in (
+        "127.0.0.1",
+        "::1",
+        "169.254.169.254",
+        "10.0.0.1",
+        "172.16.0.1",
+        "192.168.1.1",
+        "fc00::1",
+        "224.0.0.1",
+    ):
+        assert is_public_ip(blocked) is False, f"{blocked} must be rejected"
+
+    # Upstream HTTP error formatting surfaces code + message and redacts secrets
+    err_msg = format_http_error(
+        "aliyun_dashscope",
+        "submit",
+        400,
+        json.dumps(
+            {
+                "code": "InvalidParameter",
+                "message": "bad size with Bearer secretToken1234567890 and sk-abcdef1234567890123456",
+            }
+        ),
+    )
+    assert "aliyun_dashscope submit HTTP 400 (InvalidParameter):" in err_msg
+    assert "secretToken1234567890" not in err_msg
+    assert "sk-abcdef1234567890123456" not in err_msg
+    assert "[REDACTED]" in err_msg
+
+    # Client error formatting preserves exception class + sanitized detail
+    cli_msg = format_client_error(
+        "google_gemini",
+        "submit",
+        OSError("connect failed ?key=AIzaSyDummySecretKeyValue1234567890"),
+    )
+    assert "google_gemini submit failed (OSError:" in cli_msg
+    assert "AIzaSyDummySecretKeyValue1234567890" not in cli_msg
+
+
+def test_google_gemini_thought_skip_interactions_schema_and_vertex_user_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("GEMINI_API_KEY", "dummy-gem-key")
+    p = GoogleGeminiProvider()
+
+    # 1. _extract_image_bytes skips thought=True draft and picks LAST non-thought image part
+    ok1, buf_draft = cv2.imencode(".png", _make_portrait(768, 1376))
+    ok2, buf_mid = cv2.imencode(".png", _make_portrait(100, 100))
+    ok3, buf_final = cv2.imencode(".png", _make_portrait(1440, 2560))
+    assert ok1 and ok2 and ok3
+    resp = {
+        "candidates": [
+            {
+                "content": {
+                    "parts": [
+                        {
+                            "thought": True,
+                            "inlineData": {"data": base64.b64encode(buf_draft.tobytes()).decode("ascii")},
+                        },
+                        {
+                            "inlineData": {"data": base64.b64encode(buf_mid.tobytes()).decode("ascii")},
+                        },
+                        {
+                            "inlineData": {"data": base64.b64encode(buf_final.tobytes()).decode("ascii")},
+                        },
+                    ]
+                }
+            }
+        ]
+    }
+    extracted = p._extract_image_bytes(resp)
+    assert extracted == buf_final.tobytes()
+
+    # 2. build_video_payload matches real Interactions API schema (background + response_format)
+    anchor = _write_png(tmp_path / "anchor.png", 64, 64)
+    vpayload = p.build_video_payload("looping idle", anchor, anchor)
+    assert vpayload["background"] is True
+    assert vpayload["response_format"] == [
+        {
+            "type": "video",
+            "resolution": "1080p",
+            "aspect_ratio": "9:16",
+            "duration": "4s",
+            "delivery": "inline",
+        }
+    ]
+
+    # 3. _extract_interaction_status_and_media prefers steps[type=model_output].content[type=video]
+    steps_resp = {
+        "status": "completed",
+        "steps": [
+            {"type": "thought", "content": [{"type": "text", "text": "planning"}]},
+            {
+                "type": "model_output",
+                "content": [
+                    {"type": "text", "text": "done"},
+                    {
+                        "type": "video",
+                        "data": base64.b64encode(b"steps-video-bytes").decode("ascii"),
+                    },
+                ],
+            },
+        ],
+        "outputs": [{"data": base64.b64encode(b"fallback-bytes").decode("ascii")}],
+    }
+    st, raw_vid, url = p._extract_interaction_status_and_media(steps_resp)
+    assert st == "completed"
+    assert raw_vid == b"steps-video-bytes"
+    assert url is None
+
+    # 4. vertex_adc headers include x-goog-user-project
+    monkeypatch.setenv("GOOGLE_ACCESS_TOKEN", "dummy-adc-token")
+    p_adc = GoogleGeminiProvider(backend="vertex_adc", vertex_project="demo-gcp-proj")
+    hdrs = p_adc._build_headers(stage="video")
+    assert hdrs["authorization"] == "Bearer dummy-adc-token"
+    assert hdrs["x-goog-user-project"] == "demo-gcp-proj"
+
+
+def test_presets_gflow_aliases_and_dashscope_default_image_model():
+    by_id = {item["id"]: item for item in list_presets()}
+    assert by_id["aliyun_dashscope"]["image_model"] == "qwen-image-3.0-pro"
+    assert "wan2.7-image-pro" in by_id["aliyun_dashscope"]["supported_image_models"]
+    assert by_id["google_gflow"]["supported_image_models"] == [
+        "nano2",
+        "nano-2.1",
+        "nano-pro",
+        "nano2-lite",
+        "imagen4",
+    ]
+    ex_cn = load_spec(EXAMPLES_DIR / "project.aliyun_dashscope.yaml")
+    assert ex_cn.provider.image_model == "qwen-image-3.0-pro"
 
 
 def test_google_gemini_image_downsamples_2k_to_1080x1920(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

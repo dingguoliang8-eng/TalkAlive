@@ -48,8 +48,8 @@ SUPPORTED_MINIMAX_MODELS = (
 )
 
 SUPPORTED_DASHSCOPE_IMAGE_MODELS = (
-    "wan2.7-image-pro",
     "qwen-image-3.0-pro",
+    "wan2.7-image-pro",
     "qwen-image-2.0-pro",
     "wan2.6-image",
 )
@@ -193,7 +193,7 @@ class ProviderConfig(BaseModel):
             if not self.api_key_env:
                 self.api_key_env = "DASHSCOPE_API_KEY"
             if "image_model" not in fields or not self.image_model or self.image_model == "default-image":
-                self.image_model = "wan2.7-image-pro"
+                self.image_model = "qwen-image-3.0-pro"
             if self.image_model in REMOVED_DASHSCOPE_IMAGE_MODELS:
                 raise ValueError(
                     f"aliyun_dashscope image_model {self.image_model!r} is deprecated/removed; "

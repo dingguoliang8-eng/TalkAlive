@@ -12,10 +12,10 @@ PRESET_REGISTRY: dict[str, dict[str, Any]] = {
         "status": "experimental",
         "tier": "quality_first_default",
         "provider_kind": "aliyun_dashscope",
-        "image_model": "wan2.7-image-pro",
+        "image_model": "qwen-image-3.0-pro",
         "supported_image_models": [
-            "wan2.7-image-pro",
             "qwen-image-3.0-pro",
+            "wan2.7-image-pro",
             "qwen-image-2.0-pro",
             "wan2.6-image",
         ],
@@ -32,13 +32,15 @@ PRESET_REGISTRY: dict[str, dict[str, Any]] = {
         "resolution": "1080P",
         "review": True,
         "api_key_env": "DASHSCOPE_API_KEY",
-        "estimated_cost_usd_per_image": 0.06,
+        "estimated_cost_usd_per_image": 0.04,
         "estimated_cost_usd_per_video": 0.55,
         "example_spec": "examples/project.aliyun_dashscope.yaml",
         "notes": (
-            "Domestic flagship default: wan2.7-image-pro (sync) + wan3.0-video-prime "
-            "(4s 1080P unified video-synthesis async API). Switchable to wan3.0-video / "
-            "wan2.7-i2v or legacy 5s economy wan2.2-kf2v-flash (auto frames=120)."
+            "Domestic flagship default: qwen-image-3.0-pro (live-verified Step 0 winner on "
+            "closed-lip fidelity & seamless studio gradient; switchable to wan2.7-image-pro / "
+            "qwen-image-2.0-pro / wan2.6-image) + wan3.0-video-prime (4s 1080P unified "
+            "video-synthesis async API; switchable to wan3.0-video / wan2.7-i2v or legacy 5s "
+            "economy wan2.2-kf2v-flash with auto frames=120)."
         ),
     },
     "google_gemini": {
@@ -80,7 +82,7 @@ PRESET_REGISTRY: dict[str, dict[str, Any]] = {
         "tier": "personal_subscription_adapter",
         "provider_kind": "google_gflow",
         "image_model": "nano2",
-        "supported_image_models": ["nano2", "nano3"],
+        "supported_image_models": ["nano2", "nano-2.1", "nano-pro", "nano2-lite", "imagen4"],
         "video_model": "omni-1.2-flash",
         "supported_video_models": ["omni-1.2-flash"],
         "region": "intl",
