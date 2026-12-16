@@ -21,6 +21,7 @@ from .mannequin import (
 )
 from .pipeline import Pipeline
 from .precheck import precheck_anchor, precheck_photo, precheck_source_photo, precheck_state_image
+from .presets import list_presets
 from .prompts import build_anchor_prompt_plan, load_prompts
 from .spec import ProjectSpec, SUPPORTED_ENGINES, load_spec
 from .verify import verify_pack
@@ -175,6 +176,32 @@ def anchor_prompt_cmd(
     _run()
 
 
+@main.command("presets")
+@click.option("--json", "as_json", is_flag=True, help="emit machine-readable JSON")
+def presets_cmd(as_json: bool) -> None:
+    """List built-in provider presets and their verification status (verified | experimental)."""
+
+    @_guard
+    def _run():
+        items = list_presets()
+        if as_json:
+            _emit({"status": "PASS", "presets": items}, 0)
+            return
+        lines = ["=== TalkAlive avatar-pack Presets ==="]
+        for item in items:
+            lines.append(
+                f"- {item['id']} [{item['status']}] | "
+                f"image={item.get('image_model') or '-'} | "
+                f"video={item.get('video_model') or '-'} | "
+                f"duration={item.get('duration')}s | frames={item.get('frames')} | "
+                f"example={item.get('example_spec')}"
+            )
+            lines.append(f"  {item.get('notes', '')}")
+        click.echo("\n".join(lines))
+
+    _run()
+
+
 @main.command()
 @click.option("--spec", "spec_path", required=True, type=click.Path(exists=True, dir_okay=False))
 @click.option("--output-dir", default=None, type=click.Path(file_okay=False))
@@ -183,6 +210,8 @@ def anchor_prompt_cmd(
 @click.option("--dry-run", is_flag=True)
 @click.option("--check-cv", is_flag=True, help="enable optional MediaPipe face/mouth CV checks on Step 0 anchor")
 @click.option("--confirm-anchor", is_flag=True, help="mark Step 0 anchor facial review as confirmed")
+@click.option("--generate-state-images", is_flag=True, help="also generate 9 per-state keyframes (default: Step 0 anchor only)")
+@click.option("--max-cost-usd", default=None, type=float, help="hard budget ceiling in USD before remote image calls")
 def images(
     spec_path: str,
     output_dir: str | None,
@@ -191,8 +220,10 @@ def images(
     dry_run: bool,
     check_cv: bool,
     confirm_anchor: bool,
+    generate_state_images: bool,
+    max_cost_usd: float | None,
 ) -> None:
-    """Prepare Step 0 anchor and generate/import 9 state keyframes via configured VideoGenProvider."""
+    """Prepare Step 0 anchor (default: anchor-only) via configured VideoGenProvider."""
 
     @_guard
     def _run():
@@ -203,6 +234,8 @@ def images(
             dry_run=dry_run,
             skip_cv=not check_cv,
             confirm_anchor=confirm_anchor,
+            generate_state_images=generate_state_images,
+            max_cost_usd=max_cost_usd,
         )
         _emit(report, 0 if report.get("status") in {"PASS", "DRY_RUN", "AWAITING_ANCHOR_REVIEW"} else 3)
 
@@ -216,6 +249,7 @@ def images(
 @click.option("--only-states", default=None)
 @click.option("--dry-run", is_flag=True)
 @click.option("--confirm-anchor", is_flag=True, help="confirm Step 0 anchor facial review before 9-state video generation")
+@click.option("--max-cost-usd", default=None, type=float, help="hard budget ceiling in USD before remote video calls")
 def videos(
     spec_path: str,
     output_dir: str | None,
@@ -223,6 +257,7 @@ def videos(
     only_states: str | None,
     dry_run: bool,
     confirm_anchor: bool,
+    max_cost_usd: float | None,
 ) -> None:
     """Generate or import 9-state start-end-locked I2V clips via configured VideoGenProvider."""
 
@@ -234,6 +269,7 @@ def videos(
             only_states=_states(only_states),
             dry_run=dry_run,
             confirm_anchor=confirm_anchor,
+            max_cost_usd=max_cost_usd,
         )
         _emit(report, 0 if report.get("status") in {"PASS", "DRY_RUN"} else 3)
 

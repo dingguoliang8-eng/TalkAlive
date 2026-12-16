@@ -1,16 +1,23 @@
 from __future__ import annotations
 
 from ..errors import InputError
-from ..spec import ProjectSpec
+from ..spec import ProjectSpec, ProviderConfig
+from .aliyun_dashscope import AliyunDashScopeProvider
 from .base import VideoGenProvider
+from .google_gemini import GoogleGeminiProvider
+from .google_gflow import GoogleGFlowProvider
 from .http_template import HttpTemplateProvider
 from .local_import import LocalImportProvider
 from .minimax_h3 import MiniMaxH3Provider
 
 
-def create_provider(spec: ProjectSpec) -> VideoGenProvider:
+def create_provider(
+    spec: ProjectSpec,
+    *,
+    config_override: ProviderConfig | None = None,
+) -> VideoGenProvider:
     """Explicit allowlist factory for VideoGenProvider implementations."""
-    cfg = spec.provider
+    cfg = config_override if config_override is not None else spec.provider
     if cfg.kind == "local_import":
         return LocalImportProvider(
             character_id=spec.character_id,
@@ -52,5 +59,57 @@ def create_provider(spec: ProjectSpec) -> VideoGenProvider:
             poll_interval_seconds=cfg.poll_interval_seconds,
             timeout_seconds=cfg.timeout_seconds,
             anchor_image=cfg.anchor_image or spec.source_photo,
+        )
+    if cfg.kind == "aliyun_dashscope":
+        return AliyunDashScopeProvider(
+            region=cfg.region,
+            base_url=cfg.base_url,
+            workspace_id=cfg.workspace_id,
+            api_key_env=cfg.api_key_env or "DASHSCOPE_API_KEY",
+            image_model=cfg.image_model or "wan2.7-image-pro",
+            video_model=cfg.video_model or "wan3.0-video-prime",
+            resolution=cfg.resolution,
+            duration=cfg.duration,
+            width=spec.width,
+            height=spec.height,
+            prompt_extend=cfg.prompt_extend,
+            negative_prompt=cfg.negative_prompt,
+            headers=cfg.headers,
+            extra_payload=cfg.extra_payload,
+            poll_interval_seconds=cfg.poll_interval_seconds,
+            timeout_seconds=cfg.timeout_seconds,
+        )
+    if cfg.kind == "google_gemini":
+        return GoogleGeminiProvider(
+            backend=cfg.backend,
+            base_url=cfg.base_url,
+            api_key_env=cfg.api_key_env or "GEMINI_API_KEY",
+            vertex_project=cfg.vertex_project,
+            vertex_location=cfg.vertex_location,
+            image_model=cfg.image_model or "gemini-nano-banana-3",
+            video_model=cfg.video_model or "gemini-omni-1.2-flash",
+            image_size=cfg.image_size,
+            aspect=cfg.aspect,
+            resolution=cfg.resolution,
+            duration=cfg.duration,
+            width=spec.width,
+            height=spec.height,
+            headers=cfg.headers,
+            poll_interval_seconds=cfg.poll_interval_seconds,
+            timeout_seconds=cfg.timeout_seconds,
+        )
+    if cfg.kind == "google_gflow":
+        return GoogleGFlowProvider(
+            gflow_bin=cfg.gflow_bin,
+            gflow_profile=cfg.gflow_profile,
+            gflow_project=cfg.gflow_project,
+            max_credits=cfg.max_credits,
+            image_model=cfg.image_model or "nano2",
+            video_model=cfg.video_model or "omni-1.2-flash",
+            aspect=cfg.aspect,
+            duration=cfg.duration,
+            width=spec.width,
+            height=spec.height,
+            timeout_seconds=cfg.timeout_seconds,
         )
     raise InputError(f"Unsupported provider.kind: {cfg.kind!r}")

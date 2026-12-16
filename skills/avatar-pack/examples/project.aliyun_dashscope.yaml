@@ -1,0 +1,33 @@
+# TalkAlive avatar-pack — Aliyun DashScope Preset (Domestic Flagship Default)
+# Status: experimental (until full 9-state real-run verification)
+# Auth: export DASHSCOPE_API_KEY="sk-..."
+# Region: cn (Beijing, dashscope.aliyuncs.com) | intl (Singapore, dashscope-intl.aliyuncs.com)
+
+schema_version: "1.0"
+character_id: "my_avatar_cn"
+preset: "aliyun_dashscope"
+anchor_mode: "generate"
+source_photo: "./source_photo.jpg"
+# background_image: "./custom_bg.jpg"   # optional custom background (Image 2)
+output_root: "./dist"
+framing: "half_body"
+review: true
+max_cost_usd: 8.0
+
+provider:
+  kind: "aliyun_dashscope"
+  region: "cn"                          # cn (Beijing) | intl (Singapore) — do not mix keys
+  # workspace_id: "ws-your-workspace"   # optional exclusive endpoint {WorkspaceId}.cn-beijing.maas.aliyuncs.com
+  # base_url: "https://dashscope.aliyuncs.com"
+  api_key_env: "DASHSCOPE_API_KEY"
+  # Step 0 image flagship (alternatives: qwen-image-3.0-pro, qwen-image-2.0-pro, wan2.6-image)
+  image_model: "wan2.7-image-pro"
+  # Step 1 video flagship (4s 1080P unified API; alternatives: wan3.0-video, wan2.7-i2v,
+  # or legacy 5s economy wan2.2-kf2v-flash which auto-links frames=120)
+  video_model: "wan3.0-video-prime"
+  resolution: "1080P"
+  duration: 4
+
+bake:
+  engine: "musetalk"
+  worker_root: "../../backends/livetalking"

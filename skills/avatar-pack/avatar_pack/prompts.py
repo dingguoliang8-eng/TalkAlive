@@ -60,7 +60,7 @@ def _default_prompts() -> dict:
                         "female-host golden ratio: subject fills 91%-93% of frame height, top headroom "
                         "strictly around ~5% (never leave excess empty wall above the head that shrinks "
                         "the subject), both shoes completely visible and naturally planted on the floor "
-                        "with ~4%-5% footroom, natural ground-contact shadows and a subtle floor-horizon "
+                        "with ~4%-5% footroom, natural soft ground-contact shadows and a subtle floor-horizon "
                         "transition, achieving native face height ~185-200 px at 1080x1920 "
                         "(>= 95 px when scaled to 540x960)."
                     ),
@@ -84,7 +84,7 @@ def _default_prompts() -> dict:
                 "Create a native 9:16 (1080x1920) vertical studio portrait anchor from Image 1. "
                 "PRIORITY 1 (identity fidelity): strictly preserve authentic bone structure, facial proportions, "
                 "eye/brow features, age, and natural likeness (no face-swap, no influencer face, no plastic smoothing). "
-                "PRIORITY 2 (professional studio polish): diffused softbox key light, subtle eye catchlights, "
+                "PRIORITY 2 (professional studio polish): 5200K diffused softbox key light, subtle eye catchlights, "
                 "gentle hair rim light, natural skin texture with healthy radiance, tamed flyaway hair, neat collar/garment, "
                 "upright relaxed posture, and warm closed-lip slight smile. "
                 "Upscale static light blue-gray to neutral-gray gradient studio backdrop with soft bokeh falloff. "
@@ -96,9 +96,9 @@ def _default_prompts() -> dict:
                 "the custom background in Image 2. PRIORITY 1 (identity fidelity): strictly preserve authentic bone "
                 "structure, facial proportions, eye/brow features, age, natural likeness, and exact outfit of Image 1 "
                 "(no face-swap, no influencer face, no plastic smoothing). PRIORITY 2 (professional studio polish): "
-                "matched softbox key light, subtle eye catchlights, gentle rim light, natural skin texture, tamed hair, "
+                "5200K matched softbox key light, subtle eye catchlights, gentle rim light, natural skin texture, tamed hair, "
                 "neat collar/garment, upright relaxed posture, and warm closed-lip slight smile. "
-                "Locked static camera perspective and cohesive ambient lighting (no harsh cutout or sticker look). "
+                "Locked static camera perspective and cohesive edge ambient wrap light matching Image 2 (no harsh cutout or sticker look). "
                 "{{FRAMING_SPEC}} Direct eye contact, zero teeth, bare wrists with zero watches or jewelry."
             ),
             "negative_constraints": [
@@ -162,6 +162,86 @@ def state_video_prompt(prompts: dict, state: str) -> str:
         parts = [str(value[k]).strip() for k in order if value.get(k)]
         return _sanitize("\n\n".join(parts))
     return _sanitize(value or "").strip()
+
+
+def state_negative_prompt(prompts: dict, state: str) -> str:
+    item = prompts["states"][state]
+    neg_parts: list[str] = []
+    base_neg = str(item.get("negative_prompt") or "").strip()
+    if base_neg:
+        neg_parts.append(base_neg)
+    vp = item.get("video_prompt_5seg")
+    if isinstance(vp, dict):
+        strict_neg = str(vp.get("strict_negative_constraints") or "").strip()
+        if strict_neg:
+            neg_parts.append(strict_neg)
+    return _sanitize("; ".join(neg_parts)).strip()
+
+
+def _render_runtime_placeholders(text: str, *, duration_s: int, resolution: str) -> str:
+    rendered = str(text or "")
+    dur_str = f"{duration_s:.2f}s"
+    rendered = rendered.replace("{{DURATION_S}}", dur_str)
+    rendered = rendered.replace("{{RESOLUTION}}", resolution)
+    if duration_s != 4:
+        return_start = f"{max(0.5, duration_s - 0.6):.2f}s-{dur_str}"
+        rendered = rendered.replace("3.50s-4.00s", return_start)
+        rendered = rendered.replace("4.00s", dur_str)
+    if resolution and resolution != "1080x1920":
+        rendered = rendered.replace("1080x1920", resolution)
+    return rendered
+
+
+def compile_video_prompt(
+    prompts: dict,
+    state: str,
+    *,
+    duration_s: int = 4,
+    resolution: str = "1080x1920",
+    provider_kind: str | None = None,
+    max_chars: int | None = None,
+) -> tuple[str, str]:
+    """Compile (positive_prompt, negative_prompt) for a state and target provider.
+
+    - Dynamically substitutes `{{DURATION_S}}` and `{{RESOLUTION}}` (and adjusts 4.00s -> 5.00s).
+    - For `aliyun_dashscope` (or when `max_chars` is specified), strips `strict_negative_constraints`
+      into `negative_prompt` and compacts the positive prompt under `<= 550` chars (hard guard <= 800).
+    """
+    item = prompts["states"][state]
+    vp = item.get("video_prompt_5seg")
+    neg = state_negative_prompt(prompts, state)
+
+    effective_max = max_chars
+    if provider_kind == "aliyun_dashscope" and effective_max is None:
+        effective_max = 800
+
+    if provider_kind == "aliyun_dashscope" or effective_max is not None:
+        core_action = ""
+        if isinstance(vp, dict):
+            core_action = str(vp.get("core_action") or "").strip()
+        elif isinstance(vp, str):
+            core_action = vp.strip()
+        dur_str = f"{duration_s:.2f}s"
+        compact = (
+            f"Locked static camera {resolution} (9:16), {dur_str} at 24fps. "
+            f"Exact same face, hairstyle, outfit, bare wrists, static background, and direct eye contact as anchor. "
+            f"Start and end frames strictly match anchor pose. "
+            f"Action: {core_action} "
+            f"Lips remain gently closed throughout."
+        )
+        positive = _sanitize(_render_runtime_placeholders(compact, duration_s=duration_s, resolution=resolution))
+        positive = re.sub(r"\s+", " ", positive).strip()
+        limit = min(int(effective_max or 800), 800)
+        if len(positive) > limit:
+            positive = positive[: limit - 1].rstrip(" ,;.") + "."
+        return positive, neg
+
+    positive = _render_runtime_placeholders(
+        state_video_prompt(prompts, state),
+        duration_s=duration_s,
+        resolution=resolution,
+    )
+    return positive, neg
 
 
 def anchor_framing_spec(

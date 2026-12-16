@@ -2,15 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import ipaddress
 import json
 import mimetypes
 import os
 import re
 import shutil
-import socket
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from typing import Any
 
 import aiohttp
@@ -19,6 +16,13 @@ from yarl import URL
 
 from ..errors import InputError, RuntimeFailure
 from ..spec import SUPPORTED_MINIMAX_MODELS
+from ._http_safety import (
+    PublicResolver as _PublicResolver,
+    download_public_file,
+    is_public_ip as _is_public_ip,
+    request_timeout as _request_timeout,
+    validate_download_target,
+)
 
 
 MINIMAX_ENDPOINTS: dict[str, str] = {
@@ -38,55 +42,8 @@ _RATIOS = {"adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"}
 _MAX_REQUEST_BYTES = 64 * 1024 * 1024
 
 
-def _is_public_ip(address: str) -> bool:
-    ip = ipaddress.ip_address(address)
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        ip = ip.ipv4_mapped
-    return ip.is_global and not (ip.is_multicast or ip.is_reserved or getattr(ip, "is_site_local", False))
-
-
-class _PublicResolver(AsyncResolver):
-    """Return only validated DNS results to the connector, so it connects to the checked IPs."""
-
-    async def resolve(self, host: str, port: int = 0, family: int = socket.AF_INET):
-        answers = await super().resolve(host, port, family)
-        if not answers or any(not _is_public_ip(answer["host"]) for answer in answers):
-            raise OSError("non-public destination")
-        return answers
-
-
 def _download_target(raw: str) -> URL:
-    try:
-        url = URL(raw, encoded=True)
-        host = url.raw_host
-        if (
-            any(ord(char) <= 32 or ord(char) == 127 for char in raw)
-            or "\\" in raw
-            or url.scheme != "https"
-            or not host
-            or url.raw_user is not None
-            or url.raw_password is not None
-            or url.port != 443
-            or "%" in host
-        ):
-            raise ValueError
-        try:
-            ipaddress.ip_address(host)
-        except ValueError:
-            pass
-        else:
-            if not _is_public_ip(host):
-                raise ValueError
-    except ValueError:
-        raise RuntimeFailure("minimax_h3 download requires a public HTTPS destination") from None
-    return url.with_fragment(None)
-
-
-def _request_timeout(deadline: float) -> aiohttp.ClientTimeout:
-    remaining = deadline - asyncio.get_running_loop().time()
-    if remaining <= 0:
-        raise TimeoutError
-    return aiohttp.ClientTimeout(total=remaining, ceil_threshold=float("inf"))
+    return validate_download_target(raw, provider_name="minimax_h3")
 
 
 def _encode_media_as_data_uri(path: Path, default_mime: str = "image/png") -> str:
@@ -245,29 +202,13 @@ class MiniMaxH3Provider:
     async def _download_file(
         self, session: aiohttp.ClientSession, target: URL, out_file: Path, *, deadline: float,
     ) -> None:
-        out_file.parent.mkdir(parents=True, exist_ok=True)
-        temp_path = None
-        try:
-            async with session.get(
-                target, allow_redirects=False, timeout=_request_timeout(deadline),
-            ) as response:
-                if response.status != 200:
-                    raise RuntimeFailure(f"minimax_h3 download HTTP {response.status}")
-                with NamedTemporaryFile(dir=out_file.parent, suffix=".part", delete=False) as partial:
-                    temp_path = Path(partial.name)
-                    async for chunk in response.content.iter_chunked(64 * 1024):
-                        partial.write(chunk)
-                    if not partial.tell():
-                        raise RuntimeFailure("minimax_h3 download returned an empty file")
-            _request_timeout(deadline)
-            temp_path.replace(out_file)
-        except TimeoutError:
-            raise
-        except (aiohttp.ClientError, OSError):
-            raise RuntimeFailure("minimax_h3 download failed") from None
-        finally:
-            if temp_path is not None:
-                temp_path.unlink(missing_ok=True)
+        await download_public_file(
+            session,
+            target,
+            out_file,
+            deadline=deadline,
+            provider_name=self.name,
+        )
 
     def _validate_options(self, payload: dict[str, Any], mode: str) -> None:
         model = payload["model"]

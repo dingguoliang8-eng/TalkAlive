@@ -27,17 +27,20 @@
 | **`MiniMax-H3 Open Weights (FL2VA / Ref2VA)`** | Experimental / active validation | Yes (FL2VA) | Prompt + reference conditioning | 48–80 GB+ VRAM | Community license (regional restrictions apply) |
 | **`HunyuanVideo 1.5`** | Community extensible (`http_template` / custom Provider / `local_import`) | Workflow-dependent | Plugin-dependent | 24–48 GB+ VRAM | Community license (regional restrictions apply) |
 
-### Experimental / Community Extensible — Commercial Cloud / Hosted Models *(Pending Final Visual Verification)*
+### Experimental / Community Extensible — Commercial Cloud / Hosted & Subscription Adapters *(Pending Final Visual Verification)*
 
-| Model / Gateway | Status | Start/End Lock | Access / API Requirement | Notes |
+Run `avatar-pack presets [--json]` to inspect all built-in presets and their `verified | experimental` status. All cloud/subscription presets default to `review: true` (anchor facial sign-off before 9-state video), `stage_images` anchor-only mode (1 Step 0 image by default), `state/jobs.json` async anti-duplicate-billing ledger (`POST retries=0`, crash resume polls `GET` only), and `--max-cost-usd` budget hard gate.
+
+| Preset / Model | Status | Step 0 Image Default | Step 1 Video Default | Access / Auth & Key Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| **`MiniMax H3 API`** | **Experimental** (`examples/project.minimax_h3.yaml`, pending final visual verification) | Native `first_frame` + `last_frame` | `MINIMAX_API_KEY` | `intl` (`api.minimax.io`) & `cn` (`api.minimax.cn`) |
-| **`Kling 2.6 / 3.0`** | Community extensible (`http_template` / custom Provider / `local_import`) | Native `image` + `image_tail` | Kling API Key | Supports first/last frame transitions |
-| **`Google Veo 3.1`** | Community extensible (`http_template` / custom Provider / `local_import`) | Native start/end frame (Gemini API / Vertex AI) | Gemini API Key or GCP Vertex AI | Managed cloud I2V |
-| **`Seedance 2.0 / 2.5`** | Community extensible (`http_template` / custom Provider / `local_import`) | Start/end frame (Volcengine Ark / BytePlus) | Ark / BytePlus API Key | Managed cloud I2V |
-| **`Alibaba Wan 2.5 / 2.6 KF2V`** | Community extensible (`http_template` / custom Provider / `local_import`) | Native KF2V start/end lock (DashScope) | DashScope API Key | Managed cloud I2V |
-| **`Runway Gen-4.5 / Act-Two`** | Community extensible (`http_template` / custom Provider / `local_import`) | Keyframe / Act-Two performance transfer | Runway API Key | Performance & I2V API |
-| **`fal.ai` / `Replicate`** | Community extensible (`http_template` / custom Provider / `local_import`) | Upstream model dependent | Gateway API Key | Unified multi-model gateways |
+| **`aliyun_dashscope`** (`examples/project.aliyun_dashscope.yaml`) | **Experimental** | `wan2.7-image-pro` *(switchable: `qwen-image-3.0-pro`, `qwen-image-2.0-pro`, `wan2.6-image`)* | `wan3.0-video-prime` (`4s / 1080P` unified async API; switchable: `wan3.0-video`, `wan2.7-i2v`, or legacy 5s `wan2.2-kf2v-flash` auto `frames=120`) | `DASHSCOPE_API_KEY`; strict `region: cn \| intl` separation + optional `workspace_id` / `base_url`; RGB in-memory data URI (auto JPEG q95 > 7 MB) |
+| **`google_gemini`** (`examples/project.google_gemini.yaml`) | **Experimental** | `gemini-nano-banana-3` (`2K 9:16` -> local `LANCZOS4` `1080×1920`; switchable: `gemini-3-pro-image`, `gemini-3.1-flash-image`) | `gemini-omni-1.2-flash` (`4s / 1080P` Interactions API) | `GEMINI_API_KEY` (AI Studio Paid Tier, single key for image + video) or `backend: vertex_adc`. **`VERTEX_API_KEY` (Vertex Express Mode) is image-only and blocked in `doctor` & `videos --dry-run`.** |
+| **`google_gflow`** (`examples/project.google_gflow.yaml`) | **Experimental** | `nano2` *(override `nano3` when available)* | `omni-1.2-flash` (`4s / 9:16`) | **Google AI Pro/Ultra personal subscription local cost-saving adapter** via local `gflow` CLI (`shell=False`); inject `GFLOW_PROFILE` / `GFLOW_PROJECT` / `GFLOW_CLI_MAX_CREDITS` via YAML or env |
+| **`MiniMax H3 API`** | **Experimental** (`examples/project.minimax_h3.yaml`, pending final visual verification) | Reuse local anchor/photo | `MiniMax-H3` (`first_frame` + `last_frame`) | `MINIMAX_API_KEY` (`intl` `api.minimax.io` & `cn` `api.minimax.cn`) |
+| **`Kling 2.6 / 3.0`** | Community extensible (`http_template` / custom Provider / `local_import`) | Custom | Native `image` + `image_tail` | Kling API Key |
+| **`Seedance 2.0 / 2.5`** | Community extensible (`http_template` / custom Provider / `local_import`) | Custom | Start/end frame (Volcengine Ark / BytePlus) | Ark / BytePlus API Key |
+| **`Runway Gen-4.5 / Act-Two`** | Community extensible (`http_template` / custom Provider / `local_import`) | Custom | Keyframe / Act-Two performance transfer | Runway API Key |
+| **`fal.ai` / `Replicate`** | Community extensible (`http_template` / custom Provider / `local_import`) | Custom | Upstream model dependent | Gateway API Key |
 
 - **Step 0.0 — Agent Visual Hard Intake Gate (Zero Wasted Generation)**:
   - Before invoking any image or video generation model, the Agent **must visually inspect** the user's photo against the 6-point checklist (single clear subject & sharpness, frontal/near-frontal angle, unobstructed eyes/mouth, balanced exposure & authentic likeness, framing-goal compatibility such as flagging headshot-only input when `full_body` is requested, and direct-upload readiness) and issue one of three verdicts:
@@ -102,6 +105,29 @@ python scripts/download_weights.py --engine dwpose
 python skills/avatar-pack/scripts/wan_vace/run_vace_9states.py --character-id demo --anchor ./anchor.png --mannequin-dir ./raw_mannequins --output-dir ./vace_outputs
 avatar-pack doctor --spec ./skills/avatar-pack/examples/project.wan_vace.yaml
 avatar-pack build --spec ./skills/avatar-pack/examples/project.wan_vace.yaml
+
+# List built-in presets (verified | experimental)
+avatar-pack presets --json
+
+# Experimental: Aliyun DashScope (Domestic Flagship: wan2.7-image-pro + wan3.0-video-prime)
+export DASHSCOPE_API_KEY="your-dashscope-key"
+avatar-pack doctor --spec ./skills/avatar-pack/examples/project.aliyun_dashscope.yaml
+avatar-pack images --spec ./skills/avatar-pack/examples/project.aliyun_dashscope.yaml --dry-run
+avatar-pack videos --spec ./skills/avatar-pack/examples/project.aliyun_dashscope.yaml --dry-run --max-cost-usd 8.0
+
+# Experimental: Google Gemini API (Overseas Flagship: gemini-nano-banana-3 + gemini-omni-1.2-flash)
+export GEMINI_API_KEY="your-ai-studio-paid-key"
+avatar-pack doctor --spec ./skills/avatar-pack/examples/project.google_gemini.yaml
+avatar-pack images --spec ./skills/avatar-pack/examples/project.google_gemini.yaml --dry-run
+avatar-pack videos --spec ./skills/avatar-pack/examples/project.google_gemini.yaml --dry-run --max-cost-usd 10.0
+
+# Experimental: Google Flow CLI (Google AI Pro/Ultra Personal Subscription Local Cost-Saving Adapter)
+export GFLOW_PROFILE="your-profile"
+export GFLOW_PROJECT="your-flow-project-id"
+export GFLOW_CLI_MAX_CREDITS="50"
+avatar-pack doctor --spec ./skills/avatar-pack/examples/project.google_gflow.yaml
+avatar-pack images --spec ./skills/avatar-pack/examples/project.google_gflow.yaml --dry-run
+avatar-pack videos --spec ./skills/avatar-pack/examples/project.google_gflow.yaml --dry-run
 
 # Experimental (pending final visual verification): Cloud MiniMax H3 API
 export MINIMAX_API_KEY="your-minimax-api-key"

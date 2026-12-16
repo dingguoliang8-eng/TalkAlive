@@ -39,17 +39,20 @@ description: Build, seam-lock, run deterministic ffprobe/keyframe spec verificat
 | **`MiniMax-H3 Open Weights (FL2VA / Ref2VA)`** | 实验性适配中（待最终视觉验收） | 支持（FL2VA 首尾帧） | 提示词 + 参考图/参考视频驱动 | 48–80 GB+ VRAM | 社区协议（含地区限制，商用前须核验上游条款） |
 | **`HunyuanVideo 1.5`** | 社区可扩展（`http_template` / 自定义 Provider / `local_import`） | 视社区 I2V/FLF 工作流 | 视社区控制插件 | 24–48 GB+ VRAM | 社区协议（含地区限制，商用前须核验上游条款） |
 
-### C. 实验性 / 社区可扩展横评生态 — 闭源云端 / 托管模型（Experimental · 待最终画质验收）
+### C. 实验性 / 社区可扩展横评生态 — 闭源云端 API 与个人订阅本地适配器（Experimental · 待实跑 9 态终审）
 
-| 模型 / 网关 | 适配状态 | 首尾帧硬锁 | 姿态/动作控制 | 接入 / API 门槛 | 许可 / 计费边界 |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **`MiniMax H3 API`** | **实验性参考**（待最终视觉验收，见 `examples/project.minimax_h3.yaml`，`intl`/`cn` 双区） | 原生 `first_frame` + `last_frame` | 提示词 + 可选参考模式 | `MINIMAX_API_KEY` | 按量计费商业 API |
-| **`Kling 可灵 2.6 / 3.0`** | 社区可扩展（`http_template` / 自定义 Provider / `local_import`） | 原生 `image` + `image_tail` | 提示词 / 动作控制 | Kling API Key | 按量计费商业 API |
-| **`Google Veo 3.1`** | 社区可扩展（`http_template` / 自定义 Provider / `local_import`） | Gemini API / Vertex AI 原生首尾帧 | 提示词 / 参考图控制 | Gemini API Key 或 GCP Vertex AI | 按量计费商业 API |
-| **`Seedance 即梦 2.0 / 2.5`** | 社区可扩展（`http_template` / 自定义 Provider / `local_import`） | 支持首尾帧（火山方舟 / BytePlus） | 提示词 / 参考驱动 | 火山方舟 / BytePlus API Key | 按量计费商业 API |
-| **`Alibaba Wan 2.5 / 2.6 KF2V`** | 社区可扩展（`http_template` / 自定义 Provider / `local_import`） | 原生 KF2V 首尾帧（DashScope） | 提示词控制 | DashScope API Key | 按量计费商业 API |
-| **`Runway Gen-4.5 / Act-Two`** | 社区可扩展（`http_template` / 自定义 Provider / `local_import`） | 支持关键帧 / Act-Two 表演驱动 | Act-Two 表演迁移 | Runway API Key | 按量计费商业 API |
-| **`fal.ai` / `Replicate`** | 社区可扩展（`http_template` / 自定义 Provider / `local_import`） | 取决于所选上游模型 | 取决于所选上游模型 | 统一聚合 API Key | 按次/按秒计费商业网关 |
+运行 `avatar-pack presets [--json]` 可查看所有内置预设及其 `verified | experimental` 状态。所有新云端/订阅预设在真实跑满 9 态验收前一律标 `experimental`，并默认开启：**① Step 0 仅生 1 张 `anchors/anchor.png`（`anchor_only=True`，堵住 9 倍生图烧钱漏洞）**、**② `review: true` 审脸闸门**、**③ `state/jobs.json` 异步账本（`POST retries=0`，断点续跑仅发 `GET` 不重扣）**、**④ `--max-cost-usd` 预算硬闸门**，并支持 YAML 中独立配置 `image_provider` + `video_provider` 自由混搭。
+
+| 预设 / 模型 | 验收状态 | Step 0 生图默认旗舰 | Step 1 首尾帧生视频默认旗舰 | 接入 / 鉴权与防踩坑说明 |
+| :--- | :--- | :--- | :--- | :--- |
+| **`aliyun_dashscope`**（`examples/project.aliyun_dashscope.yaml`） | **Experimental**（国内旗舰开箱主力） | `wan2.7-image-pro`（同步多模态接口；可切 `qwen-image-3.0-pro` / `qwen-image-2.0-pro` / `wan2.6-image`；已剔除下线的 `qwen-image-edit-plus`） | `wan3.0-video-prime`（新版统一异步 `video-synthesis` 接口，`4s / 1080P`；同接口可切 `wan3.0-video` / `wan2.7-i2v`；兼容旧版 `wan2.2-kf2v-flash` 固定 `5s` 并自动联动 `frames=120`） | `DASHSCOPE_API_KEY`；严格区分 `region: cn`（北京）与 `intl`（新加坡），支持 `workspace_id` / `base_url`；本地图内存转 3 通道 RGB Data URI（超 7MB 自动 JPEG q95），免建临时 OSS |
+| **`google_gemini`**（`examples/project.google_gemini.yaml`） | **Experimental**（海外 API 旗舰主力） | `gemini-nano-banana-3`（2K `9:16` 后本地 `LANCZOS4` 降采样至 `1080×1920`；备选 `gemini-3-pro-image` / `gemini-3.1-flash-image`） | `gemini-omni-1.2-flash`（`4s / 1080P` Interactions API） | 默认首选 `GEMINI_API_KEY`（AI Studio Paid Tier 单 Key 通跑）；支持 `backend: vertex_adc`。**仅配 `VERTEX_API_KEY`（Vertex Express Mode）仅支持生图，跑 Step 1 视频会在 `doctor` 与 `videos --dry-run` 阶段前置报错拦截** |
+| **`google_gflow`**（`examples/project.google_gflow.yaml`） | **Experimental**（Google AI Pro/Ultra 个人订阅本地省钱适配器） | `nano2`（可在 YAML 覆盖为 `nano3`） | `omni-1.2-flash`（`4s / 9:16`，支持 `--max-credits`） | 通过本机 `gflow` CLI（`shell=False`）调用，严禁硬编码私有路径/账号/Project UUID，全部经 YAML 或 `GFLOW_PROFILE` / `GFLOW_PROJECT` / `GFLOW_CLI_MAX_CREDITS` 注入 |
+| **`MiniMax H3 API`** | **Experimental**（`examples/project.minimax_h3.yaml`，待最终视觉验收） | 复用本地锚点图/人像照 | `MiniMax-H3`（原生 `first_frame` + `last_frame`） | `MINIMAX_API_KEY`（`intl` / `cn` 双区） |
+| **`Kling 可灵 2.6 / 3.0`** | 社区可扩展（`http_template` / 自定义 Provider / `local_import`） | 自定义 | 原生 `image` + `image_tail` | Kling API Key |
+| **`Seedance 即梦 2.0 / 2.5`** | 社区可扩展（`http_template` / 自定义 Provider / `local_import`） | 自定义 | 支持首尾帧（火山方舟 / BytePlus） | 火山方舟 / BytePlus API Key |
+| **`Runway Gen-4.5 / Act-Two`** | 社区可扩展（`http_template` / 自定义 Provider / `local_import`） | 自定义 | 关键帧 / Act-Two 表演驱动 | Runway API Key |
+| **`fal.ai` / `Replicate`** | 社区可扩展（`http_template` / 自定义 Provider / `local_import`） | 自定义 | 取决于所选上游模型 | 统一聚合 API Key |
 
 ## 一、核心流水线（含 Step 0 定妆锚点图准备）与 9 态动作规范
 

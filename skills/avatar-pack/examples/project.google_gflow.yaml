@@ -1,0 +1,33 @@
+# TalkAlive avatar-pack — Google Flow CLI Preset
+# Adapter Role: Google AI Pro/Ultra Personal Subscription Local Cost-Saving Adapter
+# Status: experimental (until full 9-state real-run verification)
+# Inject runtime credentials/profile ONLY via environment variables or local YAML overrides:
+#   export GFLOW_PROFILE="your-profile"
+#   export GFLOW_PROJECT="your-flow-project-id"
+#   export GFLOW_CLI_MAX_CREDITS="50"
+
+schema_version: "1.0"
+character_id: "my_avatar_gflow"
+preset: "google_gflow"
+anchor_mode: "generate"
+source_photo: "./source_photo.jpg"
+# background_image: "./custom_bg.jpg"   # optional custom background (Image 2)
+output_root: "./dist"
+framing: "half_body"
+review: true
+
+provider:
+  kind: "google_gflow"
+  gflow_bin: "gflow"
+  # gflow_profile: null                 # leave unset to read GFLOW_PROFILE env var
+  # gflow_project: null                 # leave unset to read GFLOW_PROJECT env var
+  # max_credits: 50                     # or set GFLOW_CLI_MAX_CREDITS env var
+  # Step 0 image model (default: nano2; override with nano3 when available on your account)
+  image_model: "nano2"
+  # Step 1 start-end locked video model (4s 9:16)
+  video_model: "omni-1.2-flash"
+  duration: 4
+
+bake:
+  engine: "musetalk"
+  worker_root: "../../backends/livetalking"

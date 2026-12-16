@@ -11,19 +11,22 @@ from typing import Any
 from .adapter import export_adapter, verify_adapter
 from .anchor import extract_common_anchor, normalize_anchor_image, synth_idle
 from .errors import InputError, QAFailure
+from .jobs import JobLedger
 from .manifest import build_manifest
 from .media import normalize_video
 from .precheck import precheck_anchor, precheck_photo
+from .presets import PRESET_REGISTRY
 from .prompts import (
     anchor_prompt,
     build_anchor_prompt_plan,
+    compile_video_prompt,
     load_prompts,
     state_image_prompt,
     state_video_prompt,
 )
 from .providers import LocalImportProvider, create_provider
 from .seamlock import DEFAULT_BLEND_FRAMES, seamlock_clip
-from .spec import ACTION_STATES, SYNTH_IDLE_FALLBACK_WARNING, ProjectSpec, STATE_ORDER
+from .spec import ACTION_STATES, SYNTH_IDLE_FALLBACK_WARNING, ProjectSpec, ProviderConfig, STATE_ORDER
 from .verify import verify_pack
 
 
@@ -56,6 +59,50 @@ class Pipeline:
         self.state_dir = self.pack_dir / "state"
         self.prompts = load_prompts()
         self.provider = create_provider(spec)
+        self._image_provider = (
+            create_provider(spec, config_override=spec.image_provider)
+            if spec.image_provider is not None
+            else None
+        )
+        self._video_provider = (
+            create_provider(spec, config_override=spec.video_provider)
+            if spec.video_provider is not None
+            else None
+        )
+        self.jobs_ledger = JobLedger(self.state_dir / "jobs.json")
+
+    @property
+    def image_provider(self):
+        return self._image_provider if self._image_provider is not None else self.provider
+
+    @property
+    def video_provider(self):
+        return self._video_provider if self._video_provider is not None else self.provider
+
+    def _unit_cost_usd(self, cfg: ProviderConfig, *, stage: str) -> float:
+        override = (
+            cfg.estimated_cost_usd_per_image
+            if stage == "image"
+            else cfg.estimated_cost_usd_per_video
+        )
+        if override is not None:
+            return max(0.0, float(override))
+        preset_meta = PRESET_REGISTRY.get(cfg.kind) or {}
+        key = "estimated_cost_usd_per_image" if stage == "image" else "estimated_cost_usd_per_video"
+        return max(0.0, float(preset_meta.get(key, 0.0)))
+
+    def _check_budget(self, estimated_cost: float, max_cost_usd: float | None, *, stage: str) -> None:
+        limit = max_cost_usd if max_cost_usd is not None else self.spec.max_cost_usd
+        if limit is not None and estimated_cost > float(limit) + 1e-9:
+            raise InputError(
+                f"budget hard gate triggered for {stage}: estimated ${estimated_cost:.2f} "
+                f"exceeds --max-cost-usd=${float(limit):.2f}",
+                details={
+                    "stage": stage,
+                    "estimated_cost_usd": round(estimated_cost, 4),
+                    "max_cost_usd": float(limit),
+                },
+            )
 
     def ensure_dirs(self) -> None:
         for path in (
@@ -124,6 +171,7 @@ class Pipeline:
         dry_run: bool = False,
         skip_cv: bool = True,
         confirm_anchor: bool = False,
+        max_cost_usd: float | None = None,
     ) -> dict[str, Any]:
         """Step 0: prepare the standard 9:16 portrait anchor via upload or template-based generation."""
         self.ensure_dirs()
@@ -132,18 +180,28 @@ class Pipeline:
         bg = self.spec.resolved_background_image
         bg_mode = plan["background_mode"]
         anchor_out = self.anchors / "anchor.png"
+        img_provider = self.image_provider
+        img_cfg = self.spec.effective_image_provider_config
+        needs_generate = resolved_mode == "generate" and (force or not anchor_out.is_file())
+        est_cost = self._unit_cost_usd(img_cfg, stage="image") if needs_generate else 0.0
+        eff_limit = max_cost_usd if max_cost_usd is not None else self.spec.max_cost_usd
+        budget_ok = eff_limit is None or est_cost <= float(eff_limit) + 1e-9
 
         if dry_run:
             return {
                 "status": "DRY_RUN",
-                "provider": self.provider.name,
+                "provider": img_provider.name,
+                "image_model": img_cfg.image_model,
                 "anchor": str(anchor_out),
+                "estimated_cost_usd": round(est_cost, 4),
+                "max_cost_usd": eff_limit,
+                "budget_ok": budget_ok,
                 **plan,
             }
 
         source_precheck: dict[str, Any] | None = None
         if resolved_mode == "upload":
-            src = self.spec.provider.anchor_image or self.spec.source_photo
+            src = img_cfg.anchor_image or self.spec.provider.anchor_image or self.spec.source_photo
             if src is None:
                 raise InputError(
                     "anchor_mode='upload' requires provider.anchor_image (or source_photo) to be set"
@@ -174,16 +232,20 @@ class Pipeline:
                 raise InputError(f"source_photo not found: {self.spec.source_photo}")
             if bg is not None and not Path(bg).is_file():
                 raise InputError(f"background_image not found: {bg}")
-            if self.spec.source_photo is None and not isinstance(self.provider, LocalImportProvider):
+            if self.spec.source_photo is None and not isinstance(img_provider, LocalImportProvider):
                 raise InputError("anchor_mode='generate' requires source_photo to be set")
             refs = [p for p in (self.spec.source_photo, bg) if p is not None]
             if force or not anchor_out.is_file():
-                step_result = self.provider.generate_image(
+                self._check_budget(est_cost, max_cost_usd, stage="anchor")
+                step_result = img_provider.generate_image(
                     plan["positive_prompt"],
                     refs,
                     anchor_out,
                     state="anchor",
                     background_mode=bg_mode,
+                    negative_prompt="; ".join(plan["negative_constraints"]),
+                    width=self.spec.width,
+                    height=self.spec.height,
                 )
             else:
                 step_result = {
@@ -210,7 +272,7 @@ class Pipeline:
 
         report: dict[str, Any] = {
             "status": status,
-            "provider": self.provider.name,
+            "provider": img_provider.name,
             "anchor": str(anchor_out),
             "anchor_mode": resolved_mode,
             "requested_anchor_mode": self.spec.anchor_mode,
@@ -239,36 +301,65 @@ class Pipeline:
         dry_run: bool = False,
         skip_cv: bool = True,
         confirm_anchor: bool = False,
+        anchor_only: bool = True,
+        generate_state_images: bool = False,
+        max_cost_usd: float | None = None,
     ) -> dict[str, Any]:
+        """Step 0: generate/prepare anchors/anchor.png only by default (prevents 9x image billing).
+
+        Pass `generate_state_images=True` (or `anchor_only=False`) to also generate per-state keyframes.
+        """
         self.ensure_dirs()
         selected = only_states or list(STATE_ORDER)
         unknown = [s for s in selected if s not in STATE_ORDER]
         if unknown:
             raise InputError(f"unknown states: {unknown}")
 
+        effective_anchor_only = False if generate_state_images else bool(anchor_only)
+        img_provider = self.image_provider
+        img_cfg = self.spec.effective_image_provider_config
         anchor_out = self.anchors / "anchor.png"
+
         anchor_step0 = self.stage_anchor(
             force=force,
             dry_run=dry_run,
             skip_cv=skip_cv,
             confirm_anchor=confirm_anchor,
+            max_cost_usd=max_cost_usd,
         )
         if dry_run:
+            unit_img = self._unit_cost_usd(img_cfg, stage="image")
+            planned_state_calls = (
+                0
+                if effective_anchor_only
+                else sum(1 for st in selected if force or not (self.states_dir / f"{st}.png").is_file())
+            )
+            anchor_cost = float(anchor_step0.get("estimated_cost_usd") or 0.0)
+            total_est = anchor_cost + planned_state_calls * unit_img
+            eff_limit = max_cost_usd if max_cost_usd is not None else self.spec.max_cost_usd
             return {
                 "status": "DRY_RUN",
-                "provider": self.provider.name,
+                "provider": img_provider.name,
+                "image_model": img_cfg.image_model,
                 "anchor": str(anchor_out),
+                "anchor_only": effective_anchor_only,
                 "anchor_mode": anchor_step0["anchor_mode"],
                 "background_mode": anchor_step0["background_mode"],
                 "reference_order": anchor_step0["reference_order"],
-                "states": selected,
+                "states": [] if effective_anchor_only else selected,
+                "planned_image_calls": (1 if anchor_step0["anchor_mode"] == "generate" else 0)
+                + planned_state_calls,
+                "estimated_cost_usd": round(total_est, 4),
+                "max_cost_usd": eff_limit,
+                "budget_ok": eff_limit is None or total_est <= float(eff_limit) + 1e-9,
             }
 
         results: dict[str, Any] = {"anchor": anchor_step0["result"]}
-        if anchor_step0["status"] == "AWAITING_ANCHOR_REVIEW":
+        if effective_anchor_only or anchor_step0["status"] == "AWAITING_ANCHOR_REVIEW":
             report = {
-                "status": "AWAITING_ANCHOR_REVIEW",
-                "provider": self.provider.name,
+                "status": anchor_step0["status"],
+                "provider": img_provider.name,
+                "anchor_only": effective_anchor_only,
                 "anchor_mode": anchor_step0["anchor_mode"],
                 "background_mode": anchor_step0["background_mode"],
                 "anchor_step0": anchor_step0,
@@ -277,21 +368,28 @@ class Pipeline:
             self._save_state("images_report", report)
             return report
 
+        pending_states = [s for s in selected if force or not (self.states_dir / f"{s}.png").is_file()]
+        est_state_cost = len(pending_states) * self._unit_cost_usd(img_cfg, stage="image")
+        self._check_budget(est_state_cost, max_cost_usd, stage="state_images")
+
         for state in selected:
             out_path = self.states_dir / f"{state}.png"
             if not force and out_path.is_file():
                 results[state] = {"ok": True, "cached": True, "path": str(out_path)}
                 continue
-            results[state] = self.provider.generate_image(
+            results[state] = img_provider.generate_image(
                 state_image_prompt(self.prompts, state),
                 [anchor_out],
                 out_path,
                 state=state,
+                width=self.spec.width,
+                height=self.spec.height,
             )
 
         report = {
             "status": "PASS",
-            "provider": self.provider.name,
+            "provider": img_provider.name,
+            "anchor_only": False,
             "anchor_mode": anchor_step0["anchor_mode"],
             "background_mode": anchor_step0["background_mode"],
             "anchor_step0": anchor_step0,
@@ -307,28 +405,65 @@ class Pipeline:
         only_states: list[str] | None = None,
         dry_run: bool = False,
         confirm_anchor: bool = False,
+        max_cost_usd: float | None = None,
     ) -> dict[str, Any]:
         self.ensure_dirs()
+        vid_provider = self.video_provider
+        vid_cfg = self.spec.effective_video_provider_config
+
+        # P0 pre-flight guard: block invalid video auth (e.g. VERTEX_API_KEY Express Mode)
+        # even during --dry-run so users never get a surprise failure mid-batch.
+        if hasattr(vid_provider, "check_video_preflight"):
+            vid_provider.check_video_preflight()
+
         if only_states is not None:
             target_states = list(only_states)
-        elif isinstance(self.provider, LocalImportProvider):
-            if self.spec.provider.use_imported_idle and self.provider.find_local_video("idle") is not None:
+        elif isinstance(vid_provider, LocalImportProvider):
+            if vid_cfg.use_imported_idle and vid_provider.find_local_video("idle") is not None:
                 target_states = list(STATE_ORDER)
             else:
                 target_states = list(ACTION_STATES)
         else:
             # Prefer generating a real dynamic idle clip by default for cloud/API providers.
-            target_states = list(STATE_ORDER) if self.spec.provider.use_imported_idle else list(ACTION_STATES)
+            target_states = list(STATE_ORDER) if vid_cfg.use_imported_idle else list(ACTION_STATES)
         unknown = [s for s in target_states if s not in STATE_ORDER]
         if unknown:
             raise InputError(f"unknown states: {unknown}")
 
         anchor_img = self.anchors / "anchor.png"
+        pending_billable_states: list[str] = []
+        resumable_states: list[str] = []
+        for state in target_states:
+            out_path = self.raw_dir / f"{state}.mp4"
+            if not force and out_path.is_file():
+                continue
+            if not force and self.jobs_ledger.get_resumable_id(
+                f"video:{state}", provider=vid_provider.name
+            ):
+                resumable_states.append(state)
+                continue
+            pending_billable_states.append(state)
+
+        unit_vid_cost = self._unit_cost_usd(vid_cfg, stage="video")
+        est_cost = len(pending_billable_states) * unit_vid_cost
+        eff_limit = max_cost_usd if max_cost_usd is not None else self.spec.max_cost_usd
+        budget_ok = eff_limit is None or est_cost <= float(eff_limit) + 1e-9
+
         if dry_run:
             return {
                 "status": "DRY_RUN",
-                "provider": self.provider.name,
+                "provider": vid_provider.name,
+                "video_model": vid_cfg.video_model,
+                "duration": vid_cfg.duration,
+                "frames": self.spec.frames,
+                "adapter_frames": self.spec.resolved_adapter_frames,
                 "states": target_states,
+                "pending_billable_states": pending_billable_states,
+                "resumable_states": resumable_states,
+                "jobs_ledger": str(self.jobs_ledger.path),
+                "estimated_cost_usd": round(est_cost, 4),
+                "max_cost_usd": eff_limit,
+                "budget_ok": budget_ok,
                 "anchor_review_required": bool(self.spec.review),
                 "anchor_confirmed": self.is_anchor_confirmed() or confirm_anchor,
             }
@@ -342,24 +477,40 @@ class Pipeline:
                 details={"anchor": str(anchor_img), "review_required": True, "confirmed": False},
             )
 
+        self._check_budget(est_cost, max_cost_usd, stage="videos")
+
+        resolution_str = f"{self.spec.width}x{self.spec.height}"
         results: dict[str, Any] = {}
         for state in target_states:
             out_path = self.raw_dir / f"{state}.mp4"
+            job_key = f"video:{state}"
             if not force and out_path.is_file():
                 results[state] = {"ok": True, "cached": True, "path": str(out_path)}
                 continue
-            results[state] = self.provider.generate_video(
-                state_video_prompt(self.prompts, state),
+            if force:
+                self.jobs_ledger.clear(job_key)
+            pos_prompt, neg_prompt = compile_video_prompt(
+                self.prompts,
+                state,
+                duration_s=vid_cfg.duration,
+                resolution=resolution_str,
+                provider_kind=vid_provider.name,
+            )
+            results[state] = vid_provider.generate_video(
+                pos_prompt,
                 anchor_img,
-                None if (
-                    self.spec.provider.kind == "minimax_h3"
-                    and self.spec.provider.reference_mode == "reference_image"
-                ) else anchor_img,
+                None
+                if (vid_cfg.kind == "minimax_h3" and vid_cfg.reference_mode == "reference_image")
+                else anchor_img,
                 out_path,
                 state=state,
+                negative_prompt=neg_prompt,
+                jobs_ledger=self.jobs_ledger,
+                job_key=job_key,
+                force=force,
             )
 
-        report = {"status": "PASS", "provider": self.provider.name, "videos": results}
+        report = {"status": "PASS", "provider": vid_provider.name, "videos": results}
         self._save_state("videos_report", report)
         return report
 
@@ -435,8 +586,13 @@ class Pipeline:
                 preset=preset,
             )
 
-        # 2. Freeze common_anchor.png (start=end I2V anchor image or median composite)
+        # 2. Freeze common_anchor.png (explicit reuse -> provider.anchor_image -> anchors/anchor.png -> median)
         common_anchor = self.anchors / "common_anchor.png"
+        stage0_anchor = self.anchors / "anchor.png"
+        explicit_anchor = (
+            self.spec.provider.anchor_image
+            or self.spec.effective_image_provider_config.anchor_image
+        )
         if reuse_anchor:
             normalize_anchor_image(reuse_anchor, common_anchor, width=target_width, height=target_height)
             anchor_method = "reused"
@@ -445,14 +601,27 @@ class Pipeline:
                 "method": anchor_method,
                 "anchor": str(common_anchor),
             }
-        elif self.spec.provider.anchor_image is not None:
+        elif explicit_anchor is not None:
             normalize_anchor_image(
-                self.spec.provider.anchor_image,
+                explicit_anchor,
                 common_anchor,
                 width=target_width,
                 height=target_height,
             )
             anchor_method = "explicit_anchor"
+            anchor_report = {
+                "status": "PASS",
+                "method": anchor_method,
+                "anchor": str(common_anchor),
+            }
+        elif stage0_anchor.is_file():
+            normalize_anchor_image(
+                stage0_anchor,
+                common_anchor,
+                width=target_width,
+                height=target_height,
+            )
+            anchor_method = "stage0_anchor"
             anchor_report = {
                 "status": "PASS",
                 "method": anchor_method,
@@ -700,13 +869,32 @@ class Pipeline:
         }
 
     def doctor(self) -> dict[str, Any]:
+        primary_doc = self.provider.doctor()
+        img_doc = self.image_provider.doctor() if self._image_provider is not None else primary_doc
+        vid_doc = self.video_provider.doctor() if self._video_provider is not None else primary_doc
+
+        img_ok = bool(img_doc.get("image_ready", img_doc.get("ok")))
+        vid_ok = bool(vid_doc.get("video_ready", vid_doc.get("ok")))
+        provider_ok = (
+            bool(primary_doc.get("ok"))
+            if (self._image_provider is None and self._video_provider is None)
+            else (img_ok and vid_ok)
+        )
+
+        eff_vid_cfg = self.spec.effective_video_provider_config
         checks: dict[str, Any] = {
             "ffmpeg": shutil.which("ffmpeg"),
             "ffprobe": shutil.which("ffprobe"),
-            "provider": self.provider.doctor(),
+            "provider": primary_doc,
             "spec": {
                 "character_id": self.spec.character_id,
+                "preset": self.spec.preset,
                 "provider_kind": self.spec.provider.kind,
+                "image_provider_kind": self.spec.effective_image_provider_config.kind,
+                "video_provider_kind": eff_vid_cfg.kind,
+                "video_model": eff_vid_cfg.video_model,
+                "duration": eff_vid_cfg.duration,
+                "review": self.spec.review,
                 "anchor_mode": self.spec.anchor_mode,
                 "resolved_anchor_mode": self.spec.resolved_anchor_mode,
                 "background_image": str(self.spec.resolved_background_image)
@@ -722,6 +910,10 @@ class Pipeline:
                 "pack_dir": str(self.pack_dir),
             },
         }
+        if self._image_provider is not None:
+            checks["image_provider"] = img_doc
+        if self._video_provider is not None:
+            checks["video_provider"] = vid_doc
         try:
             target = self.pack_dir.parent if self.pack_dir.parent.exists() else Path.cwd()
             usage = shutil.disk_usage(target)
@@ -732,5 +924,5 @@ class Pipeline:
         except Exception as exc:
             checks["disk"] = {"error": str(exc)}
 
-        ok = bool(checks["ffmpeg"]) and bool(checks["ffprobe"]) and bool(checks["provider"].get("ok"))
+        ok = bool(checks["ffmpeg"]) and bool(checks["ffprobe"]) and provider_ok
         return {"ok": ok, "checks": checks}

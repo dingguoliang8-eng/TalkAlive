@@ -640,6 +640,9 @@ def test_example_golden_presets_load_cleanly():
     examples_dir = Path(__file__).resolve().parents[1] / "skills" / "avatar-pack" / "examples"
     yaml_files = sorted(examples_dir.glob("project.*.yaml"))
     expected_names = {
+        "project.aliyun_dashscope.yaml",
+        "project.google_gemini.yaml",
+        "project.google_gflow.yaml",
         "project.http_template.yaml",
         "project.local_import.yaml",
         "project.minimax_h3.yaml",
