@@ -73,6 +73,7 @@ def create_provider(
             width=spec.width,
             height=spec.height,
             prompt_extend=cfg.prompt_extend,
+            generate_audio=cfg.generate_audio,
             negative_prompt=cfg.negative_prompt,
             headers=cfg.headers,
             extra_payload=cfg.extra_payload,

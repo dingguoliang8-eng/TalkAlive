@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -69,6 +71,55 @@ def ffprobe_json(path: str | Path) -> dict:
     if proc.returncode != 0:
         raise RuntimeFailure(f"ffprobe failed for {path}: {proc.stderr.strip()[:800]}")
     return json.loads(proc.stdout)
+
+
+def strip_audio_inplace(path: str | Path) -> bool:
+    """Losslessly strip all audio streams from a video file in place (-an -c:v copy).
+
+    Returns True if one or more audio streams were detected and removed; returns False
+    with zero ffmpeg overhead when the file already has no audio streams.
+    """
+    target = Path(path)
+    data = ffprobe_json(target)
+    streams = data.get("streams") or []
+    audio_streams = sum(1 for s in streams if s.get("codec_type") == "audio")
+    if audio_streams == 0:
+        return False
+
+    ffmpeg = _require("ffmpeg")
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=target.stem + ".noaudio.",
+        suffix=".mp4",
+        dir=str(target.parent),
+    )
+    os.close(fd)
+    tmp_path = Path(tmp_name)
+    try:
+        proc = run(
+            [
+                ffmpeg,
+                "-y",
+                "-i",
+                str(target),
+                "-map",
+                "0:v:0",
+                "-an",
+                "-c:v",
+                "copy",
+                "-movflags",
+                "+faststart",
+                str(tmp_path),
+            ]
+        )
+        if proc.returncode != 0:
+            raise RuntimeFailure(
+                f"ffmpeg strip_audio_inplace failed for {target}: {proc.stderr.strip()[:800]}"
+            )
+        os.replace(tmp_path, target)
+        return True
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
 
 
 def video_info(path: str | Path) -> VideoInfo:

@@ -19,6 +19,7 @@ from PIL import Image
 from avatar_pack.cli import main as cli_main
 from avatar_pack.errors import InputError
 from avatar_pack.jobs import JobLedger
+from avatar_pack.media import strip_audio_inplace, video_info
 from avatar_pack.pipeline import Pipeline
 from avatar_pack.presets import list_presets
 from avatar_pack.prompts import anchor_prompt, compile_video_prompt, load_prompts
@@ -254,6 +255,7 @@ def test_dashscope_models_4s_vs_5s_and_rgb_data_uri(tmp_path: Path):
     path_u, payload_u = p_prime.build_video_request("Short prompt", anchor, anchor, negative_prompt="teeth")
     assert path_u == DASHSCOPE_UNIFIED_VIDEO_PATH
     assert payload_u["parameters"]["duration"] == 4
+    assert payload_u["parameters"]["audio"] is False
     assert [m["type"] for m in payload_u["input"]["media"]] == ["first_frame", "last_frame"]
     assert payload_u["input"]["negative_prompt"] == "teeth"
 
@@ -262,6 +264,7 @@ def test_dashscope_models_4s_vs_5s_and_rgb_data_uri(tmp_path: Path):
     path_l, payload_l = p_kf2v.build_video_request("Short prompt", anchor, anchor, negative_prompt="teeth")
     assert path_l == DASHSCOPE_LEGACY_KF2V_PATH
     assert payload_l["parameters"]["duration"] == 5
+    assert "audio" not in payload_l["parameters"]
     assert "first_frame_url" in payload_l["input"] and "last_frame_url" in payload_l["input"]
 
 
@@ -913,6 +916,100 @@ def test_background_presets_and_security_tweaks(tmp_path: Path, monkeypatch: pyt
     assert "SecretToken9876543210" not in str(exc_info.value)
     assert "AIzaSySecretKey1234567890" not in str(exc_info.value)
     assert "[REDACTED]" in str(exc_info.value)
+
+
+def test_strip_audio_inplace_and_stage_videos_guarantees_silent_raw(tmp_path: Path):
+    import shutil
+
+    ffmpeg = shutil.which("ffmpeg")
+    assert ffmpeg is not None, "ffmpeg required for lossless audio-strip test"
+
+    # Synthesize a real 1s MP4 containing BOTH a video stream and an AAC audio stream
+    noisy_src = tmp_path / "noisy.mp4"
+    proc = subprocess.run(
+        [
+            ffmpeg,
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=160x288:r=24:d=1",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=1",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-shortest",
+            str(noisy_src),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+
+    before = video_info(noisy_src)
+    assert before.audio_streams == 1
+    assert before.nb_frames == 24
+
+    # 1. Direct strip_audio_inplace removes audio losslessly (-c:v copy) and preserves video stream
+    work_copy = tmp_path / "direct_strip.mp4"
+    shutil.copy2(noisy_src, work_copy)
+    assert strip_audio_inplace(work_copy) is True
+    after = video_info(work_copy)
+    assert after.audio_streams == 0
+    assert after.width == before.width
+    assert after.height == before.height
+    assert after.nb_frames == before.nb_frames
+    assert after.codec == before.codec
+
+    # 2. Second call is a zero-overhead no-op (returns False)
+    assert strip_audio_inplace(work_copy) is False
+
+    # 3. Pipeline.stage_videos automatically strips audio from raw/<state>.mp4
+    class NoisyVideoProvider:
+        name = "noisy_mock"
+
+        def generate_image(self, prompt: str, refs: list[Path], out_file: Path, **kwargs: Any):
+            return {"ok": True, "path": str(out_file)}
+
+        def generate_video(
+            self,
+            prompt: str,
+            start_img: Path,
+            end_img: Path | None,
+            out_file: Path,
+            **kwargs: Any,
+        ):
+            out_file = Path(out_file)
+            out_file.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(noisy_src, out_file)
+            return {"ok": True, "provider": self.name, "path": str(out_file)}
+
+        def doctor(self):
+            return {"ok": True, "provider": self.name}
+
+    spec = ProjectSpec(
+        character_id="silent_demo",
+        review=False,
+        output_root=tmp_path / "dist",
+        provider={"kind": "aliyun_dashscope"},
+    )
+    pipe = Pipeline(spec)
+    pipe.provider = NoisyVideoProvider()
+    pipe.ensure_dirs()
+    _write_png(pipe.anchors / "anchor.png", 160, 288)
+
+    res = pipe.stage_videos(only_states=["welcome"])
+    assert res["status"] == "PASS"
+    assert res["videos"]["welcome"]["audio_stripped"] is True
+    raw_welcome = pipe.raw_dir / "welcome.mp4"
+    assert video_info(raw_welcome).audio_streams == 0
 
 
 # ---------------------------------------------------------------------------

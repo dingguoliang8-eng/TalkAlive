@@ -13,7 +13,7 @@ from .anchor import extract_common_anchor, normalize_anchor_image, synth_idle
 from .errors import InputError, QAFailure
 from .jobs import JobLedger
 from .manifest import build_manifest
-from .media import normalize_video
+from .media import normalize_video, strip_audio_inplace
 from .precheck import precheck_anchor, precheck_photo
 from .presets import PRESET_REGISTRY
 from .prompts import (
@@ -498,7 +498,7 @@ class Pipeline:
                 resolution=resolution_str,
                 provider_kind=vid_provider.name,
             )
-            results[state] = vid_provider.generate_video(
+            res = vid_provider.generate_video(
                 pos_prompt,
                 anchor_img,
                 None
@@ -511,6 +511,13 @@ class Pipeline:
                 job_key=job_key,
                 force=force,
             )
+            # Losslessly strip any audio stream from raw/<state>.mp4 (-an -c:v copy)
+            # so every base avatar clip is 100% silent regardless of upstream provider.
+            if out_path.is_file() and out_path.stat().st_size >= 256:
+                stripped = strip_audio_inplace(out_path)
+                if isinstance(res, dict):
+                    res["audio_stripped"] = stripped
+            results[state] = res
 
         report = {"status": "PASS", "provider": vid_provider.name, "videos": results}
         self._save_state("videos_report", report)

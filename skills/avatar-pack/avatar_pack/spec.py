@@ -163,6 +163,7 @@ class ProviderConfig(BaseModel):
     reference_audio: str | None = None
     prompt_optimizer: bool | None = None
     prompt_extend: bool = False
+    generate_audio: bool = False
     negative_prompt: str | None = None
     # google_gemini specific options
     backend: Literal["ai_studio", "vertex_adc", "vertex_express"] | None = None

@@ -113,6 +113,7 @@ class AliyunDashScopeProvider:
         width: int = 1080,
         height: int = 1920,
         prompt_extend: bool = False,
+        generate_audio: bool = False,
         negative_prompt: str | None = None,
         headers: dict[str, str] | None = None,
         extra_payload: dict[str, Any] | None = None,
@@ -148,6 +149,7 @@ class AliyunDashScopeProvider:
         self.width = int(width)
         self.height = int(height)
         self.prompt_extend = bool(prompt_extend)
+        self.generate_audio = bool(generate_audio)
         self.negative_prompt = negative_prompt
         self.headers = dict(headers or {})
         self.extra_payload = dict(extra_payload or {})
@@ -279,6 +281,7 @@ class AliyunDashScopeProvider:
             "parameters": {
                 "resolution": resolution,
                 "duration": duration,
+                "audio": bool(kwargs.get("audio", self.generate_audio)),
                 "prompt_extend": bool(kwargs.get("prompt_extend", self.prompt_extend)),
                 "watermark": False,
             },
