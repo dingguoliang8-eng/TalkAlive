@@ -30,6 +30,8 @@ from avatar_pack.providers import (
     create_provider,
 )
 from avatar_pack.providers._http_safety import (
+    PublicResolver,
+    _is_trusted_host,
     encode_rgb_data_uri,
     format_client_error,
     format_http_error,
@@ -495,24 +497,29 @@ def test_google_gflow_mock_shell_false_and_env_injection(tmp_path: Path, monkeyp
 # ---------------------------------------------------------------------------
 
 
-def test_http_safety_allows_fake_ip_proxy_blocks_private_and_sanitizes_errors():
-    # RFC 2544 Clash/Mihomo/Surge Fake-IP range (198.18.0.0/15) is allowed by default
-    assert is_public_ip("198.18.0.1") is True
-    assert is_public_ip("198.19.255.254") is True
-    assert is_public_ip("198.18.0.1", allow_fake_ip_proxy=False) is False
-
-    # All true private / loopback / cloud metadata / multicast ranges remain strictly blocked
+def test_http_safety_strict_public_ip_and_error_sanitization():
+    # Strict is_public_ip rejects all private / loopback / cloud metadata / RFC2544 / multicast ranges
     for blocked in (
         "127.0.0.1",
         "::1",
         "169.254.169.254",
         "10.0.0.1",
         "172.16.0.1",
+        "172.19.0.92",
         "192.168.1.1",
+        "198.18.0.1",
         "fc00::1",
         "224.0.0.1",
     ):
         assert is_public_ip(blocked) is False, f"{blocked} must be rejected"
+    assert is_public_ip("8.8.8.8") is True
+
+    # _is_trusted_host strict domain boundary matching
+    assert _is_trusted_host("dashscope.aliyuncs.com", ("aliyuncs.com",)) is True
+    assert _is_trusted_host("aliyuncs.com", ("aliyuncs.com",)) is True
+    assert _is_trusted_host("evil-aliyuncs.com", ("aliyuncs.com",)) is False
+    assert _is_trusted_host("evilaliyuncs.com", ("aliyuncs.com",)) is False
+    assert _is_trusted_host("172.19.0.92", ("aliyuncs.com", "172.19.0.92")) is False
 
     # Upstream HTTP error formatting surfaces code + message and redacts secrets
     err_msg = format_http_error(
@@ -539,6 +546,49 @@ def test_http_safety_allows_fake_ip_proxy_blocks_private_and_sanitizes_errors():
     )
     assert "google_gemini submit failed (OSError:" in cli_msg
     assert "AIzaSyDummySecretKeyValue1234567890" not in cli_msg
+
+
+async def test_public_resolver_trusted_suffixes_allows_tun_fake_ip_and_blocks_evil_hosts(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from aiohttp.resolver import AsyncResolver
+
+    dns_map = {
+        "dashscope.aliyuncs.com": [{"host": "172.19.0.92", "port": 443}],
+        "aiplatform.googleapis.com": [{"host": "198.18.0.42", "port": 443}],
+        "evil-aliyuncs.com": [{"host": "172.19.0.92", "port": 443}],
+        "evilaliyuncs.com": [{"host": "127.0.0.1", "port": 443}],
+        "internal.corp": [{"host": "172.19.0.92", "port": 443}],
+        "172.19.0.92": [{"host": "172.19.0.92", "port": 443}],
+    }
+
+    async def fake_resolve(self, host: str, port: int = 0, family: int = 0):
+        return dns_map.get(host, [])
+
+    monkeypatch.setattr(AsyncResolver, "resolve", fake_resolve)
+
+    # Trusted Aliyun host resolving to Clash TUN Fake-IP (172.19.0.92) MUST pass
+    r_ali = PublicResolver(trusted_suffixes=("aliyuncs.com", "alicdn.com"))
+    try:
+        ans = await r_ali.resolve("dashscope.aliyuncs.com", 443)
+        assert ans == [{"host": "172.19.0.92", "port": 443}]
+
+        # Spoofed suffix / internal host / literal IP MUST still raise OSError("non-public destination")
+        for bad_host in ("evil-aliyuncs.com", "evilaliyuncs.com", "internal.corp", "172.19.0.92"):
+            with pytest.raises(OSError, match="non-public destination"):
+                await r_ali.resolve(bad_host, 443)
+    finally:
+        await r_ali.close()
+
+    # Trusted Google host resolving to Fake-IP (198.18.0.42) MUST pass
+    r_gem = PublicResolver(trusted_suffixes=("googleapis.com", "googleusercontent.com"))
+    try:
+        ans_g = await r_gem.resolve("aiplatform.googleapis.com", 443)
+        assert ans_g == [{"host": "198.18.0.42", "port": 443}]
+        with pytest.raises(OSError, match="non-public destination"):
+            await r_gem.resolve("dashscope.aliyuncs.com", 443)
+    finally:
+        await r_gem.close()
 
 
 def test_google_gemini_thought_skip_interactions_schema_and_vertex_user_project(

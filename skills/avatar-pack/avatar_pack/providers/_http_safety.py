@@ -20,9 +20,6 @@ from ..errors import InputError, RuntimeFailure
 
 DEFAULT_MAX_DATA_URI_BYTES = 7 * 1024 * 1024
 
-# RFC 2544 benchmark/transparent-proxy Fake-IP range used by Clash/Mihomo/Surge.
-_FAKE_IP_PROXY_NET = ipaddress.ip_network("198.18.0.0/15")
-
 _SECRET_REDACTION_PATTERNS = (
     re.compile(r"(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}", re.IGNORECASE),
     re.compile(r"AIza[0-9A-Za-z_-]{16,}"),
@@ -84,28 +81,57 @@ def format_client_error(provider_name: str, operation: str, exc: BaseException) 
     return f"{provider_name} {operation} failed ({exc_name})"
 
 
-def is_public_ip(address: str, *, allow_fake_ip_proxy: bool = True) -> bool:
-    """Return True for globally routable unicast IPs (plus optional RFC 2544 198.18.0.0/15 proxy Fake-IP).
-
-    Strictly rejects loopback (127/8, ::1), link-local/cloud metadata (169.254/16, fe80::/10),
-    RFC 1918 / ULA private ranges (10/8, 172.16/12, 192.168/16, fc00::/7), multicast, and reserved IPs.
-    """
+def is_public_ip(address: str) -> bool:
+    """Return True only for globally routable unicast IP addresses (strict SSRF guard)."""
     ip = ipaddress.ip_address(address)
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
-    if allow_fake_ip_proxy and isinstance(ip, ipaddress.IPv4Address) and ip in _FAKE_IP_PROXY_NET:
-        return True
     return ip.is_global and not (
         ip.is_multicast or ip.is_reserved or getattr(ip, "is_site_local", False)
     )
 
 
+def _is_trusted_host(host: str, suffixes: tuple[str, ...]) -> bool:
+    """Strict domain-boundary suffix match; never matches literal IPs or spoofed prefixes."""
+    if not suffixes:
+        return False
+    cleaned = str(host or "").strip().rstrip(".").lower()
+    if not cleaned:
+        return False
+    try:
+        ipaddress.ip_address(cleaned)
+    except ValueError:
+        pass
+    else:
+        return False
+    for raw_suffix in suffixes:
+        suffix = str(raw_suffix or "").strip().lstrip(".").rstrip(".").lower()
+        if suffix and (cleaned == suffix or cleaned.endswith("." + suffix)):
+            return True
+    return False
+
+
 class PublicResolver(AsyncResolver):
-    """Return only validated public DNS results to aiohttp TCPConnector."""
+    """Return only validated DNS results to aiohttp TCPConnector.
+
+    When ``trusted_suffixes`` is provided, hosts strictly matching an official provider
+    domain boundary (e.g. ``*.aliyuncs.com``) are permitted to resolve to transparent
+    TUN proxy Fake-IP addresses (such as ``172.19.x.x`` / ``198.18.x.x`` / ``10.x.x.x``),
+    relying on HTTPS SNI + CA verification + ``allow_redirects=False`` + no-literal-IP rules.
+    All non-whitelisted hosts strictly enforce ``is_public_ip()``.
+    """
+
+    def __init__(self, *args, trusted_suffixes: tuple[str, ...] = (), **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.trusted_suffixes = tuple(trusted_suffixes)
 
     async def resolve(self, host: str, port: int = 0, family: int = socket.AF_INET):
         answers = await super().resolve(host, port, family)
-        if not answers or any(not is_public_ip(answer["host"]) for answer in answers):
+        if not answers:
+            raise OSError("non-public destination")
+        if _is_trusted_host(host, self.trusted_suffixes):
+            return answers
+        if any(not is_public_ip(answer["host"]) for answer in answers):
             raise OSError("non-public destination")
         return answers
 

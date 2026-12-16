@@ -29,6 +29,8 @@ from ._http_safety import (
 AI_STUDIO_BASE_URL = "https://generativelanguage.googleapis.com"
 VERTEX_API_BASE_URL = "https://aiplatform.googleapis.com"
 
+GEMINI_TRUSTED_SUFFIXES: tuple[str, ...] = ("googleapis.com", "googleusercontent.com")
+
 VERTEX_EXPRESS_VIDEO_BLOCK_MSG = (
     "VERTEX_API_KEY (Vertex Express Mode) only supports Step 0 image generation and cannot run "
     "Step 1 video via Interactions API. Switch to GEMINI_API_KEY (Google AI Studio Paid Tier) "
@@ -445,7 +447,7 @@ class GoogleGeminiProvider:
     ) -> dict[str, Any]:
         deadline = asyncio.get_running_loop().time() + self.timeout_seconds
         url = self._image_endpoint()
-        resolver = PublicResolver()
+        resolver = PublicResolver(trusted_suffixes=GEMINI_TRUSTED_SUFFIXES)
         try:
             async with asyncio.timeout_at(deadline), aiohttp.ClientSession(
                 connector=aiohttp.TCPConnector(resolver=resolver, use_dns_cache=False),
@@ -519,7 +521,7 @@ class GoogleGeminiProvider:
         interaction_id = resumed_id
         resumed = bool(resumed_id)
         last_status = "resuming" if resumed_id else "submitting"
-        resolver = PublicResolver()
+        resolver = PublicResolver(trusted_suffixes=GEMINI_TRUSTED_SUFFIXES)
         try:
             async with asyncio.timeout_at(deadline), aiohttp.ClientSession(
                 connector=aiohttp.TCPConnector(resolver=resolver, use_dns_cache=False),

@@ -35,6 +35,8 @@ DASHSCOPE_ENDPOINTS: dict[str, str] = {
     "intl": "https://dashscope-intl.aliyuncs.com",
 }
 
+DASHSCOPE_TRUSTED_SUFFIXES: tuple[str, ...] = ("aliyuncs.com", "alicdn.com")
+
 DASHSCOPE_IMAGE_PATH = "/api/v1/services/aigc/multimodal-generation/generation"
 DASHSCOPE_UNIFIED_VIDEO_PATH = "/api/v1/services/aigc/video-generation/video-synthesis"
 DASHSCOPE_LEGACY_KF2V_PATH = "/api/v1/services/aigc/image2video/video-synthesis"
@@ -382,7 +384,7 @@ class AliyunDashScopeProvider:
         height: int,
     ) -> dict[str, Any]:
         deadline = asyncio.get_running_loop().time() + self.timeout_seconds
-        resolver = PublicResolver()
+        resolver = PublicResolver(trusted_suffixes=DASHSCOPE_TRUSTED_SUFFIXES)
         try:
             async with asyncio.timeout_at(deadline), aiohttp.ClientSession(
                 connector=aiohttp.TCPConnector(resolver=resolver, use_dns_cache=False),
@@ -465,7 +467,7 @@ class AliyunDashScopeProvider:
         last_status = "resuming" if resumed_task_id else "submitting"
         task_id = resumed_task_id
         resumed = bool(resumed_task_id)
-        resolver = PublicResolver()
+        resolver = PublicResolver(trusted_suffixes=DASHSCOPE_TRUSTED_SUFFIXES)
         try:
             async with asyncio.timeout_at(deadline), aiohttp.ClientSession(
                 connector=aiohttp.TCPConnector(resolver=resolver, use_dns_cache=False),
