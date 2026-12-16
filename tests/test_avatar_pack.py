@@ -855,9 +855,13 @@ def test_anchor_dual_prompt_templates_and_cli_anchor_prompt(tmp_path: Path):
     studio_p = anchor_prompt(prompts, has_background_image=False).lower()
     assert "priority 1" in studio_p and "bone structure" in studio_p
     assert "priority 2" in studio_p and "softbox" in studio_p and "catchlights" in studio_p
-    assert "blue-gray" in studio_p and "gradient studio backdrop" in studio_p
+    assert "#000000" in studio_p and "rim/edge separation" in studio_p
     assert "384" in studio_p
     assert "bare wrists" in studio_p
+    light_p = anchor_prompt(
+        prompts, has_background_image=False, background_preset="studio_light"
+    ).lower()
+    assert "blue-gray" in light_p and "gradient studio backdrop" in light_p
     custom_p = anchor_prompt(prompts, has_background_image=True).lower()
     assert "priority 1" in custom_p and "bone structure" in custom_p
     assert "priority 2" in custom_p and "softbox" in custom_p
@@ -865,11 +869,12 @@ def test_anchor_dual_prompt_templates_and_cli_anchor_prompt(tmp_path: Path):
     assert "sticker" in custom_p or "cutout" in custom_p
     assert "bare wrists" in custom_p
     full_body_p = anchor_prompt(prompts, has_background_image=False, framing="full_body").lower()
-    assert "91%-93%" in full_body_p
-    assert "~5%" in full_body_p
-    assert "4%-5%" in full_body_p
+    assert "92%-94%" in full_body_p
+    assert "3%-5%" in full_body_p
     assert "shoes" in full_body_p
-    assert "185-200 px" in full_body_p
+    assert "190-210 px" in full_body_p
+    assert "floor-horizon" not in full_body_p
+    assert "ground-contact shadows" not in full_body_p
     assert "half-body" not in full_body_p
     assert "chest-up" not in full_body_p
     assert "priority 1" in full_body_p and "priority 2" in full_body_p
@@ -878,7 +883,7 @@ def test_anchor_dual_prompt_templates_and_cli_anchor_prompt(tmp_path: Path):
     assert "half-body" in half_body_p
     assert "10%-12%" in half_body_p
     assert ">= 384 px" in half_body_p
-    assert "91%-93%" not in half_body_p
+    assert "92%-94%" not in half_body_p
     assert "shoes" not in half_body_p
 
     neg_joined = " | ".join(anchor_negative_constraints(prompts)).lower()
@@ -922,12 +927,13 @@ def test_anchor_dual_prompt_templates_and_cli_anchor_prompt(tmp_path: Path):
     assert r_full_json.exit_code == 0, r_full_json.output
     full_payload = json.loads(r_full_json.output)
     assert full_payload["framing"] == "full_body"
-    assert full_payload["framing_spec"]["height_coverage"] == "91%-93%"
-    assert full_payload["framing_spec"]["headroom_pct"] == "~5%"
-    assert full_payload["framing_spec"]["footroom_pct"] == "4%-5%"
-    assert "185-200 px" in full_payload["framing_spec"]["face_target_px"]
+    assert full_payload["background_preset"] == "hologram_pure_black"
+    assert full_payload["framing_spec"]["height_coverage"] == "92%-94%"
+    assert full_payload["framing_spec"]["headroom_pct"] == "3%-5%"
+    assert full_payload["framing_spec"]["footroom_pct"] == "3%-5%"
+    assert "190-210 px" in full_payload["framing_spec"]["face_target_px"]
     full_prompt_l = full_payload["positive_prompt"].lower()
-    assert "91%-93%" in full_prompt_l and "~5%" in full_prompt_l and "shoes" in full_prompt_l
+    assert "92%-94%" in full_prompt_l and "3%-5%" in full_prompt_l and "shoes" in full_prompt_l
     assert "half-body" not in full_prompt_l and "chest-up" not in full_prompt_l
 
     r_half_json = runner.invoke(
@@ -941,7 +947,7 @@ def test_anchor_dual_prompt_templates_and_cli_anchor_prompt(tmp_path: Path):
     assert ">= 384 px" in half_payload["framing_spec"]["face_target_px"]
     half_prompt_l = half_payload["positive_prompt"].lower()
     assert ">= 384 px" in half_prompt_l and "half-body" in half_prompt_l
-    assert "91%-93%" not in half_prompt_l and "shoes" not in half_prompt_l
+    assert "92%-94%" not in half_prompt_l and "shoes" not in half_prompt_l
 
     # 2. Standalone custom_background plain text + JSON output
     r_bg_text = runner.invoke(
@@ -1098,9 +1104,10 @@ def test_pipeline_step0_upload_generate_precheck_and_review_gate(tmp_path: Path)
     assert res_studio["status"] == "PASS"
     assert res_studio["anchor_mode"] == "generate"
     assert res_studio["background_mode"] == "default_studio"
+    assert res_studio["background_preset"] == "hologram_pure_black"
     assert len(rec_studio.image_calls) == 1
     assert rec_studio.image_calls[0]["refs"] == [raw_photo]
-    assert "gradient studio backdrop" in rec_studio.image_calls[0]["prompt"].lower()
+    assert "#000000" in rec_studio.image_calls[0]["prompt"].lower()
     assert "bone structure" in rec_studio.image_calls[0]["prompt"].lower()
     assert res_studio["precheck"]["status"] == "PASS"
 

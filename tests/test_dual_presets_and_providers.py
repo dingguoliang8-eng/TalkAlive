@@ -128,9 +128,14 @@ def test_stage_images_defaults_to_anchor_only_single_call(tmp_path: Path):
 def test_dashscope_prompt_compilation_length_and_boss_v3_relighting():
     prompts = load_prompts()
 
-    # Step 0 Boss v3 studio relighting checks
-    studio_p = anchor_prompt(prompts, has_background_image=False, framing="half_body")
-    assert "5200K" in studio_p
+    # Step 0 Boss v3 executive 3-point lighting & background presets checks
+    pure_black_p = anchor_prompt(prompts, has_background_image=False, framing="full_body")
+    assert "5200K" in pure_black_p
+    assert "85mm" in pure_black_p and "2.5:1" in pure_black_p
+    assert "#000000" in pure_black_p
+    assert "floor-horizon" not in pure_black_p.lower()
+    assert "ground-contact shadows" not in pure_black_p.lower()
+
     custom_p = anchor_prompt(prompts, has_background_image=True, framing="full_body")
     assert "5200K" in custom_p
     assert "edge ambient wrap" in custom_p.lower()
@@ -829,6 +834,85 @@ def test_stage_build_reuses_stage0_anchor_png(tmp_path: Path, monkeypatch: pytes
     assert res["anchor"]["method"] == "stage0_anchor"
     assert captured["anchor_method"] == "stage0_anchor"
     assert (pipe.anchors / "common_anchor.png").is_file()
+
+
+def test_background_presets_and_security_tweaks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    # 1. ProjectSpec defaults to hologram_pure_black
+    spec_def = ProjectSpec(character_id="holo_demo", output_root=tmp_path)
+    assert spec_def.background_preset == "hologram_pure_black"
+
+    # 2. CLI anchor-prompt --background-preset switching
+    runner = CliRunner()
+    r_pb = runner.invoke(
+        cli_main,
+        ["anchor-prompt", "--source-photo", "./raw.jpg", "--framing", "full_body", "--json"],
+    )
+    assert r_pb.exit_code == 0, r_pb.output
+    pb = json.loads(r_pb.output)
+    assert pb["background_preset"] == "hologram_pure_black"
+    assert "#000000" in pb["positive_prompt"]
+    assert "floor-horizon" not in pb["positive_prompt"].lower()
+    assert "ground-contact shadows" not in pb["positive_prompt"].lower()
+
+    r_dark = runner.invoke(
+        cli_main,
+        [
+            "anchor-prompt",
+            "--source-photo",
+            "./raw.jpg",
+            "--framing",
+            "full_body",
+            "--background-preset",
+            "hologram_dark",
+            "--json",
+        ],
+    )
+    assert r_dark.exit_code == 0, r_dark.output
+    dark = json.loads(r_dark.output)
+    assert dark["background_preset"] == "hologram_dark"
+    assert "#050b14" in dark["positive_prompt"].lower()
+    assert "floor-horizon" not in dark["positive_prompt"].lower()
+
+    r_light = runner.invoke(
+        cli_main,
+        [
+            "anchor-prompt",
+            "--source-photo",
+            "./raw.jpg",
+            "--framing",
+            "full_body",
+            "--background-preset",
+            "studio_light",
+            "--json",
+        ],
+    )
+    assert r_light.exit_code == 0, r_light.output
+    light = json.loads(r_light.output)
+    assert light["background_preset"] == "studio_light"
+    assert "gradient studio backdrop" in light["positive_prompt"].lower()
+    assert "ground-contact shadows" in light["positive_prompt"].lower()
+
+    # 3. google_gemini custom base_url enforces https://
+    with pytest.raises(InputError, match="https://"):
+        GoogleGeminiProvider(base_url="http://insecure.example.com")
+    p_https = GoogleGeminiProvider(base_url="https://proxy.example.com/")
+    assert p_https.base_url == "https://proxy.example.com"
+
+    # 4. google_gflow stderr is sanitized before raising RuntimeFailure
+    from avatar_pack.errors import RuntimeFailure
+
+    gflow = GoogleGFlowProvider()
+    monkeypatch.setattr(
+        "avatar_pack.providers.google_gflow.subprocess.run",
+        lambda *a, **kw: subprocess.CompletedProcess(
+            ["gflow"], 1, stdout="", stderr="failed auth Bearer SecretToken9876543210 AIzaSySecretKey1234567890"
+        ),
+    )
+    with pytest.raises(RuntimeFailure) as exc_info:
+        gflow._run_cli(["gflow"], operation="image")
+    assert "SecretToken9876543210" not in str(exc_info.value)
+    assert "AIzaSySecretKey1234567890" not in str(exc_info.value)
+    assert "[REDACTED]" in str(exc_info.value)
 
 
 # ---------------------------------------------------------------------------

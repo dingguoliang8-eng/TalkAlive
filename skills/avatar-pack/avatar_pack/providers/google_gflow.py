@@ -10,6 +10,7 @@ from typing import Any
 import cv2
 
 from ..errors import InputError, RuntimeFailure
+from ._http_safety import sanitize_error_text
 
 
 def _normalize_image_lanczos(path: Path, width: int, height: int) -> None:
@@ -189,7 +190,7 @@ class GoogleGFlowProvider:
             ) from None
 
         if proc.returncode != 0:
-            err_tail = (proc.stderr or proc.stdout or "").strip()[-400:]
+            err_tail = sanitize_error_text((proc.stderr or proc.stdout or "").strip()[-400:], max_len=240)
             raise RuntimeFailure(
                 f"google_gflow {operation} failed (exit={proc.returncode}): {err_tail}"
             )

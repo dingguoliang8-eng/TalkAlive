@@ -41,6 +41,9 @@ SPLICE_SEQUENCE = [
 
 SUPPORTED_ENGINES = ("musetalk", "quicktalk", "wav2lip")
 
+BACKGROUND_PRESETS = ("hologram_pure_black", "hologram_dark", "studio_light")
+DEFAULT_BACKGROUND_PRESET = "hologram_pure_black"
+
 SUPPORTED_MINIMAX_MODELS = (
     "MiniMax-H3",
     "MiniMax-H3-Highspeed",
@@ -279,6 +282,9 @@ class ProjectSpec(BaseModel):
     states: list[str] = Field(default_factory=lambda: list(STATE_ORDER))
     max_attempts: int = 2
     framing: Literal["half_body", "full_body"] = "half_body"
+    background_preset: Literal["hologram_pure_black", "hologram_dark", "studio_light"] = (
+        "hologram_pure_black"
+    )
     review: bool = False
     max_cost_usd: float | None = None
     provider: ProviderConfig = Field(default_factory=ProviderConfig)

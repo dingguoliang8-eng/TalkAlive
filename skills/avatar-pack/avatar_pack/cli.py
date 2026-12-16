@@ -23,7 +23,13 @@ from .pipeline import Pipeline
 from .precheck import precheck_anchor, precheck_photo, precheck_source_photo, precheck_state_image
 from .presets import list_presets
 from .prompts import build_anchor_prompt_plan, load_prompts
-from .spec import ProjectSpec, SUPPORTED_ENGINES, load_spec
+from .spec import (
+    BACKGROUND_PRESETS,
+    DEFAULT_BACKGROUND_PRESET,
+    ProjectSpec,
+    SUPPORTED_ENGINES,
+    load_spec,
+)
 from .verify import verify_pack
 
 
@@ -93,6 +99,12 @@ def precheck(image: str, mode: str, state: str, skip_cv: bool) -> None:
 @click.option("--background-image", default=None, type=click.Path(dir_okay=False), help="optional custom background image path (Image 2)")
 @click.option("--anchor-image", default=None, type=click.Path(dir_okay=False), help="optional already-compliant 9:16 anchor image path")
 @click.option("--framing", type=click.Choice(["half_body", "full_body"]), default=None, help="target framing (default: half_body)")
+@click.option(
+    "--background-preset",
+    type=click.Choice(BACKGROUND_PRESETS),
+    default=None,
+    help=f"Step 0 background preset when no background_image is provided (default: {DEFAULT_BACKGROUND_PRESET})",
+)
 @click.option("--anchor-mode", type=click.Choice(["auto", "upload", "generate"]), default=None, help="Step 0 routing mode (auto | upload | generate)")
 @click.option("--json", "as_json", is_flag=True, help="emit machine-readable JSON")
 def anchor_prompt_cmd(
@@ -101,6 +113,7 @@ def anchor_prompt_cmd(
     background_image: str | None,
     anchor_image: str | None,
     framing: str | None,
+    background_preset: str | None,
     anchor_mode: str | None,
     as_json: bool,
 ) -> None:
@@ -123,6 +136,9 @@ def anchor_prompt_cmd(
             else (str(spec.provider.anchor_image) if spec and spec.provider.anchor_image else None)
         )
         resolved_framing = framing or (spec.framing if spec else "half_body")
+        resolved_bg_preset = background_preset or (
+            spec.background_preset if spec else DEFAULT_BACKGROUND_PRESET
+        )
         resolved_requested_mode = anchor_mode or (spec.anchor_mode if spec else "auto")
         width = spec.width if spec else 1080
         height = spec.height if spec else 1920
@@ -134,6 +150,7 @@ def anchor_prompt_cmd(
             background_image=resolved_bg,
             anchor_image=resolved_anchor_img,
             framing=resolved_framing,  # type: ignore[arg-type]
+            background_preset=resolved_bg_preset,  # type: ignore[arg-type]
             width=width,
             height=height,
         )
@@ -145,7 +162,7 @@ def anchor_prompt_cmd(
         lines = [
             "=== TalkAlive Step 0: Anchor Preparation Plan ===",
             f"anchor_mode: {plan['anchor_mode']} (requested: {plan['requested_anchor_mode']})",
-            f"background_mode: {plan['background_mode']}",
+            f"background_mode: {plan['background_mode']} (preset: {plan['background_preset']})",
             f"framing: {plan['framing']} ({plan['aspect_ratio']}, {width}x{height}) — {fspec['label']}",
             (
                 f"framing_spec: height_coverage={fspec['height_coverage']}, "

@@ -26,6 +26,7 @@ from ._http_safety import (
     format_client_error,
     format_http_error,
     request_timeout,
+    sanitize_error_text,
     validate_download_target,
 )
 
@@ -356,9 +357,9 @@ class AliyunDashScopeProvider:
         if not isinstance(parsed, dict):
             raise RuntimeFailure(f"aliyun_dashscope {operation} expected a JSON object")
         if parsed.get("code") and str(parsed.get("code")) not in {"200", "0"}:
-            raise RuntimeFailure(
-                f"aliyun_dashscope {operation} API error ({parsed.get('code')}): {parsed.get('message', '')}"
-            )
+            err_code = sanitize_error_text(str(parsed.get("code")), max_len=64)
+            err_msg = sanitize_error_text(str(parsed.get("message", "")), max_len=240)
+            raise RuntimeFailure(f"aliyun_dashscope {operation} API error ({err_code}): {err_msg}")
         return parsed
 
     def generate_image(

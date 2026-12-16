@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from .errors import InputError
-from .spec import STATE_ORDER
+from .spec import BACKGROUND_PRESETS, DEFAULT_BACKGROUND_PRESET, STATE_ORDER
 
 DEFAULT_PROMPT_PATH = Path(__file__).with_name("resources") / "prompts_9states.json"
 
@@ -50,19 +50,21 @@ def _default_prompts() -> dict:
             "framing_specs": {
                 "full_body": {
                     "framing": "full_body",
-                    "label": "Full-Body Portrait (Official Female Host Golden Ratio)",
-                    "height_coverage": "91%-93%",
-                    "headroom_pct": "~5%",
-                    "footroom_pct": "4%-5%",
-                    "face_target_px": "native face height ~185-200 px at 1080x1920 (>= 95 px at 540x960)",
+                    "label": "Full-Body Portrait (Compact High-Impact 92%-94% Framing)",
+                    "height_coverage": "92%-94%",
+                    "headroom_pct": "3%-5%",
+                    "footroom_pct": "3%-5%",
+                    "face_target_px": "native face height ~190-210 px at 1080x1920 (>= 95 px at 540x960)",
                     "prompt_fragment": (
-                        "Full-body standing vertical 9:16 (1080x1920) composition locking the official "
-                        "female-host golden ratio: subject fills 91%-93% of frame height, top headroom "
-                        "strictly around ~5% (never leave excess empty wall above the head that shrinks "
-                        "the subject), both shoes completely visible and naturally planted on the floor "
-                        "with ~4%-5% footroom, natural soft ground-contact shadows and a subtle floor-horizon "
-                        "transition, achieving native face height ~185-200 px at 1080x1920 "
+                        "Full-body standing vertical 9:16 (1080x1920) composition: subject fills 92%-94% "
+                        "of vertical frame height, tight top headroom strictly 3%-5% (crown of head close "
+                        "to top safe margin, never leave 10%+ empty space above head), complete shoes visible "
+                        "with 3%-5% bottom margin, achieving native face height ~190-210 px at 1080x1920 "
                         "(>= 95 px when scaled to 540x960)."
+                    ),
+                    "ground_contact_fragment": (
+                        "Include natural soft ground-contact shadows beneath both shoes and a subtle "
+                        "floor-horizon transition."
                     ),
                 },
                 "half_body": {
@@ -80,13 +82,50 @@ def _default_prompts() -> dict:
                     ),
                 },
             },
+            "default_background_preset": DEFAULT_BACKGROUND_PRESET,
+            "background_presets": {
+                "hologram_pure_black": (
+                    "Create a native 9:16 (1080x1920) vertical portrait anchor from Image 1. "
+                    "PRIORITY 1 (identity fidelity): strictly preserve authentic bone structure, facial proportions, "
+                    "eye/brow features, age, and natural likeness (no face-swap, no influencer face, no plastic smoothing). "
+                    "PRIORITY 2 (commercial 85mm executive portrait polish): sculpted 3-point lighting with 45-degree 5200K "
+                    "key softbox (gentle 2.5:1 facial tonal modeling, never flat passport flash), subtle crisp eye catchlights, "
+                    "real skin pores and texture, tamed hair, crisp collar, upright shoulders, and calm confident closed-lip poise. "
+                    "BACKGROUND (TRANSPARENT HOLOGRAM PURE BLACK): Solid pure pitch-black #000000 seamless void background — "
+                    "zero glow, zero gradient, zero gray haze, zero floor plane, zero horizon line, and zero cast shadow. "
+                    "Add subtle crisp cool-white rim/edge separation light along {{RIM_ZONES}}. "
+                    "{{FRAMING_SPEC}} Direct eye contact, zero teeth, bare wrists with zero watches or jewelry."
+                ),
+                "hologram_dark": (
+                    "Create a native 9:16 (1080x1920) vertical dark-studio portrait anchor from Image 1. "
+                    "PRIORITY 1 (identity fidelity): strictly preserve authentic bone structure, facial proportions, "
+                    "eye/brow features, age, and natural likeness (no face-swap, no influencer face, no plastic smoothing). "
+                    "PRIORITY 2 (commercial 85mm executive portrait polish): sculpted 3-point lighting with 45-degree 5200K "
+                    "key softbox (gentle 2.5:1 facial tonal modeling, never flat passport flash), subtle crisp eye catchlights, "
+                    "real skin pores and texture, tamed hair, crisp collar, upright shoulders, and calm confident closed-lip poise. "
+                    "BACKGROUND (HOLOGRAM DARK STUDIO): Deep dark studio void fading to near-pure black (#000000-#050B14) "
+                    "with zero horizon line split, restrained subtle deep-navy backlight glow behind subject, and crisp dual-side rim light. "
+                    "{{FRAMING_SPEC}} Direct eye contact, zero teeth, bare wrists with zero watches or jewelry."
+                ),
+                "studio_light": (
+                    "Create a native 9:16 (1080x1920) vertical studio portrait anchor from Image 1. "
+                    "PRIORITY 1 (identity fidelity): strictly preserve authentic bone structure, facial proportions, "
+                    "eye/brow features, age, and natural likeness (no face-swap, no influencer face, no plastic smoothing). "
+                    "PRIORITY 2 (commercial 85mm executive portrait polish): sculpted 3-point lighting with 45-degree 5200K "
+                    "key softbox (gentle 2.5:1 facial tonal modeling, never flat passport flash), subtle crisp eye catchlights, "
+                    "gentle hair rim light, real skin pores and texture, tamed hair, crisp collar, upright shoulders, and calm confident closed-lip poise. "
+                    "Upscale static light blue-gray to neutral-gray gradient studio backdrop with soft bokeh falloff. "
+                    "{{FRAMING_SPEC}} Direct eye contact, zero teeth, bare wrists with zero watches or jewelry, "
+                    "zero clutter and zero drift."
+                ),
+            },
             "default_studio_prompt": (
                 "Create a native 9:16 (1080x1920) vertical studio portrait anchor from Image 1. "
                 "PRIORITY 1 (identity fidelity): strictly preserve authentic bone structure, facial proportions, "
                 "eye/brow features, age, and natural likeness (no face-swap, no influencer face, no plastic smoothing). "
-                "PRIORITY 2 (professional studio polish): 5200K diffused softbox key light, subtle eye catchlights, "
-                "gentle hair rim light, natural skin texture with healthy radiance, tamed flyaway hair, neat collar/garment, "
-                "upright relaxed posture, and warm closed-lip slight smile. "
+                "PRIORITY 2 (commercial 85mm executive portrait polish): sculpted 3-point lighting with 45-degree 5200K "
+                "key softbox (gentle 2.5:1 facial tonal modeling, never flat passport flash), subtle crisp eye catchlights, "
+                "gentle hair rim light, real skin pores and texture, tamed hair, crisp collar, upright shoulders, and calm confident closed-lip poise. "
                 "Upscale static light blue-gray to neutral-gray gradient studio backdrop with soft bokeh falloff. "
                 "{{FRAMING_SPEC}} Direct eye contact, zero teeth, bare wrists with zero watches or jewelry, "
                 "zero clutter and zero drift."
@@ -95,9 +134,10 @@ def _default_prompts() -> dict:
                 "Create a native 9:16 (1080x1920) vertical portrait anchor from Image 1 naturally integrated into "
                 "the custom background in Image 2. PRIORITY 1 (identity fidelity): strictly preserve authentic bone "
                 "structure, facial proportions, eye/brow features, age, natural likeness, and exact outfit of Image 1 "
-                "(no face-swap, no influencer face, no plastic smoothing). PRIORITY 2 (professional studio polish): "
-                "5200K matched softbox key light, subtle eye catchlights, gentle rim light, natural skin texture, tamed hair, "
-                "neat collar/garment, upright relaxed posture, and warm closed-lip slight smile. "
+                "(no face-swap, no influencer face, no plastic smoothing). PRIORITY 2 (commercial 85mm executive portrait polish): "
+                "sculpted 3-point lighting with matched 45-degree 5200K key softbox (gentle 2.5:1 facial tonal modeling), "
+                "subtle crisp eye catchlights, gentle rim light, real skin texture, tamed hair, "
+                "crisp collar/garment, upright relaxed shoulders, and calm confident closed-lip warmth. "
                 "Locked static camera perspective and cohesive edge ambient wrap light matching Image 2 (no harsh cutout or sticker look). "
                 "{{FRAMING_SPEC}} Direct eye contact, zero teeth, bare wrists with zero watches or jewelry."
             ),
@@ -223,11 +263,11 @@ def compile_video_prompt(
             core_action = vp.strip()
         dur_str = f"{duration_s:.2f}s"
         compact = (
-            f"Locked static camera {resolution} (9:16), {dur_str} at 24fps. "
-            f"Exact same face, hairstyle, outfit, bare wrists, static background, and direct eye contact as anchor. "
-            f"Start and end frames strictly match anchor pose. "
+            f"Static camera {resolution} (9:16), {dur_str} 24fps. "
+            f"Same face, hair, outfit, bare wrists, static background, direct eye contact as anchor. "
+            f"Start/end frames lock to anchor. "
             f"Action: {core_action} "
-            f"Lips remain gently closed throughout."
+            f"Lips closed, zero teeth."
         )
         positive = _sanitize(_render_runtime_placeholders(compact, duration_s=duration_s, resolution=resolution))
         positive = re.sub(r"\s+", " ", positive).strip()
@@ -262,14 +302,41 @@ def anchor_prompt(
     *,
     has_background_image: bool = False,
     framing: Literal["half_body", "full_body"] = "half_body",
+    background_preset: Literal["hologram_pure_black", "hologram_dark", "studio_light"] = DEFAULT_BACKGROUND_PRESET,
 ) -> str:
     anchor_cfg = prompts.get("anchor") or {}
     if has_background_image:
         raw = anchor_cfg.get("custom_background_prompt") or anchor_cfg.get("image_prompt") or ""
+        effective_preset = "custom_background"
     else:
-        raw = anchor_cfg.get("default_studio_prompt") or anchor_cfg.get("image_prompt") or ""
-    framing_fragment = str(anchor_framing_spec(prompts, framing).get("prompt_fragment") or "").strip()
-    raw_str = str(raw or "")
+        preset_key = background_preset if background_preset in BACKGROUND_PRESETS else DEFAULT_BACKGROUND_PRESET
+        bg_presets = anchor_cfg.get("background_presets") or {}
+        if isinstance(bg_presets, dict) and bg_presets.get(preset_key):
+            raw = bg_presets[preset_key]
+        elif preset_key == "studio_light":
+            raw = anchor_cfg.get("default_studio_prompt") or anchor_cfg.get("image_prompt") or ""
+        else:
+            raw = (
+                _default_prompts()["anchor"]["background_presets"].get(preset_key)
+                or anchor_cfg.get("default_studio_prompt")
+                or anchor_cfg.get("image_prompt")
+                or ""
+            )
+        effective_preset = preset_key
+
+    fspec = anchor_framing_spec(prompts, framing)
+    framing_fragment = str(fspec.get("prompt_fragment") or "").strip()
+    if framing == "full_body" and effective_preset in {"studio_light", "custom_background"}:
+        ground_frag = str(fspec.get("ground_contact_fragment") or "").strip()
+        if ground_frag:
+            framing_fragment = f"{framing_fragment} {ground_frag}".strip()
+
+    rim_zones = (
+        "hair, shoulders, outer sleeves, dark trousers, and shoes"
+        if framing == "full_body"
+        else "hair, shoulders, and outer sleeves"
+    )
+    raw_str = str(raw or "").replace("{{RIM_ZONES}}", rim_zones)
     if "{{FRAMING_SPEC}}" in raw_str:
         raw_str = raw_str.replace("{{FRAMING_SPEC}}", framing_fragment)
     elif framing_fragment:
@@ -294,6 +361,7 @@ def build_anchor_prompt_plan(
     background_image: str | Path | None = None,
     anchor_image: str | Path | None = None,
     framing: Literal["half_body", "full_body"] = "half_body",
+    background_preset: Literal["hologram_pure_black", "hologram_dark", "studio_light"] = DEFAULT_BACKGROUND_PRESET,
     width: int = 1080,
     height: int = 1920,
 ) -> dict[str, Any]:
@@ -308,6 +376,11 @@ def build_anchor_prompt_plan(
     has_bg = background_image is not None
     background_mode: Literal["custom_background", "default_studio"] = (
         "custom_background" if has_bg else "default_studio"
+    )
+    resolved_bg_preset = (
+        "custom_background"
+        if has_bg
+        else (background_preset if background_preset in BACKGROUND_PRESETS else DEFAULT_BACKGROUND_PRESET)
     )
 
     if resolved_mode == "upload":
@@ -338,6 +411,7 @@ def build_anchor_prompt_plan(
         prompts,
         has_background_image=has_bg,
         framing=framing,
+        background_preset=background_preset,
     )
     negative_constraints = anchor_negative_constraints(prompts)
 
@@ -346,6 +420,7 @@ def build_anchor_prompt_plan(
         "requested_anchor_mode": anchor_mode,
         "anchor_mode": resolved_mode,
         "background_mode": background_mode,
+        "background_preset": resolved_bg_preset,
         "framing": framing,
         "framing_spec": {
             "framing": framing_spec["framing"],

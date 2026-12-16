@@ -160,6 +160,7 @@ class Pipeline:
             background_image=self.spec.resolved_background_image,
             anchor_image=self.spec.provider.anchor_image,
             framing=self.spec.framing,
+            background_preset=self.spec.background_preset,
             width=self.spec.width,
             height=self.spec.height,
         )
@@ -277,6 +278,7 @@ class Pipeline:
             "anchor_mode": resolved_mode,
             "requested_anchor_mode": self.spec.anchor_mode,
             "background_mode": bg_mode,
+            "background_preset": plan["background_preset"],
             "reference_order": plan["reference_order"],
             "reference_images": plan["reference_images"],
             "positive_prompt": plan["positive_prompt"],
@@ -903,6 +905,9 @@ class Pipeline:
                 "background_mode": "custom_background"
                 if self.spec.resolved_background_image is not None
                 else "default_studio",
+                "background_preset": "custom_background"
+                if self.spec.resolved_background_image is not None
+                else self.spec.background_preset,
                 "width": self.spec.width,
                 "height": self.spec.height,
                 "frames": self.spec.frames,

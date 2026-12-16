@@ -14,6 +14,7 @@ source_photo: "./source_photo.jpg"
 # background_image: "./custom_bg.jpg"   # optional custom background (Image 2)
 output_root: "./dist"
 framing: "half_body"
+background_preset: "hologram_pure_black"  # hologram_pure_black (default #000000) | hologram_dark | studio_light
 review: true
 
 provider:

@@ -22,6 +22,7 @@ from ._http_safety import (
     format_client_error,
     format_http_error,
     request_timeout,
+    sanitize_error_text,
     validate_download_target,
 )
 
@@ -103,7 +104,13 @@ class GoogleGeminiProvider:
                 "google_gemini backend must be 'ai_studio', 'vertex_adc', or 'vertex_express'"
             )
         self.configured_backend = backend
-        self.base_url = base_url.strip().rstrip("/") if base_url and base_url.strip() else None
+        if base_url and str(base_url).strip():
+            cleaned_base = str(base_url).strip().rstrip("/")
+            if not cleaned_base.startswith("https://"):
+                raise InputError("google_gemini base_url must start with https://")
+            self.base_url: str | None = cleaned_base
+        else:
+            self.base_url = None
         self.api_key_env = api_key_env
         self.vertex_api_key_env = vertex_api_key_env
         self.vertex_project = vertex_project
@@ -425,7 +432,9 @@ class GoogleGeminiProvider:
             raise RuntimeFailure(f"google_gemini {operation} expected a JSON object")
         if isinstance(parsed.get("error"), dict):
             msg = parsed["error"].get("message") or parsed["error"].get("status") or "API error"
-            raise RuntimeFailure(f"google_gemini {operation} error: {msg}")
+            raise RuntimeFailure(
+                f"google_gemini {operation} error: {sanitize_error_text(str(msg), max_len=240)}"
+            )
         return parsed
 
     def generate_image(
