@@ -17,7 +17,7 @@
 
 **English** | [简体中文](README_ZH.md)
 
-[Live Demo](#-live-demo) · [Why TalkAlive](#-key-highlights--why-talkalive) · [Architecture](#️-system-architecture) · [60s Quickstart](#-60-second-zero-gpu-quickstart) · [Custom Avatar (1 Photo)](#-build-your-own-avatar-from-1-photo-avatar-pack-skill) · [Hardware](#-hardware--lip-sync-backend-comparison) · [Gen-2 White-Model Evolution](#-next-gen-architecture-gen-2-pipeline-3d-white-model--offline-motion-transfer) · [Community](#-community--contributing)
+[Live Demo](#-live-demo) · [Why TalkAlive](#-key-highlights--why-talkalive) · [Architecture](#️-system-architecture) · [60s Quickstart](#-60-second-zero-gpu-quickstart) · [Custom Avatar (1 Photo)](#-build-your-own-avatar-from-1-photo-avatar-pack-skill) · [Hardware](#-hardware--lip-sync-backend-comparison) · [Choreography Evolution](#-next-gen-choreography-evolution-multi-view-keyframes--action-driven-motion) · [Community](#-community--contributing)
 
 </div>
 
@@ -226,16 +226,16 @@ curl http://127.0.0.1:8000/api/v1/health
 
 ## 🎨 Build Your Own Avatar from 1 Photo (`avatar-pack` Skill)
 
-Want to put **your own character** into TalkAlive? **Don't hand-craft loose single-clip videos** — always generate your 9-state avatar pack through the built-in **`skills/avatar-pack`** (AI Agent Skill + standard CLI). Starting from **just 1 compliant 9:16 half-body/chest-up photo**, it enforces `precheck` framing validation, real dynamic breathing `idle` (preventing "paper-cutout" static fallback), BT.709 `seamlock` zero-flash transitions, and visual-Agent review.
+Want to put **your own character** into TalkAlive? **Don't hand-craft loose single-clip videos** — always generate your 9-state avatar pack through the built-in **`skills/avatar-pack`** (AI Agent Skill + standard CLI). Starting from **just 1 clear frontal photo**, it guides a 6-question intake, enforces Step 0.0 visual screening & Step 0 studio anchor framing (pluggable `showroom_presenter` scene presets with dark-3D / white-studio templates and `#000000` hologram pure-black lock), real dynamic breathing `idle`, 3-frame anti-ghosting BT.709 `seamlock`, deterministic closed-lip (dark-cavity + bright-teeth) QA gates, and multimodal visual review.
 
-- **🤖 Fastest Way — Feed the Skill to Your AI Agent**: Load [`skills/avatar-pack/SKILL.md`](skills/avatar-pack/SKILL.md) in **Claude Code, Cursor, Codex, Antigravity, or OpenClaw** and send one prompt with your photo path — your agent runs `precheck` → 9-state generation (including real dynamic `idle`) → `build` → `verify` → visual review & single-state re-roll → adapter export automatically.
-- **✅ Verified Recommended Route — `Google Omni 1.2 Flash`** *(Official Female 9-State Demo Model)*: Generate 9 start/end same-image locked `4s / 9:16` silent clips (including real dynamic `idle`) in Google Flow Frames mode (or Vertex AI) and pack via [`examples/project.local_import.yaml`](skills/avatar-pack/examples/project.local_import.yaml).
-- **🎬 Built-in Dual Official Sample Packs (Royalty-Free, 9 States)**: This repo now ships **two** official 9-state mock packs out of the box — the default female anchor [`assets/demo-avatar/`](assets/demo-avatar/manifest.json) and the male anchor [`assets/demo-avatar-male/`](assets/demo-avatar-male/manifest.json) (2.01 MB, with real dynamic `idle`), reproduced end-to-end with this `avatar-pack` Skill for direct side-by-side comparison or drop-in replacement.
-- **🧩 Open Model-Agnostic Foundation**: Plug in and benchmark any open-source or commercial video generation model via `local_import`, `http_template`, or a custom `VideoGenProvider` while reusing the same 9-state prompts, seamlock, QA gates, and visual-Agent review loop.
+- **🤖 Fastest Way — Feed the Skill to Your AI Agent**: Load [`skills/avatar-pack/SKILL.md`](skills/avatar-pack/SKILL.md) in **Claude Code, Cursor, Codex, Antigravity, or OpenClaw** and send one prompt with your photo path — your agent runs 6-question intake → `precheck` → Step 0 anchor review → 9-state generation (including real dynamic `idle`) → `build` → `verify` → visual review & single-state re-roll → adapter export automatically.
+- **✅ Primary Closed-Source Routes (Live-Verified)**:
+  - **Google Flow / Gemini** *(Official Dual Female/Male Demo Route)*: `nano3` 2K 3-Ref anchor + `Google Omni 1.2 Flash` start/end same-image locked `4s / 9:16` silent clips (`examples/project.google_gflow.yaml` / `examples/project.google_gemini.yaml` / `examples/project.local_import.yaml`).
+  - **Aliyun DashScope Wan2.7 Suite** *(China-Friendly Native API)*: `wan2.7-image-pro` (async 2K Plan B 2-Ref strict role-isolation anti-bleed + 5600K 3:1 studio lighting) + `wan2.7-i2v` (`4s / 1080P` pure-Chinese positive closed-lip prompt; `examples/project.aliyun_dashscope.yaml`).
+- **🎬 Built-in Dual Official Sample Packs (Royalty-Free, 9 States)**: This repo ships **two** official 9-state packs out of the box — the default female anchor [`assets/demo-avatar/`](assets/demo-avatar/manifest.json) and the male anchor [`assets/demo-avatar-male/`](assets/demo-avatar-male/manifest.json) (both with 24 MuseTalk 1.5 lip-synced demo clips and 3-action randomized `explain` variants).
+- **🧩 Open Model-Agnostic Foundation**: Plug in and benchmark any commercial or open-source video generation model via `local_import`, `http_template`, or a custom `VideoGenProvider` while reusing the same 9-state prompts, anti-ghosting `seamlock`, closed-lip/background QA gates, and visual-Agent review loop.
 
-👉 **Step-by-Step Guide (Agent Prompt Template + 5-Step CLI + FAQ)**: **[English Guide](docs/avatar-pack-guide_en.md)** · **[简体中文指南](docs/avatar-pack-guide.md)** · **[Full Skill Spec & Model Matrix](skills/avatar-pack/SKILL.md)**
-
-> 🔜 **Coming Next Release**: Visually verified **stable open-source + commercial multi-model `avatar-pack` Skill presets** (covering both local open-source models and mainstream commercial cloud APIs for reliable 1-photo out-of-the-box generation; individual models will ship as verified presets only after final on-device visual sign-off).
+👉 **Step-by-Step Guide (Agent Prompt Template + CLI + FAQ)**: **[English Guide](docs/avatar-pack-guide_en.md)** · **[简体中文指南](docs/avatar-pack-guide.md)** · **[Full Skill Spec & Model Matrix](skills/avatar-pack/SKILL.md)**
 
 ---
 
@@ -318,38 +318,31 @@ node --test tests/test_emotion_controller.mjs
 
 ---
 
-## 🚀 Next-Gen Architecture (Gen-2 Pipeline): 3D White-Model + Offline Motion Transfer
+## 🚀 Next-Gen Choreography Evolution: Multi-View Keyframes + Action-Driven Motion
 
-While our Gen-1 baseline solves robotic loop stiffness with 9-state anchored clips and frame-anchor transitions, full-body expressive performances (wide gestures, in-place dancing, expo screens, and **cylindrical holographic display pods**) still challenge pure image-to-video generation with scale drift, foot sliding, out-of-frame cropping, and unpredictable expressions.
-
-**TalkAlive's Gen-2 pipeline decouples motion controllability from real-time interaction: use 3D white/gray models for spatial & skeletal precision, offline motion transfer for photorealistic identity, and keep the online GPU focused purely on low-latency 25fps real-time conversation.**
+> **Why we retired the pure "3D White-Model" direction for photorealistic humans**: Hands-on benchmarking showed that per-avatar 3D rigging/skinning brings heavy modeling overhead and uncanny-valley texture loss for realistic presenters, while downstream open-source V2V motion transfer takes 15–25 minutes per 4s clip on A100 GPUs and cannot guarantee seamless state-machine endpoint switching. Pure 3D/Live2D belongs to stylized/VTuber avatars; for **photorealistic interactive digital humans**, TalkAlive evolves along a pragmatic **3-Tier 2D-Native Choreography Stack** that keeps online inference locked to a single low-latency 25fps GPU.
 
 ```mermaid
 flowchart LR
-  subgraph Offline["Offline Asset Production Pipeline (Offloaded from Live GPU)"]
+  subgraph Offline["Offline Asset Production (3-Tier Choreography, Zero Live-GPU Contention)"]
     direction LR
-    B["Agent + Blender Skills\nFixed Camera · Safe Spatial Bounds\nIK Skeleton · Facial BlendShapes"] --> T["Unified Timeline 3D White/Gray Model\nEnter / Loop / Exit / Interrupt\nContinuous Motion Curves"]
-    T --> M["Offline End-to-End Motion Transfer\nWan-Animate-2 / Wan2.2-Animate\n+ Photorealistic Identity Anchor"]
-    M --> P["Post-Processing & Automated QA\nMatting · Pure-Black Hologram Prep\nUpscaling · Scale/Foot/Seam Checks"]
+    T1["Tier 1 · Shipped\n1 Frontal Photo → 2K Sculpted Anchor\n9-State Start/End-Locked Clips\n(Google Flow / Aliyun Wan2.7)"] --> Q["Deterministic QA & Seamlock\n3-Frame Anti-Ghosting · Pure #000000 Lock\nDark-Cavity + Bright-Teeth Closed-Lip Gate"]
+    T2["Tier 2 · Next\nMulti-View Character Sheet (Front/Side/Back)\nKeyframes A / B / C → Chained Frame-Lock\nA → B → C → A (Turns, Pointing, Stage Acts)"] --> Q
+    T3["Tier 3 · High-Dynamic Acts\nReference Video → 2D Skeleton (DWPose)\n+ Optional Depth (Heavy Occlusion Only)\n+ Endpoint Zero-Pose Lock (Dance / Wide Arcs)"] --> Q
   end
 
-  P --> Pack["Standardized State Asset Pack\nIdle / Listening / Speaking\nHappy / Thinking / Dance ..."]
+  Q --> Pack["Standardized State Asset Pack\nIdle / Listening / Speaking / Happy\nCustom Multi-Angle & Performance States"]
   Pack --> RT["TalkAlive Live Engine (Single Online GPU)\nASR · LLM Emotions & Function Call · Streaming TTS\n25fps HD Lip-Sync · Async Tool Scheduling"]
   RT --> Out["Multi-Form Outputs\nWebRTC Portrait · Expo Screens · Holographic Pods"]
 ```
 
-### Why Evolve to "3D White-Model + Offline Motion Transfer"?
+### Three-Tier Choreography Roadmap (Choosing the Right Tool per Action)
 
-| Engineering Challenge | Direct Image-to-Video (Gen-1 Baseline) | 3D White-Model + Offline Motion Transfer (Gen-2 Pipeline) |
+| Tier & Scenario | Control Mechanism | Strengths & Engineering Trade-Off |
 | :--- | :--- | :--- |
-| **Unexpected scale drift** | Hard to constrain tightly | **Locked camera & character proportions in 3D** |
-| **Foot sliding / drift** | Hard to eliminate, amplified in holographic pods | **Skeletal IK + foot-ground coordinate anchoring** |
-| **Gestures clipping out of frame** | Prompt-dependent trial and error | **Pre-computed 3D safe bounding volume & collision checks** |
-| **Transition stutter** | Relies on matching first/last anchor frames | **Unified timeline `Enter / Loop / Exit / Interrupt` curves** |
-| **Center-of-gravity & physics** | Implicitly guessed by video models | **MoCap motion library + IK balance constraints** |
-| **Facial expression control** | High randomness across generations | **Gray-model BlendShape expression guidance (verified by QA)** |
-
-> Note: Motion-transfer models do not preserve 100% of 3D control precision verbatim, so the Gen-2 pipeline pairs generation with automated photorealistic QA gates (identity consistency, foot stability, seam continuity, matting edges, and lip-sync cache prep) benchmarked against authorized live-action baselines.
+| **Tier 1 · Standard 9-State Presenter** *(Shipped)* | 1 frontal photo → 2K dark/light anchor + native start/end-locked closed-lip I2V (`Google Flow` / `Aliyun Wan2.7`) | **Fastest & highest photorealism**; 1 photo out of the box, 3-frame `seamlock` + closed-lip QA gate, zero rigging cost |
+| **Tier 2 · Large-Angle Stage & Showroom Acts** *(Next)* | **Multi-view character sheet (front / side / back)** generates consistent multi-angle keyframes (`B`, `C`), then **chained start/end-locked clips (`A → B → C → A`)** | **Zero profile/wardrobe drift** during 45°–90° turns, exhibit pointing, or greetings; avoids video API multi-ref conflicts by splitting image synthesis from frame-locked video |
+| **Tier 3 · Continuous Dance / Wide Cross-Body Acts** *(Research)* | Real reference video → **2D skeleton sequence (DWPose) + endpoint anchor lock** (adding Depth only for heavy front/back arm occlusion) | Eliminates mid-clip limb drift on complex choreography **without per-avatar 3D rigging**; offline-baked into reusable base clip packs for live 25fps lip-sync |
 
 ---
 
@@ -359,12 +352,13 @@ flowchart LR
 
 - [x] **v0.1.x (Early Preview · archived as `v1.0.0` / `v1.1.0` pre-releases)**: 60s zero-GPU quickstart (Windows / macOS / Linux), Scheme A 9-state choreography, 6 pluggable slots, 5 lip-sync adapters, minimalist 1080p `avatar-pack` CLI/Skill + visual-Agent review loop, RTX 4090 D seamless audiovisual verification
 - [x] **v0.2.0 (Zero-Install Live Demo, Pinokio & GHCR Release)**: Browser-based zero-backend Live Demo with zero-flash double-buffered playback and 16 RTX 4090 D MuseTalk 1.5 lip-synced audiovisual clips, Pinokio 1-click installer, multi-arch GHCR Docker image (`linux/amd64`, `linux/arm64`), and unified `0.x` release alignment
-- [x] **v0.2.1 (VACE-14B / MiniMax H3, CI, Web Mic Loop & BYOK Live Demo)**: `Wan2.1-VACE-14B` 720p/73f workflow + `MiniMax H3 V2` avatar-pack provider (#18), GitHub Actions CI (`pytest` on Python 3.12 + `node --test` on Node.js 22), local Web UI `MediaRecorder` microphone-to-`/api/v1/asr/transcribe` voice loop, and pure-frontend memory-only BYOK free chat in Live Demo with `AbortController` instant barge-in
-- [ ] **v0.3.x (Multi-Model Stable `avatar-pack` Presets, Voice Cloning, Full-Duplex & Acceleration)**: Visually verified **open-source + commercial multi-model stable `avatar-pack` Skill presets** (local open-source models & mainstream commercial cloud APIs, 1-photo out-of-the-box), high-consistency first/last-frame-locked Gen-2 avatar pack, built-in `f5_tts` / `qwen3_tts` voice cloning plugins, full-duplex browser VAD barge-in, sharper localized lip-sync & inference acceleration (TensorRT / CUDA Graph)
-- [ ] **v0.4.x+ (Gen-2 White-Model Pipeline & Multi-Form Architecture)**:
-  - [ ] **Blender Agent Skill + 3D White/Gray Model Pipeline**: Fixed camera, IK foot anchoring, facial BlendShapes, and continuous `Enter / Loop / Exit / Interrupt` timeline choreography
-  - [ ] **Offline Motion Transfer Workflows**: Reusable ComfyUI pipelines for `Wan-Animate-2` / `Wan2.2-Animate` plus matting, upscaling, color calibration, and automated QA scripts
-  - [ ] **Holographic Display Pod & Multi-Form Adaptation**: Pure-black `#000000` background transparency tuning, dark-wardrobe lift, and in-place safe-bounds motion packs (`Idle / Listening / Speaking / Happy / Thinking / Dance`)
+- [x] **v0.2.1 (VACE-14B / MiniMax H3, CI, Web Mic Loop & BYOK Live Demo)**: Experimental `Wan2.1-VACE-14B` 720p/73f reference workflow + `MiniMax H3 V2` provider (#18), GitHub Actions CI (`pytest` on Python 3.12 + `node --test` on Node.js 22), local Web UI `MediaRecorder` voice loop, and pure-frontend BYOK free chat with `AbortController` instant barge-in
+- [x] **v0.2.2+ (Dual Avatars, Pluggable Scene Presets & Aliyun Wan2.7 Suite)**: Official male/female dual-avatar Live Demo with 3-action randomized `explain` variants (#20, #22), Step 0.0 intake gate & Step 0 anchor workflow (#21), pluggable `showroom_presenter` scene presets with 6 Dark3D/Light templates & `#000000` background lock (#23), and Aliyun **Wan2.7 Suite** (`wan2.7-image-pro` Plan B 2-Ref anti-bleed + `wan2.7-i2v` closed-lip Chinese prompt) + 3-frame anti-ghosting `seamlock` & dark-cavity/bright-teeth QA gate (#24)
+- [ ] **v0.3.x (Multi-Scene Presets, Voice Cloning, Full-Duplex & Acceleration)**: Additional royalty-free scene presets (customer service / livestream / lecturer), built-in `f5_tts` / `qwen3_tts` voice cloning plugins, full-duplex browser VAD barge-in, sharper localized lip-sync & inference acceleration (TensorRT / CUDA Graph)
+- [ ] **v0.4.x+ (Multi-View Chained Choreography & Multi-Form Architecture)**:
+  - [ ] **Tier-2 Multi-View Keyframe Choreography**: Front/side/back sheet generation + `A → B → C → A` chained start/end-locked state graphs for showroom turns, exhibit pointing, and stage interactions
+  - [ ] **Tier-3 Action-Driven Performance Packs**: DWPose 2D skeleton (+ optional Depth for occlusion) offline baking workflows aligned back to zero-pose idle anchors
+  - [ ] **Holographic Display Pod & Multi-Form Adaptation**: Pure-black `#000000` background transparency tuning, 5600K 3:1 rim-light separation, and safe-bounds motion packs
   - [ ] **Single-GPU Async Multimodal Scheduling**: Priority-isolated queues allowing Function Call async tools (e.g., `Z-Image-Turbo` image generation) without degrading live 25fps conversation or barge-in
 - [ ] **v1.0.0 (GA & Ecosystem)**: Stabilized runtime API & avatar-pack v1 specification, additional royalty-free official avatar packs, and PyPI release
 
@@ -374,7 +368,7 @@ flowchart LR
 
 **TalkAlive is actively evolving — contributions, ideas, and technical discussions are warmly welcome!**
 
-Whether you want to optimize real-time lip-sync quality, build Gen-2 3D white-model Blender Skills, test holographic displays, or contribute new ASR/TTS/LLM plugins, feel free to open an **Issue / Pull Request** or connect directly on WeChat:
+Whether you want to optimize real-time lip-sync quality, build multi-view choreography & action-driven motion packs, test holographic displays, or contribute new ASR/TTS/LLM plugins, feel free to open an **Issue / Pull Request** or connect directly on WeChat:
 
 <div align="center">
 
