@@ -202,34 +202,35 @@ def test_dashscope_prompt_compilation_length_and_boss_v3_relighting():
 
 
 def test_dashscope_models_4s_vs_5s_and_rgb_data_uri(tmp_path: Path):
-    # Default flagship: qwen-image-3.0-pro (live-verified winner) + wan3.0-video-prime -> 4s / frames=96 / adapter=100
+    # Default flagship: wan2.7-image-pro + wan2.7-i2v -> 4s / frames=96 / adapter=100
     spec_prime = ProjectSpec(character_id="cn_demo", preset="aliyun_dashscope", output_root=tmp_path)
     assert spec_prime.review is True
     assert spec_prime.provider.region == "cn"
-    assert spec_prime.provider.image_model == "qwen-image-3.0-pro"
-    assert spec_prime.provider.video_model == "wan3.0-video-prime"
+    assert spec_prime.provider.image_model == "wan2.7-image-pro"
+    assert spec_prime.provider.video_model == "wan2.7-i2v"
     assert spec_prime.provider.duration == 4
     assert spec_prime.frames == 96
     assert spec_prime.resolved_adapter_frames == 100
 
-    # wan2.7-image-pro remains selectable as an explicit override
-    spec_wan27_img = ProjectSpec(
+    # qwen-image-3.0-pro remains selectable as an explicit override
+    spec_qwen_img = ProjectSpec(
         character_id="cn_demo",
         preset="aliyun_dashscope",
-        provider={"image_model": "wan2.7-image-pro"},
+        provider={"image_model": "qwen-image-3.0-pro"},
         output_root=tmp_path,
     )
-    assert spec_wan27_img.provider.image_model == "wan2.7-image-pro"
+    assert spec_qwen_img.provider.image_model == "qwen-image-3.0-pro"
 
-    # wan2.7-i2v also 4s / frames=96
-    spec_27 = ProjectSpec(
+    # wan3.0-video-prime remains selectable as an explicit override (4s / frames=96)
+    spec_30 = ProjectSpec(
         character_id="cn_demo",
         preset="aliyun_dashscope",
-        provider={"video_model": "wan2.7-i2v"},
+        provider={"video_model": "wan3.0-video-prime"},
         output_root=tmp_path,
     )
-    assert spec_27.provider.duration == 4
-    assert spec_27.frames == 96
+    assert spec_30.provider.video_model == "wan3.0-video-prime"
+    assert spec_30.provider.duration == 4
+    assert spec_30.frames == 96
 
     # Legacy wan2.2-kf2v-flash auto-links 5s / frames=120 / adapter=125
     spec_kf2v = ProjectSpec(
@@ -705,8 +706,10 @@ def test_google_gemini_thought_skip_interactions_schema_and_vertex_user_project(
 
 def test_presets_gflow_aliases_and_dashscope_default_image_model():
     by_id = {item["id"]: item for item in list_presets()}
-    assert by_id["aliyun_dashscope"]["image_model"] == "qwen-image-3.0-pro"
-    assert "wan2.7-image-pro" in by_id["aliyun_dashscope"]["supported_image_models"]
+    assert by_id["aliyun_dashscope"]["image_model"] == "wan2.7-image-pro"
+    assert by_id["aliyun_dashscope"]["video_model"] == "wan2.7-i2v"
+    assert "qwen-image-3.0-pro" in by_id["aliyun_dashscope"]["supported_image_models"]
+    assert "wan3.0-video-prime" in by_id["aliyun_dashscope"]["supported_video_models"]
     assert by_id["google_gflow"]["supported_image_models"] == [
         "nano3",
         "nano2",
@@ -716,7 +719,8 @@ def test_presets_gflow_aliases_and_dashscope_default_image_model():
         "imagen4",
     ]
     ex_cn = load_spec(EXAMPLES_DIR / "project.aliyun_dashscope.yaml")
-    assert ex_cn.provider.image_model == "qwen-image-3.0-pro"
+    assert ex_cn.provider.image_model == "wan2.7-image-pro"
+    assert ex_cn.provider.video_model == "wan2.7-i2v"
 
 
 def test_google_gemini_image_downsamples_2k_to_1080x1920(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -1073,6 +1077,6 @@ def test_friendly_expression_keeps_lips_sealed(state, provider):
     if provider != "aliyun_dashscope":
         assert "cheek lift" in prompt.lower()
         return
-    assert "lips stay sealed" in prompt.lower()
+    assert "双唇轻抿紧闭" in prompt
     assert "cheek lift" not in prompt.lower()
-    assert "eyes" in prompt.lower()
+    assert "眼神" in prompt or "眉眼" in prompt

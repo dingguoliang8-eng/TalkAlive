@@ -17,7 +17,7 @@
 
 [English](README.md) | **简体中文**
 
-[效果演示](#-实机效果演示demo) · [核心亮点](#-核心亮点与痛点解法) · [系统架构](#️-系统架构) · [60 秒快速开始](#-60-秒零显卡快速开始) · [1 张照片定制数字人](#-1-张照片定制你的专属数字人avatar-pack-skill) · [硬件选型](#-硬件与修嘴引擎选型对照) · [二代白模架构演进](#-下阶段架构演进二代管线3d-白模驱动--离线动作迁移) · [交流共建](#-社区交流与共建)
+[效果演示](#-实机效果演示demo) · [核心亮点](#-核心亮点与痛点解法) · [系统架构](#️-系统架构) · [60 秒快速开始](#-60-秒零显卡快速开始) · [1 张照片定制数字人](#-1-张照片定制你的专属数字人avatar-pack-skill) · [硬件选型](#-硬件与修嘴引擎选型对照) · [动作编排演进](#-下阶段演进三视图多姿态编排--动作驱动表演) · [交流共建](#-社区交流与共建)
 
 </div>
 
@@ -226,16 +226,16 @@ curl http://127.0.0.1:8000/api/v1/health
 
 ## 🎨 1 张照片定制你的专属数字人（`avatar-pack` Skill）
 
-想把自己的形象放进 TalkAlive？**别自己手搓单图视频硬塞**，请直接通过内置的 **`skills/avatar-pack`**（AI Agent Skill + 标准 CLI）生产。只需 **1 张合规的 9:16 竖屏半身/胸像照**，即可自动完成 `precheck` 构图自检、真动态呼吸 `idle`（拒绝静态“纸片人”）、BT.709 `seamlock` 零闪切与视觉审片闭环。
+想把自己的形象放进 TalkAlive？**别自己手搓单图视频硬塞**，请直接通过内置的 **`skills/avatar-pack`**（AI Agent Skill + 标准 CLI）生产。只需 **1 张清晰正面照**，即可自动完成 6 问引导、Step 0.0 视觉硬筛与 Step 0 定妆精修（内置可插拔 `showroom_presenter` 场景预设、6 张明暗双光场标准模板与 `#000000` 全息纯黑强锁）、真动态呼吸 `idle`、3 帧去重影 BT.709 `seamlock`、确定性闭嘴（暗腔 + 亮齿）双门禁与视觉审片闭环。
 
-- **🤖 最省心方式——直接喂给你的 AI Agent 自动制包**：在 **Claude Code / Cursor / Codex / Antigravity / OpenClaw** 中加载 [`skills/avatar-pack/SKILL.md`](skills/avatar-pack/SKILL.md)，发一句话附上你的照片路径，Agent 自动跑完 `precheck` → 生成 9 态（含真动态 `idle`）→ `build` → `verify` → 视觉审片单态返修 → 导出适配器。
-- **✅ 唯一官方已实测验收路线——`Google Omni 1.2 Flash`**（**官方女生 9 态 Demo 同款**）：在 Google Flow Frames 首尾帧模式（或 Vertex AI）用首尾同图生成 `4s / 9:16` 9 态静音片（含真动态 `idle`），套用 [`examples/project.local_import.yaml`](skills/avatar-pack/examples/project.local_import.yaml) 一键封装。
-- **🎬 内置双官方免版权 9 态样例底片包**：仓库现内置**两套**官方 9 态样例底片包——默认女主播 [`assets/demo-avatar/`](assets/demo-avatar/manifest.json) 与通过本 `avatar-pack` Skill 端到端实测复现产出的男主播 [`assets/demo-avatar-male/`](assets/demo-avatar-male/manifest.json)（2.01 MB，含真动态 `idle`），可直接对比效果或替换体验。
-- **🧩 开放模型无关基座扩展**：通过 `local_import`、`http_template` 或自定义 `VideoGenProvider` 自由接入任意开源或闭源生视频模型自行测试横评，统一复用 9 态提示词、首尾锁边、双门禁与视觉审片闭环。
+- **🤖 最省心方式——直接喂给你的 AI Agent 自动制包**：在 **Claude Code / Cursor / Codex / Antigravity / OpenClaw** 中加载 [`skills/avatar-pack/SKILL.md`](skills/avatar-pack/SKILL.md)，发一句话附上你的照片路径，Agent 自动跑完 6 问确认 → `precheck` → Step 0 定妆审脸 → 生成 9 态（含真动态 `idle`）→ `build` → `verify` → 视觉审片单态返修 → 导出适配器。
+- **✅ 双闭源主推路线（实测打通）**：
+  - **Google Flow / Gemini**（**官方男女双主播 Demo 同款**）：`nano3` 2K 三图融合定妆 + `Google Omni 1.2 Flash` 首尾同图 4s/9:16 静音底片（[`examples/project.google_gflow.yaml`](skills/avatar-pack/examples/project.google_gflow.yaml) / [`examples/project.google_gemini.yaml`](skills/avatar-pack/examples/project.google_gemini.yaml) / [`examples/project.local_import.yaml`](skills/avatar-pack/examples/project.local_import.yaml)）。
+  - **阿里云百炼 Wan2.7 全家桶**（**国内直连原生 API**）：`wan2.7-image-pro`（异步 2K 方案 B 双图严格角色隔离防串衣裤 + 5600K 3:1 暗棚立体光）+ `wan2.7-i2v`（4s/1080P 纯中文无反激发词闭嘴模板，[`examples/project.aliyun_dashscope.yaml`](skills/avatar-pack/examples/project.aliyun_dashscope.yaml)）。
+- **🎬 内置双官方免版权 9 态样例底片包**：仓库内置**两套**官方 9 态底片包——默认女主播 [`assets/demo-avatar/`](assets/demo-avatar/manifest.json) 与男主播 [`assets/demo-avatar-male/`](assets/demo-avatar-male/manifest.json)（均对齐 24 条 MuseTalk 1.5 有声演示片与 3 动作随机讲解轮换）。
+- **🧩 开放模型无关基座扩展**：通过 `local_import`、`http_template` 或自定义 `VideoGenProvider` 自由接入任意商业或开源生视频模型横评，统一复用 9 态提示词、去重影首尾锁边、闭嘴/纯黑门禁与视觉审片闭环。
 
-👉 **保姆级教程（含 Agent 一句话提示词模板 + 命令行 5 步实操 + 避坑 FAQ）**：**[简体中文指南](docs/avatar-pack-guide.md)** · **[English Guide](docs/avatar-pack-guide_en.md)** · **[Skill 完整规范与模型矩阵](skills/avatar-pack/SKILL.md)**
-
-> 🔜 **下版本预告**：即将上线经实机画质终审验收的 **「开源 + 闭源」多模型稳定版 `avatar-pack` Skill 预设**（覆盖本地开源模型与主流商业云端 API，1 张照片稳定开箱即用；各具体型号将在完成实机画质终审后正式纳入稳定预设）。
+👉 **保姆级教程（含 Agent 一句话提示词模板 + 命令行实操 + 避坑 FAQ）**：**[简体中文指南](docs/avatar-pack-guide.md)** · **[English Guide](docs/avatar-pack-guide_en.md)** · **[Skill 完整规范与模型矩阵](skills/avatar-pack/SKILL.md)**
 
 ---
 
@@ -318,38 +318,31 @@ node --test tests/test_emotion_controller.mjs
 
 ---
 
-## 🚀 下阶段架构演进（二代管线）：3D 白模驱动 + 离线动作迁移
+## 🚀 下阶段演进：三视图多姿态编排 + 动作驱动表演
 
-一代基线通过「9 态锚点底片 + 帧锚点无缝切态」解决了单段视频僵硬循环的问题；但在更高阶的全身表演（如大幅手势、原地舞蹈、多形态大屏或**圆柱形全息展示舱**）场景下，单图直接图生视频仍面临人物比例漂移、脚底滑动、动作出框与表情随机等物理约束难题。
-
-**TalkAlive 二代管线的核心演进思路：用 3D 解决动作可控性，用离线动作迁移解决真人质感，用实时引擎专注低延迟交互——把重算力生成留在离线，把单卡算力留给在线 25fps 实时对话。**
+> **为什么不再主推「写实真人 3D 白模驱动」**：经过多轮实测验证，为每个真人形象重做 3D 建模/绑骨/蒙皮的周期与成本极高且易触发恐怖谷效应，而下游开源动作迁移在 A100 上单条 4s 底片仍需 15–25 分钟且难以保证无缝切态。纯 3D / Live2D 更适合二次元与风格化虚拟偶像；对于**写实实时交互数字人**，TalkAlive 收敛为更务实、画质与可控性兼得的**三层 2D 原生动作编排演进路线**，在线推理始终只占用单张低延迟 25fps GPU。
 
 ```mermaid
 flowchart LR
-  subgraph Offline["离线资产生产流水线（不挤占在线推理卡）"]
+  subgraph Offline["离线资产生产（三层动作编排演进 · 零挤占在线推理卡）"]
     direction LR
-    B["Agent + Blender Skills\n固定机位 · 安全空间边界\nIK 骨骼 · 面部 BlendShape"] --> T["统一时间轴 3D 白模/灰模\nEnter / Loop / Exit / Interrupt\n连续动作曲线"]
-    T --> M["离线端到端动作迁移\nWan-Animate-2 / Wan2.2-Animate\n+ 真人参考锚点图"]
-    M --> P["视频后处理 & 自动化门禁\n抠像 · 纯黑消隐/暗部校准\n超分 · 比例/脚底/衔接质检"]
+    T1["第一层 · 已落地\n1 张正面照 → 2K 立体定妆锚点\n9 态首尾锁定闭嘴底片\n（Google Flow / 阿里云 Wan2.7）"] --> Q["确定性门禁 & Seamlock\n3 帧防重影 · 纯黑 #000000 锁\n口腔暗腔 + 亮齿双拦截闭嘴质检"]
+    T2["第二层 · 下一阶段\n三视图（正 / 侧 / 背）生图控大角度\n多姿态关键帧 A / B / C 链式首尾锁\nA → B → C → A（侧身指展品 / 演艺作揖）"] --> Q
+    T3["第三层 · 高动态表演\n真人示范视频 → 2D 骨骼序列（DWPose）\n+ 按需 Depth 遮挡消歧 + 首尾零位锁\n（连续舞蹈 / 大幅度交错动作）"] --> Q
   end
 
-  P --> Pack["标准化状态资产包\nIdle / Listening / Speaking\nHappy / Thinking / Dance ..."]
+  Q --> Pack["标准化状态资产包\nIdle / Listening / Speaking / Happy\n扩展多角度与演艺动作态"]
   Pack --> RT["TalkAlive 实时交互引擎（单卡在线）\nASR · LLM 情绪 & Function Call · 流式 TTS\n25fps 高清口型驱动 · 异步工具调度"]
   RT --> Out["多形态终端输出\nWebRTC 竖屏 · 展厅大屏 · 圆柱全息舱"]
 ```
 
-### 为什么升级为「3D 白模 + 离线动作迁移」？
+### 三层动作编排演进对照（按场景选最稳方案）
 
-| 常见工程难题 | 单图直接图生视频（一代基准） | 3D 白模 + 离线动作迁移（二代演进方向） |
+| 层级与适用场景 | 控制方式 | 核心优势与工程取舍 |
 | :--- | :--- | :--- |
-| **人物突然变大/变小** | 较难稳定控制，偶发机位呼吸感 | **白模阶段锁定统一机位与人物比例** |
-| **人物脚底漂移** | 较难控制，透明全息舱中尤为明显 | **骨骼 IK + 脚底坐标约束，对齐虚拟展示台** |
-| **动作超出展示边界** | 强依赖提示词抽卡，易挥手出框 | **在 3D 空间预建安全边界，自动做越界/穿模检测** |
-| **状态切换顿挫** | 依赖单张首尾锚点帧对齐 | **统一时间轴编排 `Enter / Loop / Exit / Interrupt` 连续曲线** |
-| **身体重心与物理自然度** | 依赖视频模型隐式生成 | **复用动捕资产 + IK 重心控制，动作自然可复现** |
-| **面部表情控制** | 随机性较高 | **灰模面部 BlendShape 提供表情参考（真人化后仍过门禁质检）** |
-
-> 注：离线动作迁移不会 100% 无损保留白模精度，因此二代管线仍会配套严格的真人视频质检门禁（身份一致性、脚底稳定度、切点连续性、抠像边缘与口型适配缓存），并持续与授权真人实拍对照组做客观评估。
+| **第一层 · 标准 9 态迎宾/讲解**（*已落地*） | 1 张正面照 → 2K 明暗立体定妆 + 首尾同图闭嘴 I2V（`Google Flow` / `阿里云 Wan2.7`） | **最快、最稳、写实度最高**；1 张照开箱即用，配合 3 帧去重影 `seamlock` 与闭嘴双门禁，零 3D 绑骨成本 |
+| **第二层 · 大角度展厅巡馆 / 演艺编排**（*下一阶段*） | **生图阶段用三视图（正/侧/背）**产齐大角度一致关键帧（`B`、`C`），**生视频阶段走链式首尾帧 `A → B → C → A`** | 侧脸、耳鬓、后领与衣褶 **100% 不穿帮**；把“多图一致性”留在生图、“无缝切态”留在首尾帧，天然绕开视频 API 参数互斥 |
+| **第三层 · 连续舞蹈 / 大幅度交错动作**（*探索期*） | 真人实拍示范 → **2D 骨骼序列（DWPose）+ 首尾锚点硬锁**（仅在大幅前后交叉遮挡时叠加 Depth 深度图消歧） | 解决大跨度动作中段发飘与穿模，**无需为新人物重做 3D 绑骨**；离线预烘焙为底片库，上线仍由单卡实时口型引擎承接 |
 
 ---
 
@@ -359,24 +352,25 @@ flowchart LR
 
 - [x] **v0.1.x（早期预览 · 已作为 `v1.0.0` / `v1.1.0` Pre-release 归档）**：Windows / macOS / Linux 60 秒无卡冷启动 + Scheme A 9 态无缝动作编排 + 6 大可插拔槽位 + 5 修嘴后端适配 + 原生 1080p 极简 `avatar-pack` CLI/Skill 与视觉 Agent 审片闭环 + RTX 4090 D 连续有声实机验证
 - [x] **v0.2.0（零安装在线试玩、Pinokio 一键安装与 GHCR 镜像）**：纯静态浏览器在线试玩页（双缓冲零闪黑切态 + 16 条 RTX 4090 D MuseTalk 1.5 实拍有声口型演示）、Pinokio 一键安装脚本、多架构 GHCR Docker 镜像（`linux/amd64` / `linux/arm64`）及 `0.x` 统一发版体系
-- [x] **v0.2.1（VACE-14B / MiniMax H3、CI、Web 麦克风闭环与 BYOK 在线自由对话）**：新增 `Wan2.1-VACE-14B` 720p/73f 工作流与 `MiniMax H3 V2` 母包后端（#18）、补齐 GitHub Actions CI（Python 3.12 `pytest` + Node 22 状态机测试）、打通本地 Web UI `MediaRecorder` 录音 → `/api/v1/asr/transcribe` 语音闭环，并为 Live Demo 升级纯前端内存态 BYOK 自由对话与 `AbortController` 毫秒打断
-- [ ] **v0.3.x（多模型稳定版 `avatar-pack` 预设、声音克隆、全双工与推理加速）**：上线经实机画质终审验收的 **「开源 + 闭源」多模型稳定版 `avatar-pack` Skill 预设**（覆盖本地开源模型与主流商业云端 API，1 张照片稳定开箱即用）、首尾帧强一致二代样例母包（Gen-2 Avatar Pack）、内置 `f5_tts` / `qwen3_tts` 声音克隆插件、浏览器端双工语音打断（VAD）、高清局部口型清晰度与推理加速（TensorRT / CUDA Graph 探索）
-- [ ] **v0.4.x+（二代白模管线与多形态架构升级）**：
-  - [ ] **Blender Agent Skill + 3D 白模/灰模流水线**：支持固定机位、IK 脚底约束、面部 BlendShape 与统一时间轴 `Enter / Loop / Exit / Interrupt` 连续状态编排
-  - [ ] **离线动作迁移工作流接入**：提供 `Wan-Animate-2` / `Wan2.2-Animate` 可复用 ComfyUI 离线迁移与后处理脚本（抠像、超分、色彩校准、质检门禁）
-  - [ ] **全息展示舱 & 多形态显示适配**：支持透明/圆柱全息设备纯黑消隐背景（`#000000`）、暗部提亮与原地安全边界动作库（含 `Idle / Listening / Speaking / Happy / Thinking / Dance` 等）
-  - [ ] **单卡多模型异步资源调度**：在保障 25fps 实时对话与打断优先级的前提下，探索通过 Function Call 异步调度生图模型（如 `Z-Image-Turbo`）等扩展工具
+- [x] **v0.2.1（VACE-14B / MiniMax H3、CI、Web 麦克风闭环与 BYOK 在线自由对话）**：新增实验性 `Wan2.1-VACE-14B` 720p/73f 参考脚本与 `MiniMax H3 V2` 母包后端（#18）、GitHub Actions CI（Python 3.12 `pytest` + Node 22 状态机测试）、本地 Web UI `MediaRecorder` 语音闭环及 Live Demo 纯前端 BYOK 自由对话与 `AbortController` 毫秒打断
+- [x] **v0.2.2+（双角色 3 动作讲解、可插拔场景预设与阿里云 Wan2.7 全家桶）**：上线男女双主播 Live Demo 与 3 动作随机讲解轮换（#20、#22）、Step 0.0 看图硬门槛与 Step 0 定妆流程（#21）、可插拔 `showroom_presenter` 场景预设（6 张明暗双光场标准图 + `#000000` 纯黑强锁，#23），以及阿里云 **Wan2.7 全家桶**（`wan2.7-image-pro` 方案 B 双图防串 + `wan2.7-i2v` 纯中文闭嘴模板）、3 帧去重影 `seamlock` 与暗腔/亮齿闭嘴双门禁（#24）
+- [ ] **v0.3.x（多行业场景预设、声音克隆、全双工与推理加速）**：扩展更多免版权行业场景预设（客服 / 直播 / 讲师）、内置 `f5_tts` / `qwen3_tts` 声音克隆插件、浏览器端双工语音打断（VAD）、高清局部口型清晰度与推理加速（TensorRT / CUDA Graph 探索）
+- [ ] **v0.4.x+（三视图链式编排与多形态终端演进）**：
+  - [ ] **第二层 · 三视图多姿态链式编排**：支持正/侧/背三视图生成多姿态关键帧与 `A → B → C → A` 链式首尾帧无缝动作图谱（侧身指展品、舞台迎宾等）
+  - [ ] **第三层 · 动作驱动高动态底片库**：支持基于真人参考视频的 DWPose 2D 骨骼（按需叠 Depth）离线预烘焙与零位归位门禁
+  - [ ] **全息展示舱 & 多形态显示适配**：纯黑消隐背景（`#000000`）透明显示调优、5600K 3:1 立体轮廓分离光与原地安全边界动作库
+  - [ ] **单卡多模型异步资源调度**：在保障 25fps 实时对话与打断优先级的前提下，通过 Function Call 异步调度生图等扩展工具
 - [ ] **v1.0.0（正式版与生态发布）**：核心运行时 API 与母包 v1 规范冻结、更多免版权多风格官方样例人物包 & PyPI 一键安装发布
 
 ---
 
 ## 🤝 社区交流与共建
 
-**TalkAlive 还处于快速演进期，非常欢迎各位开发者、AI 工程师、3D/数字人玩家一起参与优化与共建！**
+**TalkAlive 还处于快速演进期，非常欢迎各位开发者、AI 工程师与数字人创作者一起参与优化与共建！**
 
 无论是以下任何方向，都欢迎直接提 **Issue / PR** 或扫码加作者微信深入交流：
 - 🎬 **实时口型与画质优化**：MuseTalk / Wav2Lip / 新一代轻量口型模型适配、TensorRT 加速、边缘融合优化
-- 🦴 **二代 3D 白模与动作迁移**：Blender Skills、动捕动作库、Wan-Animate-2 / ComfyUI 工作流与自动化质检
+- 🕺 **多姿态编排与动作驱动**：三视图关键帧链式编排、DWPose 骨骼驱动工作流、自动化闭嘴/接缝质检门禁
 - 🧊 **全息屏 / 展厅 / 硬件落地**：全息展示舱显示适配、端侧解码、低延迟 WebRTC 与语音打断调优
 - 🔌 **生态插件扩展**：更多 ASR / LLM / TTS（如 F5-TTS、Qwen3-TTS）与多模态 Function Call 工具插件
 

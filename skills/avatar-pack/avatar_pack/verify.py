@@ -7,6 +7,8 @@ from typing import Any
 
 from .errors import InputError
 from .media import (
+    check_video_mouth_closure,
+    check_video_tail_convergence,
     concat_copy,
     keyframe_indices,
     read_frames,
@@ -115,6 +117,7 @@ def verify_pack(
     make_demo: bool = True,
     idle_source: str | None = None,
     warnings: list[str] | None = None,
+    check_mouth_closure: bool = True,
 ) -> dict[str, Any]:
     """Run deterministic ffprobe spec checks and 12-segment lossless concat keyframe verification.
 
@@ -168,6 +171,8 @@ def verify_pack(
     clips: dict[str, Path] = {}
     per_state: dict[str, dict[str, Any]] = {}
     failed_states: list[str] = []
+    mouth_failed_states: list[str] = []
+    items = []
 
     for state in STATE_ORDER:
         clip = _find_clip(pack_dir, state, prefix)
@@ -176,7 +181,19 @@ def verify_pack(
         kf = keyframe_indices(clip)
         codec = _codec_checks(info, clip, frames, width=width, height=height, fps=fps)
         codec["first_and_last_keyframe"] = kf == [0, frames - 1]
-        passed = all(codec.values())
+        decoded = read_frames(clip)
+        if decoded:
+            items.append((state, decoded[min(len(decoded) - 1, frames // 2)]))
+        mouth_check = (
+            check_video_mouth_closure(clip, frames=decoded)
+            if check_mouth_closure
+            else {"status": "SKIPPED", "reason": "disabled"}
+        )
+        tail_check = check_video_tail_convergence(clip, frames=decoded)
+        mouth_ok = mouth_check.get("status") != "FAIL"
+        if not mouth_ok:
+            mouth_failed_states.append(state)
+        passed = all(codec.values()) and mouth_ok
         if not passed:
             failed_states.append(state)
         per_state[state] = {
@@ -186,6 +203,8 @@ def verify_pack(
             "duration": round(info.duration, 4),
             "keyframes": kf,
             "codec": codec,
+            "mouth_closure": mouth_check,
+            "tail_convergence": tail_check,
             "status": "PASS" if passed else "FAIL",
         }
 
@@ -219,11 +238,6 @@ def verify_pack(
             "lossless_concat_ok": False,
         }
 
-    items = []
-    for state in STATE_ORDER:
-        decoded = read_frames(clips[state])
-        if decoded:
-            items.append((state, decoded[min(len(decoded) - 1, frames // 2)]))
     sheet_path = contact_sheet(items, qa_dir / "seam_contact_sheet.png") if items else None
 
     all_ok = not failed_states and bool(splice_report.get("lossless_concat_ok"))
@@ -249,6 +263,7 @@ def verify_pack(
         },
         "states": per_state,
         "failed_states": failed_states,
+        "mouth_failed_states": mouth_failed_states,
         "splice": splice_report,
         "contact_sheet": str(sheet_path) if sheet_path else None,
         "splice_preview": str(splice_path) if splice_path.is_file() else None,
@@ -261,6 +276,7 @@ def verify_pack(
         },
         "summary": {
             "spec_ok": not failed_states,
+            "mouth_closure_ok": not mouth_failed_states,
             "boundary_keyframes_ok": bool(splice_report.get("boundary_keyframes_ok")),
             "lossless_concat_ok": bool(splice_report.get("lossless_concat_ok")),
         },

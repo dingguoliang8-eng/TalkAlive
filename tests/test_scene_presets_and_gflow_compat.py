@@ -697,7 +697,16 @@ def test_video_p0_compile_video_prompt_background_lock_and_dashscope_limit(
         background_preset=bg_preset,
         has_custom_background=has_custom,
     )
-    assert pos_token in pos.lower()
+    if provider_kind == "aliyun_dashscope":
+        zh_pos_map = {
+            ("hologram_pure_black", False): "#000000",
+            ("hologram_dark", False): "深海军蓝",
+            ("studio_white", False): "纯白无缝",
+            ("hologram_pure_black", True): "自定义固定场景",
+        }
+        assert zh_pos_map[(bg_preset, has_custom)] in pos
+    else:
+        assert pos_token in pos.lower()
     assert neg_token in neg.lower()
     assert "background color shift" in neg.lower()
     if provider_kind == "aliyun_dashscope":

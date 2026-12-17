@@ -8,7 +8,7 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
-from .dashscope_anchor import MODEL as DASHSCOPE_ANCHOR_MODEL
+from .dashscope_anchor import GUIDED_MODELS as DASHSCOPE_ANCHOR_MODELS, MODEL as DASHSCOPE_ANCHOR_MODEL
 from .errors import InputError
 from .scenes import DEFAULT_ANCHOR_POSE, DEFAULT_SCENE_PRESET, SUPPORTED_ANCHOR_POSES
 
@@ -60,8 +60,8 @@ SUPPORTED_MINIMAX_MODELS = (
 )
 
 SUPPORTED_DASHSCOPE_IMAGE_MODELS = (
-    "qwen-image-3.0-pro",
     "wan2.7-image-pro",
+    "qwen-image-3.0-pro",
     "qwen-image-2.0-pro",
     "wan2.6-image",
 )
@@ -69,9 +69,9 @@ SUPPORTED_DASHSCOPE_IMAGE_MODELS = (
 REMOVED_DASHSCOPE_IMAGE_MODELS = ("qwen-image-edit-plus",)
 
 SUPPORTED_DASHSCOPE_VIDEO_MODELS = (
+    "wan2.7-i2v",
     "wan3.0-video-prime",
     "wan3.0-video",
-    "wan2.7-i2v",
     "wan2.2-kf2v-flash",
 )
 
@@ -208,7 +208,7 @@ class ProviderConfig(BaseModel):
             if not self.api_key_env:
                 self.api_key_env = "DASHSCOPE_API_KEY"
             if "image_model" not in fields or not self.image_model or self.image_model == "default-image":
-                self.image_model = "qwen-image-3.0-pro"
+                self.image_model = "wan2.7-image-pro"
             if self.image_model in REMOVED_DASHSCOPE_IMAGE_MODELS:
                 raise ValueError(
                     f"aliyun_dashscope image_model {self.image_model!r} is deprecated/removed; "
@@ -219,7 +219,7 @@ class ProviderConfig(BaseModel):
                     f"unsupported aliyun_dashscope image_model, choose from {SUPPORTED_DASHSCOPE_IMAGE_MODELS}"
                 )
             if not self.video_model:
-                self.video_model = "wan3.0-video-prime"
+                self.video_model = "wan2.7-i2v"
             if self.video_model not in SUPPORTED_DASHSCOPE_VIDEO_MODELS:
                 raise ValueError(
                     f"unsupported aliyun_dashscope video_model, choose from {SUPPORTED_DASHSCOPE_VIDEO_MODELS}"
@@ -410,7 +410,7 @@ class ProjectSpec(BaseModel):
     def uses_dashscope_anchor(self) -> bool:
         cfg = self.effective_image_provider_config
         return bool(self.agent_goal and self.resolved_anchor_mode == "generate"
-                    and cfg.kind == "aliyun_dashscope" and cfg.image_model == DASHSCOPE_ANCHOR_MODEL)
+                    and cfg.kind == "aliyun_dashscope" and cfg.image_model in DASHSCOPE_ANCHOR_MODELS)
 
     @property
     def uses_standard_template_anchor(self) -> bool:

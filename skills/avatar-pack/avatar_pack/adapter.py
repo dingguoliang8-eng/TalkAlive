@@ -20,7 +20,7 @@ from .seamlock import cosine_weights
 from .spec import SPLICE_SEQUENCE, STATE_ORDER, SUPPORTED_ENGINES, compute_adapter_frames
 from .vision import mad_rgb, ssim_rgb
 
-DEFAULT_ENDPOINT_BLEND = 6
+DEFAULT_ENDPOINT_BLEND = 3
 
 EMOTION_MAP = {
     "neutral": ["idle"],

@@ -235,15 +235,50 @@ def state_negative_prompt(prompts: dict, state: str) -> str:
 def _render_runtime_placeholders(text: str, *, duration_s: int, resolution: str) -> str:
     rendered = str(text or "")
     dur_str = f"{duration_s:.2f}s"
+    settle_str = f"{max(0.5, duration_s - 0.8):.2f}s"
     rendered = rendered.replace("{{DURATION_S}}", dur_str)
+    rendered = rendered.replace("{{SETTLE_S}}", settle_str)
     rendered = rendered.replace("{{RESOLUTION}}", resolution)
     if duration_s != 4:
         return_start = f"{max(0.5, duration_s - 0.6):.2f}s-{dur_str}"
         rendered = rendered.replace("3.50s-4.00s", return_start)
+        rendered = rendered.replace("3.20s-4.00s", f"{settle_str}-{dur_str}")
+        rendered = rendered.replace("3.20s", settle_str)
         rendered = rendered.replace("4.00s", dur_str)
     if resolution and resolution != "1080x1920":
         rendered = rendered.replace("1080x1920", resolution)
     return rendered
+
+
+_CLOSED_LIPS_NEGATIVE_LOCK = (
+    "open mouth, parted lips, talking, speaking, lip movement, jaw movement, "
+    "teeth, toothy smile, grinning, laughing, yawning, shouting, "
+    "张嘴, 说话, 讲话, 开口, 露齿, 露牙, 大笑, 咧嘴, 动嘴, 下巴动作, 背景闪变, 亮度跳变"
+)
+
+
+_VIDEO_BACKGROUND_LOCKS_ZH: dict[str, tuple[str, str]] = {
+    "hologram_pure_black": (
+        "背景严格锁定为均匀纯黑 #000000 虚空暗棚，全程无白墙、无灰雾、无地板线、无亮度跳变",
+        "白色背景, 浅灰墙面, 明亮背景, 背景变色, 背景闪变, 背景闪烁",
+    ),
+    "hologram_dark": (
+        "背景严格锁定为深海军蓝径向暗角全息暗棚，全程色彩与明暗稳定无跳变",
+        "白色背景, 明亮影棚墙, 背景变色, 背景闪变",
+    ),
+    "studio_white": (
+        "背景严格锁定为干净均匀的纯白无缝商业影棚，全程无变暗、无发灰、无闪烁",
+        "黑色背景, 暗色影棚墙, 背景发灰, 背景变色, 背景闪变",
+    ),
+    "studio_light": (
+        "背景严格锁定为干净均匀的浅灰蓝至中性灰无缝渐变影棚，全程色彩与明暗稳定无闪烁",
+        "黑色背景, 背景变色, 背景闪变, 亮度跳变",
+    ),
+    "custom_background": (
+        "背景严格锁定为首尾帧的自定义固定场景，全程静止无替换、无色偏、无亮度闪烁",
+        "替换背景, 背景变色, 背景闪变, 亮度闪烁",
+    ),
+}
 
 
 _VIDEO_BACKGROUND_LOCKS: dict[str, tuple[str, str]] = {
@@ -268,6 +303,18 @@ _VIDEO_BACKGROUND_LOCKS: dict[str, tuple[str, str]] = {
         "background replacement, background color shift, background flash",
     ),
 }
+
+
+def _resolve_video_background_lock_zh(
+    *,
+    background_preset: str | None = None,
+    has_custom_background: bool = False,
+) -> tuple[str, str]:
+    if has_custom_background:
+        return _VIDEO_BACKGROUND_LOCKS_ZH["custom_background"]
+    if background_preset and background_preset in _VIDEO_BACKGROUND_LOCKS_ZH:
+        return _VIDEO_BACKGROUND_LOCKS_ZH[background_preset]
+    return "", ""
 
 
 def _resolve_video_background_lock(
@@ -305,6 +352,7 @@ def compile_video_prompt(
     item = prompts["states"][state]
     vp = item.get("video_prompt_5seg")
     neg = state_negative_prompt(prompts, state)
+    neg = f"{_CLOSED_LIPS_NEGATIVE_LOCK}; {neg}" if neg else _CLOSED_LIPS_NEGATIVE_LOCK
     bg_pos, bg_neg = _resolve_video_background_lock(
         background_preset=background_preset,
         has_custom_background=has_custom_background,
@@ -316,21 +364,49 @@ def compile_video_prompt(
     if provider_kind == "aliyun_dashscope" and effective_max is None:
         effective_max = 800
 
-    if provider_kind == "aliyun_dashscope" or effective_max is not None:
+    if provider_kind == "aliyun_dashscope":
         core_action = ""
         if isinstance(vp, dict):
-            action = vp.get("dashscope_core_action") if provider_kind == "aliyun_dashscope" else None
-            core_action = str(action or vp.get("core_action") or "").strip()
+            core_action = str(vp.get("dashscope_core_action") or vp.get("core_action") or "").strip()
+        elif isinstance(vp, str):
+            core_action = vp.strip()
+        core_action = core_action.rstrip("。，、；.,;")
+        dur_str = f"{duration_s:.2f}s"
+        settle_str = f"{max(0.5, duration_s - 0.8):.2f}s"
+        bg_zh, bg_neg_zh = _resolve_video_background_lock_zh(
+            background_preset=background_preset,
+            has_custom_background=has_custom_background,
+        )
+        if bg_neg_zh:
+            neg = f"{neg}; {bg_neg_zh}" if neg else bg_neg_zh
+        bg_clause = bg_zh if bg_zh else "背景与首尾帧保持完全静止一致"
+        compact = (
+            f"固定机位竖屏{resolution}，{bg_clause}，与首尾帧人物容貌、发型、眼镜、服装和光影完全一致。"
+            f"人物全程双唇轻抿紧闭成一条平静直线、神情沉稳专注、眼神直视镜头，面部下半区保持静止。"
+            f"动作：{core_action}，{settle_str}前平滑回到初始站姿，{settle_str}至{dur_str}完全静止保持与尾帧一致。"
+        )
+        positive = _sanitize(_render_runtime_placeholders(compact, duration_s=duration_s, resolution=resolution))
+        positive = re.sub(r"\s+", " ", positive).strip()
+        limit = min(int(effective_max or 800), 800)
+        if len(positive) > limit:
+            positive = positive[: limit - 1].rstrip(" ,;.") + "。"
+        return positive, neg
+
+    if effective_max is not None:
+        core_action = ""
+        if isinstance(vp, dict):
+            core_action = str(vp.get("core_action") or "").strip()
         elif isinstance(vp, str):
             core_action = vp.strip()
         dur_str = f"{duration_s:.2f}s"
+        settle_str = f"{max(0.5, duration_s - 0.8):.2f}s"
         bg_clause = f" {bg_pos}" if bg_pos else ""
         compact = (
+            f"SILENT MIME ONLY: lips stay sealed closed throughout, zero talking, zero lip or jaw movement, zero teeth. "
             f"Static camera {resolution} (9:16), {dur_str} 24fps. "
-            f"Same face, hair, outfit, bare wrists, static background, direct eye contact as anchor. "
-            f"Start/end frames lock to anchor.{bg_clause} "
-            f"Action: {core_action} "
-            f"Lips closed, zero teeth."
+            f"Same face, hair, outfit, bare wrists, static background, direct eye contact. "
+            f"Finish motion by {settle_str}, hold still in exact anchor pose {settle_str}-{dur_str}.{bg_clause} "
+            f"Action: {core_action}"
         )
         positive = _sanitize(_render_runtime_placeholders(compact, duration_s=duration_s, resolution=resolution))
         positive = re.sub(r"\s+", " ", positive).strip()
@@ -432,6 +508,7 @@ def build_anchor_prompt_plan(
     anchor_pose: Literal["natural_hands", "folded_hands"] = DEFAULT_ANCHOR_POSE,
     use_standard_template: bool = False,
     provider_kind: str | None = None,
+    image_model: str | None = None,
     use_relight_backdrop: bool | None = None,
     width: int = 1080,
     height: int = 1920,
@@ -557,7 +634,7 @@ def build_anchor_prompt_plan(
         }
         if dashscope_finish:
             recipe["portrait_finish"] = dashscope_finish
-            recipe["generation_parameters"] = generation_parameters()
+            recipe["generation_parameters"] = generation_parameters(image_model)
     else:
         reference_images = [
             {
@@ -578,7 +655,7 @@ def build_anchor_prompt_plan(
             reference_order.append("background_image")
 
         if dashscope_finish and resolved_mode == "generate":
-            recipe = portrait_recipe(framing, resolved_bg_preset, dashscope_finish)
+            recipe = portrait_recipe(framing, resolved_bg_preset, dashscope_finish, model=image_model)
             if recipe.get("uses_builtin_relight_backdrop") and not has_bg:
                 reference_images.append(
                     {

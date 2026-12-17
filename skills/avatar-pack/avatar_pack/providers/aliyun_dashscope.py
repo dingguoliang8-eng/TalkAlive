@@ -13,7 +13,11 @@ import numpy as np
 from PIL import Image
 
 from ..anchor import normalize_anchor_image, postprocess_hologram_anchor
-from ..dashscope_anchor import MODEL as ANCHOR_MODEL, generation_parameters
+from ..dashscope_anchor import (
+    GUIDED_MODELS as ANCHOR_MODELS,
+    MODEL as ANCHOR_MODEL,
+    generation_parameters,
+)
 
 from ..errors import InputError, RuntimeFailure
 from ..jobs import JobLedger
@@ -93,13 +97,15 @@ def _normalize_image_file_lanczos(path: Path, width: int, height: int) -> None:
 class AliyunDashScopeProvider:
     """Native Aliyun DashScope provider for Step 0 image and Step 1 start-end-locked video.
 
-    Defaults (Route B · Quality First):
-      - Step 0 Image: `qwen-image-3.0-pro` (live-verified winner on closed-lip fidelity &
-        seamless studio gradient; also supports `wan2.7-image-pro`, `qwen-image-2.0-pro`,
-        `wan2.6-image`; rejects removed `qwen-image-edit-plus`).
-      - Step 1 Video: `wan3.0-video-prime` (unified async video-synthesis API with
-        `input.media: [first_frame, last_frame]`, native 4s / 1080P; switchable to
-        `wan3.0-video`, `wan2.7-i2v`, or legacy 5s economy `wan2.2-kf2v-flash`).
+    Defaults (Route B · Wan2.7 Suite):
+      - Step 0 Image: `wan2.7-image-pro` (async 2K `image-generation` API, live-verified
+        Plan B 2-Ref strict role-isolation & 5600K 3:1 sculpted lighting; also supports
+        `qwen-image-3.0-pro`, `qwen-image-2.0-pro`, `wan2.6-image`; rejects removed
+        `qwen-image-edit-plus`).
+      - Step 1 Video: `wan2.7-i2v` (unified async video-synthesis API with
+        `input.media: [first_frame, last_frame]`, native 4s / 1080P, live-verified
+        closed-lip fidelity; switchable to `wan3.0-video-prime`, `wan3.0-video`,
+        or legacy 5s economy `wan2.2-kf2v-flash`).
     """
 
     name = "aliyun_dashscope"
@@ -111,8 +117,8 @@ class AliyunDashScopeProvider:
         base_url: str | None = None,
         workspace_id: str | None = None,
         api_key_env: str = "DASHSCOPE_API_KEY",
-        image_model: str = "qwen-image-3.0-pro",
-        video_model: str = "wan3.0-video-prime",
+        image_model: str = "wan2.7-image-pro",
+        video_model: str = "wan2.7-i2v",
         resolution: str = "1080P",
         duration: int = 4,
         width: int = 1080,
@@ -193,8 +199,9 @@ class AliyunDashScopeProvider:
         if not prompt.strip():
             raise InputError("aliyun_dashscope image prompt cannot be empty")
         guided = kwargs.get("qwen_anchor", False)
-        if guided and (model != ANCHOR_MODEL or kwargs.get("state") != "anchor" or len(refs) not in (1, 2, 3)):
-            raise InputError("The Qwen portrait recipe requires 1 to 3 reference images")
+        is_wan27_image = model == ANCHOR_MODEL
+        if guided and (model not in ANCHOR_MODELS or kwargs.get("state") != "anchor" or len(refs) not in (1, 2, 3)):
+            raise InputError("The DashScope guided portrait recipe requires 1 to 3 reference images")
         content: list[dict[str, Any]] = []
         for ref in refs:
             if guided:
@@ -213,13 +220,14 @@ class AliyunDashScopeProvider:
 
         width = int(kwargs.get("width", self.width))
         height = int(kwargs.get("height", self.height))
-        parameters: dict[str, Any] = {
-            "size": f"{width}*{height}",
-            "n": 1,
-            "watermark": False,
-        }
-        if guided:
-            parameters = generation_parameters()
+        if guided or is_wan27_image:
+            parameters = generation_parameters(model)
+        else:
+            parameters = {
+                "size": f"{width}*{height}",
+                "n": 1,
+                "watermark": False,
+            }
         neg = kwargs.get("negative_prompt", self.negative_prompt)
         if neg and str(neg).strip():
             parameters["negative_prompt"] = str(neg).strip()
@@ -395,12 +403,15 @@ class AliyunDashScopeProvider:
     ) -> dict[str, Any]:
         out_file = Path(out_file)
         guided = bool(kwargs.get("qwen_anchor"))
+        resolved_model = str(kwargs.get("model") or self.image_model)
+        is_wan27_image = resolved_model == ANCHOR_MODEL
+        use_async_master = guided or is_wan27_image
         jobs_ledger: JobLedger | None = kwargs.get("jobs_ledger")
         job_key: str = str(kwargs.get("job_key") or f"image:{kwargs.get('state', out_file.stem)}")
         force: bool = bool(kwargs.get("force", False))
 
         resumed_task_id: str | None = None
-        if guided and jobs_ledger is not None and not force:
+        if use_async_master and jobs_ledger is not None and not force:
             resumed_task_id = jobs_ledger.get_resumable_id(job_key, provider=self.name)
 
         payload = self.build_image_payload(prompt, refs, **kwargs)
@@ -414,8 +425,8 @@ class AliyunDashScopeProvider:
                 out_file,
                 width,
                 height,
-                keep_master=guided,
-                async_image=guided,
+                keep_master=use_async_master,
+                async_image=use_async_master,
                 jobs_ledger=jobs_ledger,
                 job_key=job_key,
                 resumed_task_id=resumed_task_id,
@@ -539,7 +550,7 @@ class AliyunDashScopeProvider:
                     w, h = master.size
                     master.verify()
             except OSError:
-                raise RuntimeFailure("Unreadable Qwen master. Check the existing attempt before retrying.") from None
+                raise RuntimeFailure("Unreadable DashScope master. Check the existing attempt before retrying.") from None
             if w * h <= 2_250_000 or w < width or h < height or abs((w / h) / (9 / 16) - 1) > 0.01:
                 raise RuntimeFailure(f"Unexpected master {w}x{h}. Retained for review without upscaling or retrying.")
             if background_preset in {"hologram_pure_black", "hologram_dark"} or (

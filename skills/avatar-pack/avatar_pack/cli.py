@@ -190,6 +190,7 @@ def anchor_prompt_cmd(
             anchor_pose=resolved_anchor_pose,  # type: ignore[arg-type]
             use_standard_template=resolved_use_tpl,
             provider_kind=provider_kind,
+            image_model=spec.effective_image_provider_config.image_model if spec and provider_kind == "aliyun_dashscope" else None,
             use_relight_backdrop=use_relight,
             width=width,
             height=height,
