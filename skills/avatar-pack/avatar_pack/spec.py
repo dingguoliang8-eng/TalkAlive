@@ -6,9 +6,18 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
+from .dashscope_anchor import MODEL as DASHSCOPE_ANCHOR_MODEL
 from .errors import InputError
+from .scenes import DEFAULT_ANCHOR_POSE, DEFAULT_SCENE_PRESET, SUPPORTED_ANCHOR_POSES
+
+COMMON_SPEC_FIELD_TYPOS: dict[str, str] = {
+    "output_dir": "output_root",
+    "avatar_id": "character_id",
+    "profile": "gflow_profile",
+}
+
 
 STATE_ORDER = [
     "idle",
@@ -41,10 +50,41 @@ SPLICE_SEQUENCE = [
 
 SUPPORTED_ENGINES = ("musetalk", "quicktalk", "wav2lip")
 
+BACKGROUND_PRESETS = ("hologram_pure_black", "hologram_dark", "studio_light", "studio_white")
+DEFAULT_BACKGROUND_PRESET = "hologram_pure_black"
+
 SUPPORTED_MINIMAX_MODELS = (
     "MiniMax-H3",
     "MiniMax-H3-Highspeed",
     "MiniMax-H3-Lite",
+)
+
+SUPPORTED_DASHSCOPE_IMAGE_MODELS = (
+    "qwen-image-3.0-pro",
+    "wan2.7-image-pro",
+    "qwen-image-2.0-pro",
+    "wan2.6-image",
+)
+
+REMOVED_DASHSCOPE_IMAGE_MODELS = ("qwen-image-edit-plus",)
+
+SUPPORTED_DASHSCOPE_VIDEO_MODELS = (
+    "wan3.0-video-prime",
+    "wan3.0-video",
+    "wan2.7-i2v",
+    "wan2.2-kf2v-flash",
+)
+
+DASHSCOPE_FIXED_5S_MODELS = ("wan2.2-kf2v-flash",)
+
+SUPPORTED_GEMINI_IMAGE_MODELS = (
+    "gemini-nano-banana-3",
+    "gemini-3-pro-image",
+    "gemini-3.1-flash-image",
+)
+
+CLOUD_REVIEW_DEFAULT_KINDS = frozenset(
+    {"aliyun_dashscope", "google_gemini", "google_gflow", "minimax_h3"}
 )
 
 SYNTH_IDLE_FALLBACK_WARNING = (
@@ -94,15 +134,26 @@ def is_vace_frame_count(frames: int) -> bool:
 class ProviderConfig(BaseModel):
     """Pluggable VideoGenProvider configuration (defaults to zero-cost local_import)."""
 
-    kind: Literal["local_import", "http_template", "minimax_h3"] = "local_import"
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal[
+        "local_import",
+        "http_template",
+        "minimax_h3",
+        "aliyun_dashscope",
+        "google_gemini",
+        "google_gflow",
+    ] = "local_import"
     # local_import options
     import_dir: Path | None = None
     anchor_image: Path | None = None
     video_map: dict[str, Path] = Field(default_factory=dict)
     image_map: dict[str, Path] = Field(default_factory=dict)
     use_imported_idle: bool = True
-    # http_template / minimax_h3 shared options
+    # http_template / cloud shared options
     endpoint_url: str = ""
+    base_url: str | None = None
+    workspace_id: str | None = None
     api_key_env: str | None = None
     image_path: str = "/v1/images/generations"
     video_path: str = "/v1/videos/generations"
@@ -113,7 +164,7 @@ class ProviderConfig(BaseModel):
     headers: dict[str, str] = Field(default_factory=dict)
     extra_payload: dict[str, Any] = Field(default_factory=dict)
     timeout_seconds: int = 300
-    # minimax_h3 specific options
+    # minimax_h3 / dashscope / gemini shared options
     region: Literal["intl", "cn"] = "intl"
     resolution: str = "768P"
     poll_interval_seconds: float = 5.0
@@ -122,9 +173,26 @@ class ProviderConfig(BaseModel):
     reference_video: str | None = None
     reference_audio: str | None = None
     prompt_optimizer: bool | None = None
+    prompt_extend: bool = False
+    generate_audio: bool = False
+    negative_prompt: str | None = None
+    # google_gemini specific options
+    backend: Literal["ai_studio", "vertex_adc", "vertex_express"] | None = None
+    vertex_project: str | None = None
+    vertex_location: str = "global"
+    image_size: str = "2K"
+    # google_gflow specific options (all injected via YAML or env; zero hardcoded secrets)
+    gflow_bin: str = "gflow"
+    gflow_profile: str | None = None
+    gflow_project: str | None = None
+    max_credits: int | None = None
+    # optional cost overrides for --max-cost-usd budget gate
+    estimated_cost_usd_per_image: float | None = None
+    estimated_cost_usd_per_video: float | None = None
 
     @model_validator(mode="after")
     def _apply_provider_defaults(self) -> "ProviderConfig":
+        fields = self.model_fields_set
         if self.kind == "minimax_h3":
             if not self.api_key_env:
                 self.api_key_env = "MINIMAX_API_KEY"
@@ -134,6 +202,58 @@ class ProviderConfig(BaseModel):
                 raise ValueError(
                     f"unsupported minimax_h3 video_model, choose from {SUPPORTED_MINIMAX_MODELS}"
                 )
+        elif self.kind == "aliyun_dashscope":
+            if "region" not in fields:
+                self.region = "cn"
+            if not self.api_key_env:
+                self.api_key_env = "DASHSCOPE_API_KEY"
+            if "image_model" not in fields or not self.image_model or self.image_model == "default-image":
+                self.image_model = "qwen-image-3.0-pro"
+            if self.image_model in REMOVED_DASHSCOPE_IMAGE_MODELS:
+                raise ValueError(
+                    f"aliyun_dashscope image_model {self.image_model!r} is deprecated/removed; "
+                    f"choose from {SUPPORTED_DASHSCOPE_IMAGE_MODELS}"
+                )
+            if self.image_model not in SUPPORTED_DASHSCOPE_IMAGE_MODELS:
+                raise ValueError(
+                    f"unsupported aliyun_dashscope image_model, choose from {SUPPORTED_DASHSCOPE_IMAGE_MODELS}"
+                )
+            if not self.video_model:
+                self.video_model = "wan3.0-video-prime"
+            if self.video_model not in SUPPORTED_DASHSCOPE_VIDEO_MODELS:
+                raise ValueError(
+                    f"unsupported aliyun_dashscope video_model, choose from {SUPPORTED_DASHSCOPE_VIDEO_MODELS}"
+                )
+            if "resolution" not in fields:
+                self.resolution = "1080P"
+            if self.video_model in DASHSCOPE_FIXED_5S_MODELS:
+                self.duration = 5
+            elif "duration" not in fields:
+                self.duration = 4
+        elif self.kind == "google_gemini":
+            if not self.api_key_env:
+                self.api_key_env = "GEMINI_API_KEY"
+            if "image_model" not in fields or not self.image_model or self.image_model == "default-image":
+                self.image_model = "gemini-nano-banana-3"
+            if self.image_model not in SUPPORTED_GEMINI_IMAGE_MODELS:
+                raise ValueError(
+                    f"unsupported google_gemini image_model, choose from {SUPPORTED_GEMINI_IMAGE_MODELS}"
+                )
+            if not self.video_model:
+                self.video_model = "gemini-omni-1.2-flash"
+            if "resolution" not in fields:
+                self.resolution = "1080P"
+            if "duration" not in fields:
+                self.duration = 4
+        elif self.kind == "google_gflow":
+            if "image_model" not in fields or not self.image_model or self.image_model == "default-image":
+                self.image_model = "nano2"
+            if not self.video_model:
+                self.video_model = "omni-1.2-flash"
+            if "resolution" not in fields:
+                self.resolution = "1080P"
+            if "duration" not in fields:
+                self.duration = 4
         else:
             if not self.api_key_env:
                 self.api_key_env = "AVATAR_PACK_API_KEY"
@@ -152,9 +272,24 @@ class BakeConfig(BaseModel):
 
 
 class ProjectSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     schema_version: str = "1.0"
     character_id: str = "demo"
+    preset: Literal[
+        "aliyun_dashscope",
+        "google_gemini",
+        "google_gflow",
+        "minimax_h3",
+        "local_import",
+    ] | None = None
+    agent_goal: Literal["anchor", "sample", "pack"] | None = None
     anchor_mode: Literal["auto", "upload", "generate"] = "auto"
+    scene_preset: str = DEFAULT_SCENE_PRESET
+    anchor_pose: Literal["natural_hands", "folded_hands"] = DEFAULT_ANCHOR_POSE
+    use_standard_template: bool = True
+    use_relight_backdrop: bool | None = None
+    portrait_finish: Literal["natural", "showroom"] = "natural"
     source_photo: Path | None = None
     background_image: Path | None = None
     stage_background: Path | None = None
@@ -167,14 +302,45 @@ class ProjectSpec(BaseModel):
     states: list[str] = Field(default_factory=lambda: list(STATE_ORDER))
     max_attempts: int = 2
     framing: Literal["half_body", "full_body"] = "half_body"
+    background_preset: Literal["hologram_pure_black", "hologram_dark", "studio_light", "studio_white"] = (
+        "hologram_pure_black"
+    )
     review: bool = False
+    max_cost_usd: float | None = None
     provider: ProviderConfig = Field(default_factory=ProviderConfig)
+    image_provider: ProviderConfig | None = None
+    video_provider: ProviderConfig | None = None
     bake: BakeConfig = Field(default_factory=BakeConfig)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _apply_preset_before(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        out = dict(data)
+        preset = out.get("preset")
+        if preset:
+            provider = out.get("provider")
+            if provider is None:
+                out["provider"] = {"kind": preset}
+            elif isinstance(provider, dict) and not provider.get("kind"):
+                out["provider"] = {"kind": preset, **provider}
+            if "review" not in out and preset in CLOUD_REVIEW_DEFAULT_KINDS:
+                out["review"] = True
+        return out
 
     @field_validator("character_id")
     @classmethod
     def _valid_character_id(cls, value: str) -> str:
         return validate_character_id(value)
+
+    @field_validator("scene_preset")
+    @classmethod
+    def _valid_scene_preset(cls, value: str) -> str:
+        cleaned = str(value or "").strip()
+        if not re.fullmatch(r"[a-z][a-z0-9_]{1,63}", cleaned):
+            raise ValueError("scene_preset must match ^[a-z][a-z0-9_]{1,63}$")
+        return cleaned
 
     @field_validator("width", "height")
     @classmethod
@@ -198,16 +364,77 @@ class ProjectSpec(BaseModel):
         return value
 
     @model_validator(mode="after")
+    def _agent_brief(self) -> "ProjectSpec":
+        if self.agent_goal is None:
+            return self
+        if not self.review or self.anchor_mode == "auto" or "framing" not in self.model_fields_set:
+            raise ValueError("agent_goal requires review=true, explicit anchor_mode (upload/generate) and framing")
+        if self.uses_dashscope_anchor:
+            if "portrait_finish" not in self.model_fields_set:
+                raise ValueError("Choose portrait_finish=natural or showroom for the DashScope brief")
+            if self.width * 16 != self.height * 9 or self.width > 1530:
+                raise ValueError("DashScope working size must be 9:16 and no larger than 1530x2720")
+        has_preset = "background_preset" in self.model_fields_set
+        has_image = self.resolved_background_image is not None
+        anchor = self.effective_image_provider_config.anchor_image or self.provider.anchor_image
+        if self.anchor_mode == "upload":
+            if not (anchor or self.source_photo):
+                raise ValueError("upload requires an anchor image")
+            if has_preset or has_image or self.portrait_finish != "natural":
+                raise ValueError("upload keeps the original background and finish. Use generate to change them")
+        else:
+            if not self.source_photo or anchor:
+                raise ValueError("generate requires source_photo and no existing provider.anchor_image")
+            if has_preset == has_image:
+                raise ValueError("choose one background_preset or background_image for generation")
+        return self
+
+    @model_validator(mode="after")
     def _valid_states(self) -> "ProjectSpec":
         if self.states != STATE_ORDER:
             raise ValueError(f"states must be exactly {STATE_ORDER}")
         if self.fps != 24:
             raise ValueError("master fps must be 24")
+        # Auto-link fixed 5s models (e.g. wan2.2-kf2v-flash) to 120 master frames
+        # so 96-frame normalization does not truncate the return-to-anchor tail.
+        eff_video = self.video_provider or self.provider
+        if (
+            eff_video.kind == "aliyun_dashscope"
+            and eff_video.video_model in DASHSCOPE_FIXED_5S_MODELS
+            and "frames" not in self.model_fields_set
+        ):
+            self.frames = 120
         return self
+
+    @property
+    def uses_dashscope_anchor(self) -> bool:
+        cfg = self.effective_image_provider_config
+        return bool(self.agent_goal and self.resolved_anchor_mode == "generate"
+                    and cfg.kind == "aliyun_dashscope" and cfg.image_model == DASHSCOPE_ANCHOR_MODEL)
+
+    @property
+    def uses_standard_template_anchor(self) -> bool:
+        return bool(
+            self.resolved_anchor_mode == "generate"
+            and self.framing in {"full_body", "half_body"}
+            and self.use_standard_template
+        )
+
+    @property
+    def effective_image_provider_config(self) -> ProviderConfig:
+        return self.image_provider if self.image_provider is not None else self.provider
+
+    @property
+    def effective_video_provider_config(self) -> ProviderConfig:
+        return self.video_provider if self.video_provider is not None else self.provider
 
     @property
     def resolved_background_image(self) -> Path | None:
         return self.background_image if self.background_image is not None else self.stage_background
+
+    @property
+    def effective_background_preset(self) -> str:
+        return "custom_background" if self.resolved_background_image is not None else self.background_preset
 
     @property
     def resolved_anchor_mode(self) -> Literal["upload", "generate"]:
@@ -266,31 +493,39 @@ def load_spec(path: str | Path) -> ProjectSpec:
         if data.get(key):
             data[key] = _resolve_relative(base, data[key])
 
-    provider = data.get("provider")
-    if isinstance(provider, dict):
-        for key in ("import_dir", "anchor_image"):
-            if provider.get(key):
-                provider[key] = _resolve_relative(base, provider[key])
-        for key in ("reference_video", "reference_audio"):
-            if provider.get(key):
-                provider[key] = _resolve_relative_or_url(base, provider[key])
-        ref_imgs = provider.get("reference_images")
-        if isinstance(ref_imgs, list):
-            provider["reference_images"] = [
-                _resolve_relative_or_url(base, item) for item in ref_imgs if item
-            ]
-        for map_key in ("video_map", "image_map"):
-            mapping = provider.get(map_key)
-            if isinstance(mapping, dict):
-                provider[map_key] = {
-                    k: _resolve_relative(base, v) for k, v in mapping.items() if v
-                }
+    for provider_key in ("provider", "image_provider", "video_provider"):
+        provider = data.get(provider_key)
+        if isinstance(provider, dict):
+            for key in ("import_dir", "anchor_image"):
+                if provider.get(key):
+                    provider[key] = _resolve_relative(base, provider[key])
+            for key in ("reference_video", "reference_audio"):
+                if provider.get(key):
+                    provider[key] = _resolve_relative_or_url(base, provider[key])
+            ref_imgs = provider.get("reference_images")
+            if isinstance(ref_imgs, list):
+                provider["reference_images"] = [
+                    _resolve_relative_or_url(base, item) for item in ref_imgs if item
+                ]
+            for map_key in ("video_map", "image_map"):
+                mapping = provider.get(map_key)
+                if isinstance(mapping, dict):
+                    provider[map_key] = {
+                        k: _resolve_relative(base, v) for k, v in mapping.items() if v
+                    }
 
     try:
         return ProjectSpec.model_validate(data)
     except ValidationError as exc:
-        messages = [
-            f"{'.'.join(map(str, error['loc'])) or 'spec'}: {error['msg']}"
-            for error in exc.errors(include_input=False, include_context=False, include_url=False)
-        ]
+        messages: list[str] = []
+        for error in exc.errors(include_input=False, include_context=False, include_url=False):
+            loc = error["loc"]
+            loc_str = ".".join(map(str, loc)) or "spec"
+            msg = error["msg"]
+            if error.get("type") == "extra_forbidden" and loc:
+                bad_key = str(loc[-1])
+                suggestion = COMMON_SPEC_FIELD_TYPOS.get(bad_key)
+                if suggestion:
+                    msg = f"{msg} (did you mean '{suggestion}'?)"
+            messages.append(f"{loc_str}: {msg}")
         raise InputError("invalid spec: " + " | ".join(messages)) from None

@@ -35,6 +35,245 @@ def normalize_anchor_image(src: str | Path, out: str | Path, *, width: int = 108
     return out
 
 
+def postprocess_hologram_anchor(
+    src: str | Path,
+    out: str | Path,
+    *,
+    framing: str = "full_body",
+    background_preset: str = "hologram_pure_black",
+    width: int = 1080,
+    height: int = 1920,
+    target_fullbody_height_ratio: float = 0.92,
+) -> dict:
+    """Deterministically frame hologram or studio_white full-body anchors without destructive foreground cutout.
+
+    Leaves the source 2K master untouched and writes the framed working copy to `out`.
+    Uses spatial background fitting strictly for subject bounding-box estimation (never erasing
+    interior dark clothing or hair). For `hologram_pure_black`, cleans near-black and subtle
+    dark-studio gray haze (corner_p99 <= 42) down to true `#000000` while protecting the subject
+    interior (dark hair/trousers) via a feathered foreground connected-component protection mask.
+    For `studio_white` + `full_body`, deterministically centers the subject at 4%/92%/4% with
+    clean white border padding so shoes never break the bottom 96% line.
+    Falls back cleanly to `normalize_anchor_image` if the input does not have a separable
+    studio foreground (e.g. non-matching scenes or synthetic fixtures).
+    """
+    src, out = Path(src), Path(out)
+    is_hologram = background_preset in {"hologram_pure_black", "hologram_dark"}
+    is_studio_white_full = background_preset == "studio_white" and framing == "full_body"
+    if not (is_hologram or is_studio_white_full):
+        normalize_anchor_image(src, out, width=width, height=height)
+        return {"applied": False, "reason": "non_hologram_background"}
+
+    img = cv2.imread(str(src), cv2.IMREAD_COLOR)
+    if img is None:
+        raise InputError(f"cannot read anchor image: {src}")
+    h, w = img.shape[:2]
+    ch = max(8, h // 60)
+    cw = max(8, w // 40)
+    corners = np.concatenate(
+        [
+            img[:ch, :cw].reshape(-1, 3),
+            img[:ch, -cw:].reshape(-1, 3),
+            img[-ch:, :cw].reshape(-1, 3),
+            img[-ch:, -cw:].reshape(-1, 3),
+        ],
+        axis=0,
+    )
+    corner_luma = float(corners.mean())
+    corner_p99 = float(np.percentile(corners, 99))
+    if is_hologram and corner_luma > 55.0:
+        normalize_anchor_image(src, out, width=width, height=height)
+        return {"applied": False, "reason": "non_dark_corners", "corner_luma": round(corner_luma, 2)}
+    if is_studio_white_full and corner_luma < 200.0:
+        normalize_anchor_image(src, out, width=width, height=height)
+        return {"applied": False, "reason": "non_white_corners", "corner_luma": round(corner_luma, 2)}
+
+    # Step 1: Subject bounding-box estimation only (non-destructive).
+    proxy_h = min(640, h)
+    proxy_w = max(64, int(round(w * proxy_h / h)))
+    small = cv2.resize(img, (proxy_w, proxy_h), interpolation=cv2.INTER_AREA)
+    small_f = small.astype(np.float32)
+
+    yy, xx = np.mgrid[0:proxy_h, 0:proxy_w].astype(np.float32)
+    nx = (xx / max(1, proxy_w - 1)) * 2.0 - 1.0
+    ny = (yy / max(1, proxy_h - 1)) * 2.0 - 1.0
+    bmask = np.zeros((proxy_h, proxy_w), dtype=bool)
+    bmask[:, : max(4, int(proxy_w * 0.08))] = True
+    bmask[:, -max(4, int(proxy_w * 0.08)) :] = True
+    bmask[: max(4, int(proxy_h * 0.04)), :] = True
+
+    A_full = np.stack([np.ones_like(nx), nx, ny, nx * nx, nx * ny, ny * ny], axis=-1).reshape(-1, 6)
+    A_b = np.stack(
+        [
+            np.ones_like(nx[bmask]),
+            nx[bmask],
+            ny[bmask],
+            nx[bmask] ** 2,
+            nx[bmask] * ny[bmask],
+            ny[bmask] ** 2,
+        ],
+        axis=-1,
+    )
+    bg_fit = np.zeros_like(small_f)
+    for c in range(3):
+        yb = small_f[:, :, c][bmask]
+        coef, *_ = np.linalg.lstsq(A_b, yb, rcond=None)
+        bg_fit[:, :, c] = (A_full @ coef).reshape(proxy_h, proxy_w)
+
+    diff = np.linalg.norm(small_f - bg_fit, axis=2)
+    thresh = max(14.0, float(np.percentile(diff[bmask], 99)) + 6.0)
+    fg = (diff > thresh).astype(np.uint8) * 255
+    fg = cv2.morphologyEx(fg, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+
+    num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(fg, connectivity=8)
+    if num_labels <= 1:
+        normalize_anchor_image(src, out, width=width, height=height)
+        return {"applied": False, "reason": "empty_foreground"}
+    areas = stats[1:, cv2.CC_STAT_AREA]
+    max_area = int(areas.max())
+    fg_ratio = max_area / float(proxy_h * proxy_w)
+    if fg_ratio < 0.03 or fg_ratio > 0.92:
+        normalize_anchor_image(src, out, width=width, height=height)
+        return {"applied": False, "reason": "invalid_foreground_area", "fg_ratio": round(fg_ratio, 4)}
+
+    keep = np.zeros_like(fg)
+    for lbl in range(1, num_labels):
+        if stats[lbl, cv2.CC_STAT_AREA] >= max(40, int(max_area * 0.015)):
+            keep[labels == lbl] = 255
+    ys, xs = np.where(keep > 0)
+    if len(ys) == 0:
+        normalize_anchor_image(src, out, width=width, height=height)
+        return {"applied": False, "reason": "empty_full_mask"}
+
+    scale_x, scale_y = w / float(proxy_w), h / float(proxy_h)
+    x0 = max(0, int(round(int(xs.min()) * scale_x)))
+    x1 = min(w - 1, int(round(int(xs.max()) * scale_x)))
+    y0 = max(0, int(round(int(ys.min()) * scale_y)))
+    y1 = min(h - 1, int(round(int(ys.max()) * scale_y)))
+    subj_h = y1 - y0 + 1
+    subj_w = x1 - x0 + 1
+    if subj_h < int(h * 0.20):
+        normalize_anchor_image(src, out, width=width, height=height)
+        return {"applied": False, "reason": "subject_too_small"}
+
+    # Step 2: Safe non-destructive pure-black convergence for hologram_pure_black.
+    # Protects subject interior (dark hair/trousers) using a closed & feathered foreground mask
+    # while converging dark-studio gray haze / subtle floor reflections (corner_p99 <= 42) to #000000.
+    work = img.copy()
+    cleaned_black = False
+    if background_preset == "hologram_pure_black" and corner_p99 <= 42.0:
+        wf = work.astype(np.float32)
+        max_c = wf.max(axis=2, keepdims=True)
+        if corner_p99 <= 10.0:
+            floor = min(10.0, corner_p99 + 1.5)
+            knee = floor + 8.0
+            gain = np.clip((max_c - floor) / max(1.0, knee - floor), 0.0, 1.0)
+            gain = gain * gain * (3.0 - 2.0 * gain)
+            work = (wf * gain).clip(0, 255).astype(np.uint8)
+        else:
+            # Close interior dark holes (hair/trousers) and dilate slightly to protect edges.
+            close_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
+            dilate_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+            protect_small = cv2.morphologyEx(keep, cv2.MORPH_CLOSE, close_k)
+            protect_small = cv2.dilate(protect_small, dilate_k, iterations=1)
+            protect = cv2.resize(
+                protect_small.astype(np.float32) / 255.0,
+                (w, h),
+                interpolation=cv2.INTER_LINEAR,
+            )
+            sigma = max(4.0, w * 0.006)
+            protect = cv2.GaussianBlur(protect, (0, 0), sigmaX=sigma)
+            protect = np.clip(protect, 0.0, 1.0)[:, :, None]
+
+            floor = min(46.0, max(corner_p99 + 4.0, corner_luma + 10.0))
+            knee = floor + 14.0
+            bg_gain = np.clip((max_c - floor) / max(1.0, knee - floor), 0.0, 1.0)
+            bg_gain = bg_gain * bg_gain * (3.0 - 2.0 * bg_gain)
+            effective_gain = protect + (1.0 - protect) * bg_gain
+            work = (wf * effective_gain).clip(0, 255).astype(np.uint8)
+        cleaned_black = True
+
+    # Step 3: Non-destructive LANCZOS4 framing.
+    if framing == "full_body":
+        target_h_px = height * float(target_fullbody_height_ratio)
+        scale = min(target_h_px / subj_h, (width * 0.90) / subj_w, 1.05)
+        new_w = max(1, int(round(w * scale)))
+        new_h = max(1, int(round(h * scale)))
+        resized = cv2.resize(work, (new_w, new_h), interpolation=cv2.INTER_LANCZOS4)
+        sy0 = int(round(y0 * scale))
+        sy1 = int(round(y1 * scale))
+        sx_mid = int(round(((x0 + x1) / 2.0) * scale))
+        scaled_subj_h = sy1 - sy0 + 1
+        dst_y0 = int(round((height - scaled_subj_h) / 2.0))
+        ox = (width // 2) - sx_mid
+        oy = dst_y0 - sy0
+        M = np.array([[1.0, 0.0, float(ox)], [0.0, 1.0, float(oy)]], dtype=np.float32)
+        if is_studio_white_full:
+            med_bgr = np.median(corners, axis=0)
+            if float(med_bgr.min()) >= 245.0:
+                border_val = (255, 255, 255)
+            else:
+                border_val = (int(round(med_bgr[0])), int(round(med_bgr[1])), int(round(med_bgr[2])))
+            border_mode = cv2.BORDER_CONSTANT
+        elif cleaned_black:
+            border_mode = cv2.BORDER_CONSTANT
+            border_val = (0, 0, 0)
+        else:
+            border_mode = cv2.BORDER_REPLICATE
+            border_val = (0, 0, 0)
+        canvas = cv2.warpAffine(
+            resized,
+            M,
+            (width, height),
+            flags=cv2.INTER_LANCZOS4,
+            borderMode=border_mode,
+            borderValue=border_val,
+        )
+        out_top = round(dst_y0 / height * 100.0, 2)
+        out_bot = round((height - (dst_y0 + scaled_subj_h)) / height * 100.0, 2)
+        out_h = round(scaled_subj_h / height * 100.0, 2)
+    else:
+        scale = max(width / w, height / h)
+        resized = cv2.resize(
+            work,
+            (max(width, int(round(w * scale))), max(height, int(round(h * scale)))),
+            interpolation=cv2.INTER_LANCZOS4,
+        )
+        rh, rw = resized.shape[:2]
+        sx_mid = int(round(((x0 + x1) / 2.0) * scale))
+        rx0 = max(0, min(rw - width, sx_mid - width // 2))
+        ry0 = max(0, rh - height)
+        canvas = resized[ry0 : ry0 + height, rx0 : rx0 + width]
+        out_top = round(max(0.0, (y0 * scale - ry0) / height * 100.0), 2)
+        out_bot = 0.0
+        out_h = round(min(100.0, 100.0 - out_top), 2)
+
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if not cv2.imwrite(str(out), canvas, [cv2.IMWRITE_PNG_COMPRESSION, 3]):
+        raise RuntimeFailure(f"cannot write anchor image: {out}")
+
+    out_corners = np.concatenate(
+        [
+            canvas[:20, :20].reshape(-1, 3),
+            canvas[:20, -20:].reshape(-1, 3),
+            canvas[-20:, :20].reshape(-1, 3),
+            canvas[-20:, -20:].reshape(-1, 3),
+        ],
+        axis=0,
+    )
+    return {
+        "applied": True,
+        "cleaned_black": cleaned_black,
+        "framing": framing,
+        "background_preset": background_preset,
+        "raw_bbox": [x0, y0, x1, y1],
+        "final_top_margin_pct": out_top,
+        "final_bottom_margin_pct": out_bot,
+        "final_subject_height_pct": out_h,
+        "corner_max_rgb": out_corners[:, ::-1].max(axis=0).tolist(),
+    }
+
+
 def _find_clip(input_dir: Path, state: str, prefix: str | None) -> Path | None:
     candidates = []
     if prefix:

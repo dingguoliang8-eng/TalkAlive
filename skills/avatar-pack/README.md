@@ -9,6 +9,31 @@
 
 > 🔜 **Coming Next Release**: Visually verified **stable open-source + commercial multi-model `avatar-pack` Skill presets** (covering both local open-source models and mainstream commercial cloud APIs for reliable 1-photo out-of-the-box generation; individual models will ship as verified presets only after final on-device visual sign-off).
 
+## Pluggable Scene Presets & Guided 6-Question Intake (Zero Blind Retries)
+
+Before uploading any photo or calling a paid model, the Agent **must confirm 6 plain-language items in a single round** (pre-filling anything already stated by the user, marking recommended defaults, and ending with a one-tap shortcut such as *"Reply **default** to proceed, or override e.g. `Q3=②, Q6=②`"*):
+
+1. **Q1 Scene preset (`scene_preset`)**: `① showroom_presenter` (Showroom / Presenter, **default**, bundles a 100% royalty-free official `standard_template.jpg` under `resources/scenes/showroom_presenter/`; future scenes such as customer service / livestream / lecturer drop into `resources/scenes/<id>/` with zero core code changes; inspect with `avatar-pack scenes`).
+2. **Q2 Display & background (`background_preset` / `background_image`)**: `① hologram_pure_black` (`#000000`, **recommended default**) / `② hologram_dark` / `③ studio_white` (or `studio_light`) / `④ custom background_image`.
+3. **Q3 Framing & stance (`framing` + `anchor_pose`)**: `① full_body + natural_hands` (**recommended default**, best for 9-state gesture range) / `② full_body + folded_hands` (concierge folded hands for showrooms & kiosks) / `③ half_body` (seven-tenths portrait: mid-thigh / above-knee up, both hands completely inside frame, ~7%–9% headroom, large front-facing face, using `standard_template_half_body.jpg`).
+4. **Q4 Source photo & anchor mode (`anchor_mode`)**: supply 1 clear frontal photo (`generate`, automatically routes dark 3D templates under `dark_templates` for `hologram_pure_black`/`hologram_dark` with 5600K neutral 3:1 side lighting, and white-studio templates under `templates` for `studio_white`/custom backgrounds, with graceful fallback), or choose `upload` to reuse an existing compliant 9:16 anchor (skips Q2/Q5).
+5. **Q5 Commercial finish (`portrait_finish`)**: `① showroom` (**recommended default**: refined skin texture, reduced fatigue, strict facial bone-structure fidelity) / `② natural` (relight & background only).
+6. **Q6 Provider channel & budget gate**: `① Google Flow nano3` ($0 cash, 2K 3-Ref `[user_photo, standard_template.jpg, relight_backdrop]` best fusion) / `② Aliyun DashScope qwen-image-3.0-pro` (2K async 2-Ref `[user_photo, standard_template.jpg]`, `~¥0.52/image`, optional 3-Ref with `use_relight_backdrop: true` or custom background) / `③ Google Gemini API` — explicitly confirming that **Step 0 generates 1 anchor image and stops at `AWAITING_ANCHOR_REVIEW`** before any video generation.
+
+Check the photo visually for one clear, unobstructed face. Stop on ambiguous identity, severe blur, occlusion or an input failure. Preserve recognizable features, build, clothing and markings. Run these checks with your own paths:
+
+```bash
+avatar-pack scenes --json
+avatar-pack precheck ./source_photo.jpg --mode source
+avatar-pack anchor-prompt --spec ./project.aliyun_anchor.yaml --json
+avatar-pack images --spec ./project.aliyun_anchor.yaml --dry-run
+```
+
+Only after explicit approval, run `avatar-pack images --spec ./project.aliyun_anchor.yaml --confirm-brief` once.
+- **Aliyun DashScope (`project.aliyun_anchor.yaml`)**: submits asynchronously (`X-DashScope-Async: enable` via `/api/v1/services/aigc/image-generation/generation`) with `state/jobs.json` `task_id` resumption so timeouts never double-bill. Supports 1–3 reference images; defaults to **2-Ref `[source_photo, standard_template.jpg]`** (T1 recipe) at `1530*2720`, `seed=42`, `enable_thinking=true`, keeping `anchors/anchor_master.png` untouched and framing `anchors/anchor.png` to ~92% pure `#000000`.
+- **Google Flow (`project.google_gflow.yaml`) / Gemini (`project.google_gemini.yaml`)**: supports `nano3` (`--thinking-level high`) and `gflow 0.119.0` `.jpg/.jpeg/.webp` output auto-conversion to `.png`; automatically assembles **3-Ref `[source_photo, standard_template.jpg, relight_backdrop]`** (T2 `natural_hands` / T3 `folded_hands`) + `postprocess_hologram_anchor` for hologram dark/black backgrounds, and 2-Ref for white/light studio backgrounds.
+- Stop at `AWAITING_ANCHOR_REVIEW`. Only for a previously selected `sample` or `pack`, get separate approval before `videos --only-states welcome --confirm-anchor`, then `videos --confirm-sample`. Estimates are per stage. Check [DashScope parameters](https://help.aliyun.com/zh/model-studio/qwen-image-generation-and-editing-api-reference) and [regional pricing](https://help.aliyun.com/zh/model-studio/qwen-image-3-0-pro) before submitting.
+
 ## Video Generation Model Matrix (Verified vs. Experimental / Community Extensible)
 
 ### Verified & Recommended
@@ -27,17 +52,20 @@
 | **`MiniMax-H3 Open Weights (FL2VA / Ref2VA)`** | Experimental / active validation | Yes (FL2VA) | Prompt + reference conditioning | 48–80 GB+ VRAM | Community license (regional restrictions apply) |
 | **`HunyuanVideo 1.5`** | Community extensible (`http_template` / custom Provider / `local_import`) | Workflow-dependent | Plugin-dependent | 24–48 GB+ VRAM | Community license (regional restrictions apply) |
 
-### Experimental / Community Extensible — Commercial Cloud / Hosted Models *(Pending Final Visual Verification)*
+### Experimental / Community Extensible — Commercial Cloud / Hosted & Subscription Adapters *(Pending Final Visual Verification)*
 
-| Model / Gateway | Status | Start/End Lock | Access / API Requirement | Notes |
+Run `avatar-pack presets [--json]` to inspect all built-in presets and their `verified | experimental` status. All cloud/subscription presets default to `review: true` (anchor facial sign-off before 9-state video), `stage_images` anchor-only mode (1 Step 0 image by default), `state/jobs.json` async anti-duplicate-billing ledger (`POST retries=0`, crash resume polls `GET` only), and `--max-cost-usd` budget hard gate.
+
+| Preset / Model | Status | Step 0 Image Default | Step 1 Video Default | Access / Auth & Key Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| **`MiniMax H3 API`** | **Experimental** (`examples/project.minimax_h3.yaml`, pending final visual verification) | Native `first_frame` + `last_frame` | `MINIMAX_API_KEY` | `intl` (`api.minimax.io`) & `cn` (`api.minimax.cn`) |
-| **`Kling 2.6 / 3.0`** | Community extensible (`http_template` / custom Provider / `local_import`) | Native `image` + `image_tail` | Kling API Key | Supports first/last frame transitions |
-| **`Google Veo 3.1`** | Community extensible (`http_template` / custom Provider / `local_import`) | Native start/end frame (Gemini API / Vertex AI) | Gemini API Key or GCP Vertex AI | Managed cloud I2V |
-| **`Seedance 2.0 / 2.5`** | Community extensible (`http_template` / custom Provider / `local_import`) | Start/end frame (Volcengine Ark / BytePlus) | Ark / BytePlus API Key | Managed cloud I2V |
-| **`Alibaba Wan 2.5 / 2.6 KF2V`** | Community extensible (`http_template` / custom Provider / `local_import`) | Native KF2V start/end lock (DashScope) | DashScope API Key | Managed cloud I2V |
-| **`Runway Gen-4.5 / Act-Two`** | Community extensible (`http_template` / custom Provider / `local_import`) | Keyframe / Act-Two performance transfer | Runway API Key | Performance & I2V API |
-| **`fal.ai` / `Replicate`** | Community extensible (`http_template` / custom Provider / `local_import`) | Upstream model dependent | Gateway API Key | Unified multi-model gateways |
+| **`aliyun_dashscope`** (`examples/project.aliyun_dashscope.yaml`) | **Experimental** | `qwen-image-3.0-pro` *(live-verified default; switchable: `wan2.7-image-pro`, `qwen-image-2.0-pro`, `wan2.6-image`)* | `wan3.0-video-prime` (`4s / 1080P` unified async API; switchable: `wan3.0-video`, `wan2.7-i2v`, or legacy 5s `wan2.2-kf2v-flash` auto `frames=120`) | `DASHSCOPE_API_KEY`; strict `region: cn \| intl` separation + optional `workspace_id` / `base_url`; RGB in-memory data URI (auto JPEG q95 > 7 MB) |
+| **`google_gemini`** (`examples/project.google_gemini.yaml`) | **Experimental** | `gemini-nano-banana-3` (`2K 9:16` -> local `LANCZOS4` `1080×1920`; switchable: `gemini-3-pro-image`, `gemini-3.1-flash-image`) | `gemini-omni-1.2-flash` (`4s / 1080P` Interactions API) | `GEMINI_API_KEY` (AI Studio Paid Tier, single key for image + video) or `backend: vertex_adc`. **`VERTEX_API_KEY` (Vertex Express Mode) is image-only and blocked in `doctor` & `videos --dry-run`.** |
+| **`google_gflow`** (`examples/project.google_gflow.yaml`) | **Experimental** | `nano3` *(recommended, auto `--thinking-level high`; aliases: `nano2`, `nano-2.1`, `nano-pro`, `nano2-lite`, `imagen4`; auto-converts `gflow 0.119.0` `.jpg` outputs to `.png`)* | `omni-1.2-flash` (`4s / 9:16`) | **Google AI Pro/Ultra personal subscription local cost-saving adapter** via local `gflow` CLI (`shell=False`); inject `GFLOW_PROFILE` / `GFLOW_PROJECT` / `GFLOW_CLI_MAX_CREDITS` via YAML or env |
+| **`MiniMax H3 API`** | **Experimental** (`examples/project.minimax_h3.yaml`, pending final visual verification) | Reuse local anchor/photo | `MiniMax-H3` (`first_frame` + `last_frame`) | `MINIMAX_API_KEY` (`intl` `api.minimax.io` & `cn` `api.minimax.cn`) |
+| **`Kling 2.6 / 3.0`** | Community extensible (`http_template` / custom Provider / `local_import`) | Custom | Native `image` + `image_tail` | Kling API Key |
+| **`Seedance 2.0 / 2.5`** | Community extensible (`http_template` / custom Provider / `local_import`) | Custom | Start/end frame (Volcengine Ark / BytePlus) | Ark / BytePlus API Key |
+| **`Runway Gen-4.5 / Act-Two`** | Community extensible (`http_template` / custom Provider / `local_import`) | Custom | Keyframe / Act-Two performance transfer | Runway API Key |
+| **`fal.ai` / `Replicate`** | Community extensible (`http_template` / custom Provider / `local_import`) | Custom | Upstream model dependent | Gateway API Key |
 
 - **Step 0.0 — Agent Visual Hard Intake Gate (Zero Wasted Generation)**:
   - Before invoking any image or video generation model, the Agent **must visually inspect** the user's photo against the 6-point checklist (single clear subject & sharpness, frontal/near-frontal angle, unobstructed eyes/mouth, balanced exposure & authentic likeness, framing-goal compatibility such as flagging headshot-only input when `full_body` is requested, and direct-upload readiness) and issue one of three verdicts:
@@ -50,12 +78,14 @@
      - `upload`: supply an already-compliant 9:16 portrait via `provider.anchor_image` and pass `avatar-pack precheck <anchor.png> --mode anchor`.
      - `generate`: start from any raw `source_photo`; fixed prompts enforce **Priority 1 strict facial bone-structure & likeness fidelity** (zero face-swap, zero generic influencer face, zero plastic beauty-filter smoothing) + **Priority 2 commercial studio on-camera polish** (softbox key light, subtle eye catchlights, hair rim light, natural skin texture & radiance, tamed flyaways, neat collar/posture, warm closed-lip slight smile).
   2. **Framing Ratio (`framing: full_body | half_body`)**:
-     - `full_body` (**Official Female Host Golden Ratio**): 9:16 `1080×1920`, standing figure fills **`91%–93%`** of frame height, **`~5%`** headroom, both shoes fully planted with **`~4%–5%`** footroom + natural ground-contact shadows, native face height **`~185–200 px`** (`>= 95 px` at `540×960`).
+     - `full_body` (**Compact High-Impact 92%–94% Framing**): 9:16 `1080×1920`, standing figure fills **`92%–94%`** of vertical frame height, tight top headroom strictly **`3%–5%`**, complete shoes visible with **`3%–5%`** bottom margin, native face height **`~190–210 px`** (`>= 95 px` at `540×960`). Under `hologram_pure_black` / `hologram_dark`, omits floor-horizon and ground shadows to keep transparent hologram backgrounds pure.
      - `half_body` (**Waist / Mid-Chest Up**): 9:16 `1080×1920`, centered upper-body framing with **`~10%–12%`** headroom, full shoulder/gesture zone, native face width **`>= 384 px`** (ideal `>= 512 px`).
-  3. **Background (`background_image` or default studio)**:
+  3. **Background (`background_preset` or custom `background_image`)**:
+     - `hologram_pure_black` (**default**, transparent LCD/OLED hologram displays): solid pure pitch-black `#000000` seamless void (zero glow/gradient/haze/floor/horizon/shadow) + subtle crisp cool-white rim/edge separation light along hair, shoulders, outer sleeves, dark trousers, and shoes.
+     - `hologram_dark` (dark-studio hologram): deep dark void smoothly fading to `#000000`–`#050B14` with zero horizon split, subtle deep-navy backlight glow behind subject + dual rim light.
+     - `studio_light`: upscale static light blue-gray to neutral-gray gradient studio backdrop with soft bokeh falloff.
      - Custom `background_image` (backward-compatible with `stage_background`): reference order `[source_photo, background_image]` with seamless perspective/lighting integration (`custom_background_prompt`).
-     - Default studio backdrop: upscale static soft-lit light blue-gray to neutral-gray gradient studio backdrop with delicate bokeh (`default_studio_prompt`).
-  - Run `avatar-pack anchor-prompt --source-photo <raw.jpg> --framing <full_body|half_body> [--background-image <bg.png>] --json` to emit deterministic routing, `framing_spec`, reference order, positive prompt, and anti-plastic/anti-face-drift negative constraints. Always pass `precheck` and confirm facial likeness (`review: true` / `--confirm-anchor`) before generating 9-state videos.
+  - Run `avatar-pack anchor-prompt --source-photo <raw.jpg> --framing <full_body|half_body> [--background-preset <hologram_pure_black|hologram_dark|studio_light>] [--background-image <bg.png>] --json` to emit deterministic routing, `framing_spec`, `background_preset`, reference order, sculpted 85mm 3-point lighting positive prompt, and anti-plastic/anti-face-drift negative constraints. Always pass `precheck` and confirm facial likeness (`review: true` / `--confirm-anchor`) before generating 9-state videos.
 - **Real dynamic `idle` by default**: Both cloud generation (`avatar-pack videos`) and `local_import` (`use_imported_idle: true` by default) prioritize a real animated `idle` clip with natural blinking and breathing. Falling back to 2D static `synth_idle` is explicitly flagged as `idle_source: "synth_idle_fallback"` with loud warnings in CLI stderr, `build_report`, and `qa/qa_report.json`.
 - **Source-photo `precheck` framing guidance**: Run `avatar-pack precheck <photo.png>` before generating to verify 9:16 portrait orientation, minimum resolution (`>= 720×1280`, recommended `1080×1920`), and half-body/chest-up framing (avoid distant full-body tiny-face shots that cause MuseTalk lip-sync blur).
 - **Code-layer verification (`verify`) — zero fragile pixel heuristics, zero third-party face-ID weights**:
@@ -102,6 +132,29 @@ python scripts/download_weights.py --engine dwpose
 python skills/avatar-pack/scripts/wan_vace/run_vace_9states.py --character-id demo --anchor ./anchor.png --mannequin-dir ./raw_mannequins --output-dir ./vace_outputs
 avatar-pack doctor --spec ./skills/avatar-pack/examples/project.wan_vace.yaml
 avatar-pack build --spec ./skills/avatar-pack/examples/project.wan_vace.yaml
+
+# List built-in presets (verified | experimental)
+avatar-pack presets --json
+
+# Experimental: Aliyun DashScope (Domestic Flagship: qwen-image-3.0-pro + wan3.0-video-prime)
+export DASHSCOPE_API_KEY="your-dashscope-key"
+avatar-pack doctor --spec ./skills/avatar-pack/examples/project.aliyun_dashscope.yaml
+avatar-pack images --spec ./skills/avatar-pack/examples/project.aliyun_dashscope.yaml --dry-run
+avatar-pack videos --spec ./skills/avatar-pack/examples/project.aliyun_dashscope.yaml --dry-run --max-cost-usd 8.0
+
+# Experimental: Google Gemini API (Overseas Flagship: gemini-nano-banana-3 + gemini-omni-1.2-flash)
+export GEMINI_API_KEY="your-ai-studio-paid-key"
+avatar-pack doctor --spec ./skills/avatar-pack/examples/project.google_gemini.yaml
+avatar-pack images --spec ./skills/avatar-pack/examples/project.google_gemini.yaml --dry-run
+avatar-pack videos --spec ./skills/avatar-pack/examples/project.google_gemini.yaml --dry-run --max-cost-usd 10.0
+
+# Experimental: Google Flow CLI (Google AI Pro/Ultra Personal Subscription Local Cost-Saving Adapter)
+export GFLOW_PROFILE="your-profile"
+export GFLOW_PROJECT="your-flow-project-id"
+export GFLOW_CLI_MAX_CREDITS="50"
+avatar-pack doctor --spec ./skills/avatar-pack/examples/project.google_gflow.yaml
+avatar-pack images --spec ./skills/avatar-pack/examples/project.google_gflow.yaml --dry-run
+avatar-pack videos --spec ./skills/avatar-pack/examples/project.google_gflow.yaml --dry-run
 
 # Experimental (pending final visual verification): Cloud MiniMax H3 API
 export MINIMAX_API_KEY="your-minimax-api-key"

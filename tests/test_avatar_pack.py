@@ -640,6 +640,10 @@ def test_example_golden_presets_load_cleanly():
     examples_dir = Path(__file__).resolve().parents[1] / "skills" / "avatar-pack" / "examples"
     yaml_files = sorted(examples_dir.glob("project.*.yaml"))
     expected_names = {
+        "project.aliyun_anchor.yaml",
+        "project.aliyun_dashscope.yaml",
+        "project.google_gemini.yaml",
+        "project.google_gflow.yaml",
         "project.http_template.yaml",
         "project.local_import.yaml",
         "project.minimax_h3.yaml",
@@ -649,9 +653,20 @@ def test_example_golden_presets_load_cleanly():
 
     loaded = {p.name: load_spec(p) for p in yaml_files}
     for name, spec in loaded.items():
-        assert spec.framing == "half_body", name
+        expected_framing = (
+            "full_body"
+            if name in {"project.aliyun_anchor.yaml", "project.google_gflow.yaml"}
+            else "half_body"
+        )
+        assert spec.framing == expected_framing, name
         assert spec.fps == 24, name
         assert spec.provider.use_imported_idle is True, name
+
+    ali_anchor = loaded["project.aliyun_anchor.yaml"]
+    assert ali_anchor.agent_goal == "anchor"
+    assert ali_anchor.provider.kind == "aliyun_dashscope"
+    assert ali_anchor.provider.image_model == "qwen-image-3.0-pro"
+    assert ali_anchor.portrait_finish == "showroom"
 
     wan = loaded["project.wan_vace.yaml"]
     assert (wan.width, wan.height, wan.frames, wan.resolved_adapter_frames) == (720, 1280, 73, 76)
@@ -852,9 +867,13 @@ def test_anchor_dual_prompt_templates_and_cli_anchor_prompt(tmp_path: Path):
     studio_p = anchor_prompt(prompts, has_background_image=False).lower()
     assert "priority 1" in studio_p and "bone structure" in studio_p
     assert "priority 2" in studio_p and "softbox" in studio_p and "catchlights" in studio_p
-    assert "blue-gray" in studio_p and "gradient studio backdrop" in studio_p
+    assert "#000000" in studio_p and "rim/edge separation" in studio_p
     assert "384" in studio_p
     assert "bare wrists" in studio_p
+    light_p = anchor_prompt(
+        prompts, has_background_image=False, background_preset="studio_light"
+    ).lower()
+    assert "blue-gray" in light_p and "gradient studio backdrop" in light_p
     custom_p = anchor_prompt(prompts, has_background_image=True).lower()
     assert "priority 1" in custom_p and "bone structure" in custom_p
     assert "priority 2" in custom_p and "softbox" in custom_p
@@ -862,20 +881,21 @@ def test_anchor_dual_prompt_templates_and_cli_anchor_prompt(tmp_path: Path):
     assert "sticker" in custom_p or "cutout" in custom_p
     assert "bare wrists" in custom_p
     full_body_p = anchor_prompt(prompts, has_background_image=False, framing="full_body").lower()
-    assert "91%-93%" in full_body_p
-    assert "~5%" in full_body_p
-    assert "4%-5%" in full_body_p
+    assert "92%-94%" in full_body_p
+    assert "3%-5%" in full_body_p
     assert "shoes" in full_body_p
-    assert "185-200 px" in full_body_p
+    assert "190-210 px" in full_body_p
+    assert "floor-horizon" not in full_body_p
+    assert "ground-contact shadows" not in full_body_p
     assert "half-body" not in full_body_p
     assert "chest-up" not in full_body_p
     assert "priority 1" in full_body_p and "priority 2" in full_body_p
 
     half_body_p = anchor_prompt(prompts, has_background_image=False, framing="half_body").lower()
     assert "half-body" in half_body_p
-    assert "10%-12%" in half_body_p
+    assert "7%-9%" in half_body_p
     assert ">= 384 px" in half_body_p
-    assert "91%-93%" not in half_body_p
+    assert "92%-94%" not in half_body_p
     assert "shoes" not in half_body_p
 
     neg_joined = " | ".join(anchor_negative_constraints(prompts)).lower()
@@ -907,7 +927,7 @@ def test_anchor_dual_prompt_templates_and_cli_anchor_prompt(tmp_path: Path):
     assert len(studio_payload["reference_images"]) == 1
     assert studio_payload["positive_prompt"] == anchor_prompt(prompts, has_background_image=False)
     assert studio_payload["framing_spec"]["framing"] == "half_body"
-    assert studio_payload["framing_spec"]["headroom_pct"] == "10%-12%"
+    assert studio_payload["framing_spec"]["headroom_pct"] == "7%-9%"
     assert ">= 384 px" in studio_payload["framing_spec"]["face_target_px"]
     assert studio_payload["negative_constraints"]
 
@@ -919,12 +939,13 @@ def test_anchor_dual_prompt_templates_and_cli_anchor_prompt(tmp_path: Path):
     assert r_full_json.exit_code == 0, r_full_json.output
     full_payload = json.loads(r_full_json.output)
     assert full_payload["framing"] == "full_body"
-    assert full_payload["framing_spec"]["height_coverage"] == "91%-93%"
-    assert full_payload["framing_spec"]["headroom_pct"] == "~5%"
-    assert full_payload["framing_spec"]["footroom_pct"] == "4%-5%"
-    assert "185-200 px" in full_payload["framing_spec"]["face_target_px"]
+    assert full_payload["background_preset"] == "hologram_pure_black"
+    assert full_payload["framing_spec"]["height_coverage"] == "92%-94%"
+    assert full_payload["framing_spec"]["headroom_pct"] == "3%-5%"
+    assert full_payload["framing_spec"]["footroom_pct"] == "3%-5%"
+    assert "190-210 px" in full_payload["framing_spec"]["face_target_px"]
     full_prompt_l = full_payload["positive_prompt"].lower()
-    assert "91%-93%" in full_prompt_l and "~5%" in full_prompt_l and "shoes" in full_prompt_l
+    assert "92%-94%" in full_prompt_l and "3%-5%" in full_prompt_l and "shoes" in full_prompt_l
     assert "half-body" not in full_prompt_l and "chest-up" not in full_prompt_l
 
     r_half_json = runner.invoke(
@@ -934,11 +955,11 @@ def test_anchor_dual_prompt_templates_and_cli_anchor_prompt(tmp_path: Path):
     assert r_half_json.exit_code == 0, r_half_json.output
     half_payload = json.loads(r_half_json.output)
     assert half_payload["framing"] == "half_body"
-    assert half_payload["framing_spec"]["headroom_pct"] == "10%-12%"
+    assert half_payload["framing_spec"]["headroom_pct"] == "7%-9%"
     assert ">= 384 px" in half_payload["framing_spec"]["face_target_px"]
     half_prompt_l = half_payload["positive_prompt"].lower()
     assert ">= 384 px" in half_prompt_l and "half-body" in half_prompt_l
-    assert "91%-93%" not in half_prompt_l and "shoes" not in half_prompt_l
+    assert "92%-94%" not in half_prompt_l and "shoes" not in half_prompt_l
 
     # 2. Standalone custom_background plain text + JSON output
     r_bg_text = runner.invoke(
@@ -1080,10 +1101,11 @@ def test_pipeline_step0_upload_generate_precheck_and_review_gate(tmp_path: Path)
     with pytest.raises(QAFailure):
         pipe_bad_up.stage_anchor(skip_cv=True)
 
-    # Case 3: generate mode without background_image selects default_studio_prompt & passes [source_photo]
+    # Case 3: generate mode without standard template selects legacy default_studio_prompt & passes [source_photo]
     spec_gen_studio = ProjectSpec(
         character_id="demo",
         anchor_mode="generate",
+        use_standard_template=False,
         source_photo=raw_photo,
         output_root=tmp_path / "out_gen_studio",
         provider={"kind": "http_template", "endpoint_url": "https://api.example.test"},
@@ -1095,17 +1117,19 @@ def test_pipeline_step0_upload_generate_precheck_and_review_gate(tmp_path: Path)
     assert res_studio["status"] == "PASS"
     assert res_studio["anchor_mode"] == "generate"
     assert res_studio["background_mode"] == "default_studio"
+    assert res_studio["background_preset"] == "hologram_pure_black"
     assert len(rec_studio.image_calls) == 1
     assert rec_studio.image_calls[0]["refs"] == [raw_photo]
-    assert "gradient studio backdrop" in rec_studio.image_calls[0]["prompt"].lower()
+    assert "#000000" in rec_studio.image_calls[0]["prompt"].lower()
     assert "bone structure" in rec_studio.image_calls[0]["prompt"].lower()
     assert res_studio["precheck"]["status"] == "PASS"
 
-    # Case 4: generate mode WITH background_image selects custom_background_prompt, passes [source_photo, bg_photo],
-    #         and enforces review=True facial confirmation gate before 9-state videos
+    # Case 4: generate mode WITH background_image (without standard template) selects custom_background_prompt,
+    #         passes [source_photo, bg_photo], and enforces review=True facial confirmation gate before 9-state videos
     spec_gen_bg = ProjectSpec(
         character_id="demo",
         anchor_mode="generate",
+        use_standard_template=False,
         source_photo=raw_photo,
         background_image=bg_photo,
         review=True,

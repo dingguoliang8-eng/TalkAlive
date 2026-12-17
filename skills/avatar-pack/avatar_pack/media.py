@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -69,6 +71,55 @@ def ffprobe_json(path: str | Path) -> dict:
     if proc.returncode != 0:
         raise RuntimeFailure(f"ffprobe failed for {path}: {proc.stderr.strip()[:800]}")
     return json.loads(proc.stdout)
+
+
+def strip_audio_inplace(path: str | Path) -> bool:
+    """Losslessly strip all audio streams from a video file in place (-an -c:v copy).
+
+    Returns True if one or more audio streams were detected and removed; returns False
+    with zero ffmpeg overhead when the file already has no audio streams.
+    """
+    target = Path(path)
+    data = ffprobe_json(target)
+    streams = data.get("streams") or []
+    audio_streams = sum(1 for s in streams if s.get("codec_type") == "audio")
+    if audio_streams == 0:
+        return False
+
+    ffmpeg = _require("ffmpeg")
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=target.stem + ".noaudio.",
+        suffix=".mp4",
+        dir=str(target.parent),
+    )
+    os.close(fd)
+    tmp_path = Path(tmp_name)
+    try:
+        proc = run(
+            [
+                ffmpeg,
+                "-y",
+                "-i",
+                str(target),
+                "-map",
+                "0:v:0",
+                "-an",
+                "-c:v",
+                "copy",
+                "-movflags",
+                "+faststart",
+                str(tmp_path),
+            ]
+        )
+        if proc.returncode != 0:
+            raise RuntimeFailure(
+                f"ffmpeg strip_audio_inplace failed for {target}: {proc.stderr.strip()[:800]}"
+            )
+        os.replace(tmp_path, target)
+        return True
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
 
 
 def video_info(path: str | Path) -> VideoInfo:
@@ -436,3 +487,117 @@ def sha256_file(path: str | Path) -> str:
         for chunk in iter(lambda: fh.read(1024 * 1024), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def check_video_background_stability(
+    video_path: str | Path,
+    *,
+    background_preset: str | None = None,
+    has_custom_background: bool = False,
+    patch_size: int = 40,
+) -> dict:
+    """Inspect corner RGB means across sampled frames (0, 1, mid, n-2, n-1) to detect mid-clip background jumps.
+
+    Catches I2V failure modes where frame 0 and frame n-1 stay locked to a pure-black `#000000` anchor
+    while middle frames flash to a bright gray/white studio wall.
+    Returns `status="SKIPPED"` cleanly for unreadable or mock non-video fixtures.
+    """
+    target = Path(video_path)
+    if not target.is_file() or target.stat().st_size < 256:
+        return {"status": "SKIPPED", "reason": "unreadable_or_mock_video"}
+
+    cap = cv2.VideoCapture(str(target))
+    if not cap.isOpened():
+        return {"status": "SKIPPED", "reason": "unreadable_or_mock_video"}
+
+    frames_rgb_means: list[tuple[int, np.ndarray]] = []
+    try:
+        total_hint = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        raw_frames: dict[int, np.ndarray] = {}
+        idx = 0
+        # Read sequentially for exact frame indexing (avoids H.264 seek inaccuracies on short clips).
+        # Keep only the candidate boundary/middle frames in memory via rolling buffer when total_hint <= 0.
+        if total_hint >= 2:
+            wanted = {0, min(1, total_hint - 1), total_hint // 2, max(0, total_hint - 2), total_hint - 1}
+        else:
+            wanted = None
+
+        all_corner_means: list[np.ndarray] = []
+        while True:
+            ok, frame = cap.read()
+            if not ok or frame is None:
+                break
+            if wanted is None or idx in wanted or idx >= max(0, total_hint - 3):
+                h, w = frame.shape[:2]
+                ph = min(patch_size, max(1, h // 4))
+                pw = min(patch_size, max(1, w // 4))
+                corners = np.concatenate(
+                    [
+                        frame[:ph, :pw].reshape(-1, 3),
+                        frame[:ph, -pw:].reshape(-1, 3),
+                        frame[-ph:, :pw].reshape(-1, 3),
+                        frame[-ph:, -pw:].reshape(-1, 3),
+                    ],
+                    axis=0,
+                )
+                rgb_mean = corners[:, ::-1].astype(np.float32).mean(axis=0)
+                if wanted is None:
+                    all_corner_means.append(rgb_mean)
+                else:
+                    raw_frames[idx] = rgb_mean
+            idx += 1
+        total_read = idx
+    finally:
+        cap.release()
+
+    if total_read < 2:
+        return {"status": "SKIPPED", "reason": "too_few_frames", "frame_count": total_read}
+
+    sample_indices = sorted({0, min(1, total_read - 1), total_read // 2, max(0, total_read - 2), total_read - 1})
+    if wanted is None:
+        frames_rgb_means = [(i, all_corner_means[i]) for i in sample_indices if i < len(all_corner_means)]
+    else:
+        frames_rgb_means = [(i, raw_frames[i]) for i in sample_indices if i in raw_frames]
+
+    if not frames_rgb_means or frames_rgb_means[0][0] != 0:
+        return {"status": "SKIPPED", "reason": "missing_frame0", "frame_count": total_read}
+
+    f0_rgb = frames_rgb_means[0][1]
+    sampled_report: list[dict] = []
+    max_corner_jump = 0.0
+    mid_max_channel_mean = 0.0
+    has_mid = False
+    for f_idx, rgb in frames_rgb_means:
+        jump = float(np.abs(rgb - f0_rgb).max())
+        if jump > max_corner_jump:
+            max_corner_jump = jump
+        if 0 < f_idx < total_read - 1:
+            has_mid = True
+            mid_max_channel_mean = max(mid_max_channel_mean, float(rgb.max()))
+        sampled_report.append(
+            {
+                "frame": int(f_idx),
+                "corner_mean_rgb": [round(float(c), 2) for c in rgb],
+                "jump_from_frame0": round(jump, 2),
+            }
+        )
+    if not has_mid:
+        mid_max_channel_mean = max(float(rgb.max()) for _, rgb in frames_rgb_means)
+
+    is_pure_black = (not has_custom_background) and background_preset == "hologram_pure_black"
+    if max_corner_jump > 45.0 or (is_pure_black and mid_max_channel_mean > 45.0):
+        status = "FAIL"
+    elif max_corner_jump > 20.0 or (is_pure_black and mid_max_channel_mean > 20.0):
+        status = "WARN"
+    else:
+        status = "PASS"
+
+    return {
+        "status": status,
+        "background_preset": "custom_background" if has_custom_background else background_preset,
+        "frame_count": total_read,
+        "frame0_corner_mean_rgb": [round(float(c), 2) for c in f0_rgb],
+        "max_corner_jump": round(max_corner_jump, 2),
+        "mid_max_channel_mean": round(mid_max_channel_mean, 2),
+        "sampled_frames": sampled_report,
+    }

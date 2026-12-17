@@ -10,7 +10,7 @@ import click
 from . import __version__
 from .adapter import export_adapter, verify_adapter
 from .bake import bake_pack
-from .errors import AvatarPackError
+from .errors import AvatarPackError, InputError
 from .mannequin import (
     DEFAULT_MANNEQUIN_FRAMES,
     DEFAULT_MANNEQUIN_HEIGHT,
@@ -21,8 +21,21 @@ from .mannequin import (
 )
 from .pipeline import Pipeline
 from .precheck import precheck_anchor, precheck_photo, precheck_source_photo, precheck_state_image
+from .presets import list_presets
 from .prompts import build_anchor_prompt_plan, load_prompts
-from .spec import ProjectSpec, SUPPORTED_ENGINES, load_spec
+from .scenes import (
+    DEFAULT_ANCHOR_POSE,
+    DEFAULT_SCENE_PRESET,
+    SUPPORTED_ANCHOR_POSES,
+    list_scene_presets,
+)
+from .spec import (
+    BACKGROUND_PRESETS,
+    DEFAULT_BACKGROUND_PRESET,
+    ProjectSpec,
+    SUPPORTED_ENGINES,
+    load_spec,
+)
 from .verify import verify_pack
 
 
@@ -68,8 +81,10 @@ def main() -> None:
 @click.option("--mode", type=click.Choice(["source", "photo", "anchor", "state"]), default="photo")
 @click.option("--state", default="idle", help="state id for --mode state")
 @click.option("--skip-cv", is_flag=True, help="skip optional MediaPipe face/hand checks")
-def precheck(image: str, mode: str, state: str, skip_cv: bool) -> None:
+@click.option("--json", "as_json", is_flag=True, help="emit machine-readable JSON (default output is already JSON)")
+def precheck(image: str, mode: str, state: str, skip_cv: bool, as_json: bool) -> None:
     """Precheck a raw source photo (--mode source), 9:16 portrait photo, anchor image, or state keyframe."""
+    _ = as_json
 
     @_guard
     def _run():
@@ -89,10 +104,25 @@ def precheck(image: str, mode: str, state: str, skip_cv: bool) -> None:
 @main.command("anchor-prompt")
 @click.option("--spec", "spec_path", default=None, type=click.Path(exists=True, dir_okay=False), help="optional project spec YAML/JSON")
 @click.option("--source-photo", default=None, type=click.Path(dir_okay=False), help="raw portrait photo path (Image 1)")
-@click.option("--background-image", default=None, type=click.Path(dir_okay=False), help="optional custom background image path (Image 2)")
+@click.option("--background-image", default=None, type=click.Path(dir_okay=False), help="optional custom background image path")
 @click.option("--anchor-image", default=None, type=click.Path(dir_okay=False), help="optional already-compliant 9:16 anchor image path")
 @click.option("--framing", type=click.Choice(["half_body", "full_body"]), default=None, help="target framing (default: half_body)")
+@click.option("--portrait-finish", type=click.Choice(["natural", "showroom"]), default=None)
+@click.option(
+    "--background-preset",
+    type=click.Choice(BACKGROUND_PRESETS),
+    default=None,
+    help=f"Step 0 background preset when no background_image is provided (default: {DEFAULT_BACKGROUND_PRESET})",
+)
 @click.option("--anchor-mode", type=click.Choice(["auto", "upload", "generate"]), default=None, help="Step 0 routing mode (auto | upload | generate)")
+@click.option("--scene-preset", default=None, help=f"pluggable scene preset id (default in spec: {DEFAULT_SCENE_PRESET})")
+@click.option("--anchor-pose", type=click.Choice(SUPPORTED_ANCHOR_POSES), default=None, help=f"standing pose tier for scene preset (default: {DEFAULT_ANCHOR_POSE})")
+@click.option(
+    "--use-standard-template/--no-standard-template",
+    "use_standard_template",
+    default=None,
+    help="mount built-in royalty-free scene standard_template.jpg as Image 2 for full_body generation",
+)
 @click.option("--json", "as_json", is_flag=True, help="emit machine-readable JSON")
 def anchor_prompt_cmd(
     spec_path: str | None,
@@ -100,7 +130,12 @@ def anchor_prompt_cmd(
     background_image: str | None,
     anchor_image: str | None,
     framing: str | None,
+    portrait_finish: str | None,
+    background_preset: str | None,
     anchor_mode: str | None,
+    scene_preset: str | None,
+    anchor_pose: str | None,
+    use_standard_template: bool | None,
     as_json: bool,
 ) -> None:
     """Emit deterministic Step 0 anchor-preparation routing, reference order, and fixed prompts."""
@@ -122,10 +157,26 @@ def anchor_prompt_cmd(
             else (str(spec.provider.anchor_image) if spec and spec.provider.anchor_image else None)
         )
         resolved_framing = framing or (spec.framing if spec else "half_body")
+        resolved_bg_preset = background_preset or (
+            spec.background_preset if spec else DEFAULT_BACKGROUND_PRESET
+        )
         resolved_requested_mode = anchor_mode or (spec.anchor_mode if spec else "auto")
+        resolved_scene_preset = scene_preset or (spec.scene_preset if spec else DEFAULT_SCENE_PRESET)
+        resolved_anchor_pose = anchor_pose or (spec.anchor_pose if spec else DEFAULT_ANCHOR_POSE)
+        if use_standard_template is not None:
+            resolved_use_tpl = use_standard_template
+        elif spec is not None:
+            resolved_use_tpl = spec.use_standard_template
+        else:
+            # Standalone CLI without --spec enables scene template when scene/pose options are explicitly passed.
+            resolved_use_tpl = bool(scene_preset is not None or anchor_pose is not None)
+        provider_kind = spec.effective_image_provider_config.kind if spec else None
+        use_relight = spec.use_relight_backdrop if spec else None
         width = spec.width if spec else 1080
         height = spec.height if spec else 1920
 
+        if portrait_finish and not (spec and spec.uses_dashscope_anchor):
+            raise InputError("--portrait-finish requires the guided DashScope Qwen reference-edit spec")
         plan = build_anchor_prompt_plan(
             prompts,
             anchor_mode=resolved_requested_mode,  # type: ignore[arg-type]
@@ -133,6 +184,13 @@ def anchor_prompt_cmd(
             background_image=resolved_bg,
             anchor_image=resolved_anchor_img,
             framing=resolved_framing,  # type: ignore[arg-type]
+            dashscope_finish=(portrait_finish or spec.portrait_finish) if spec and spec.uses_dashscope_anchor else None,
+            background_preset=resolved_bg_preset,  # type: ignore[arg-type]
+            scene_preset=resolved_scene_preset,
+            anchor_pose=resolved_anchor_pose,  # type: ignore[arg-type]
+            use_standard_template=resolved_use_tpl,
+            provider_kind=provider_kind,
+            use_relight_backdrop=use_relight,
             width=width,
             height=height,
         )
@@ -144,7 +202,11 @@ def anchor_prompt_cmd(
         lines = [
             "=== TalkAlive Step 0: Anchor Preparation Plan ===",
             f"anchor_mode: {plan['anchor_mode']} (requested: {plan['requested_anchor_mode']})",
-            f"background_mode: {plan['background_mode']}",
+            *([f"scene_preset: {plan['scene_preset']} | anchor_pose: {plan['anchor_pose']} | use_standard_template: {plan['use_standard_template']}"]
+              if plan.get("use_standard_template") else []),
+            *([f"portrait_finish: {plan['portrait_finish']}", f"generation_parameters: {plan['generation_parameters']}"]
+              if "generation_parameters" in plan else []),
+            f"background_mode: {plan['background_mode']} (preset: {plan['background_preset']})",
             f"framing: {plan['framing']} ({plan['aspect_ratio']}, {width}x{height}) — {fspec['label']}",
             (
                 f"framing_spec: height_coverage={fspec['height_coverage']}, "
@@ -175,6 +237,57 @@ def anchor_prompt_cmd(
     _run()
 
 
+@main.command("scenes")
+@click.option("--json", "as_json", is_flag=True, help="emit machine-readable JSON")
+def scenes_cmd(as_json: bool) -> None:
+    """List pluggable Step 0 scene preset packages and supported poses."""
+
+    @_guard
+    def _run():
+        items = list_scene_presets()
+        if as_json:
+            _emit({"status": "PASS", "scenes": items}, 0)
+            return
+        lines = ["=== TalkAlive avatar-pack Scene Presets ==="]
+        for item in items:
+            poses_str = ", ".join(p["id"] for p in item.get("poses") or [])
+            lines.append(
+                f"- {item['id']} ({item['name_zh']} / {item['name_en']}) | "
+                f"default_framing={item['default_framing']} | "
+                f"default_bg={item['default_background']} | poses=[{poses_str}]"
+            )
+            lines.append(f"  template: {item['standard_template_path']}")
+        click.echo("\n".join(lines))
+
+    _run()
+
+
+@main.command("presets")
+@click.option("--json", "as_json", is_flag=True, help="emit machine-readable JSON")
+def presets_cmd(as_json: bool) -> None:
+    """List built-in provider presets and their verification status (verified | experimental)."""
+
+    @_guard
+    def _run():
+        items = list_presets()
+        if as_json:
+            _emit({"status": "PASS", "presets": items}, 0)
+            return
+        lines = ["=== TalkAlive avatar-pack Presets ==="]
+        for item in items:
+            lines.append(
+                f"- {item['id']} [{item['status']}] | "
+                f"image={item.get('image_model') or '-'} | "
+                f"video={item.get('video_model') or '-'} | "
+                f"duration={item.get('duration')}s | frames={item.get('frames')} | "
+                f"example={item.get('example_spec')}"
+            )
+            lines.append(f"  {item.get('notes', '')}")
+        click.echo("\n".join(lines))
+
+    _run()
+
+
 @main.command()
 @click.option("--spec", "spec_path", required=True, type=click.Path(exists=True, dir_okay=False))
 @click.option("--output-dir", default=None, type=click.Path(file_okay=False))
@@ -182,7 +295,10 @@ def anchor_prompt_cmd(
 @click.option("--only-states", default=None)
 @click.option("--dry-run", is_flag=True)
 @click.option("--check-cv", is_flag=True, help="enable optional MediaPipe face/mouth CV checks on Step 0 anchor")
+@click.option("--confirm-brief", is_flag=True, help="agent_goal only: user approved the complete brief for one anchor")
 @click.option("--confirm-anchor", is_flag=True, help="mark Step 0 anchor facial review as confirmed")
+@click.option("--generate-state-images", is_flag=True, help="also generate 9 per-state keyframes (default: Step 0 anchor only)")
+@click.option("--max-cost-usd", default=None, type=float, help="hard budget ceiling in USD before remote image calls")
 def images(
     spec_path: str,
     output_dir: str | None,
@@ -190,9 +306,12 @@ def images(
     only_states: str | None,
     dry_run: bool,
     check_cv: bool,
+    confirm_brief: bool,
     confirm_anchor: bool,
+    generate_state_images: bool,
+    max_cost_usd: float | None,
 ) -> None:
-    """Prepare Step 0 anchor and generate/import 9 state keyframes via configured VideoGenProvider."""
+    """Prepare Step 0 anchor (default: anchor-only) via configured VideoGenProvider."""
 
     @_guard
     def _run():
@@ -202,7 +321,10 @@ def images(
             only_states=_states(only_states),
             dry_run=dry_run,
             skip_cv=not check_cv,
+            confirm_brief=confirm_brief,
             confirm_anchor=confirm_anchor,
+            generate_state_images=generate_state_images,
+            max_cost_usd=max_cost_usd,
         )
         _emit(report, 0 if report.get("status") in {"PASS", "DRY_RUN", "AWAITING_ANCHOR_REVIEW"} else 3)
 
@@ -216,6 +338,8 @@ def images(
 @click.option("--only-states", default=None)
 @click.option("--dry-run", is_flag=True)
 @click.option("--confirm-anchor", is_flag=True, help="confirm Step 0 anchor facial review before 9-state video generation")
+@click.option("--confirm-sample", is_flag=True, help="agent_goal=pack only: user approved the welcome sample")
+@click.option("--max-cost-usd", default=None, type=float, help="hard budget ceiling in USD before remote video calls")
 def videos(
     spec_path: str,
     output_dir: str | None,
@@ -223,6 +347,8 @@ def videos(
     only_states: str | None,
     dry_run: bool,
     confirm_anchor: bool,
+    confirm_sample: bool,
+    max_cost_usd: float | None,
 ) -> None:
     """Generate or import 9-state start-end-locked I2V clips via configured VideoGenProvider."""
 
@@ -234,8 +360,10 @@ def videos(
             only_states=_states(only_states),
             dry_run=dry_run,
             confirm_anchor=confirm_anchor,
+            confirm_sample=confirm_sample,
+            max_cost_usd=max_cost_usd,
         )
-        _emit(report, 0 if report.get("status") in {"PASS", "DRY_RUN"} else 3)
+        _emit(report, 0 if report.get("status") in {"PASS", "DRY_RUN", "AWAITING_SAMPLE_REVIEW"} else 3)
 
     _run()
 

@@ -1,0 +1,36 @@
+# TalkAlive avatar-pack — Google Gemini API Preset (Overseas Flagship Default)
+# Status: experimental (until full 9-state real-run verification)
+# Auth (Recommended): export GEMINI_API_KEY="AIza..."  (Google AI Studio Paid Tier: single key for image + video)
+# Auth (Enterprise): set backend: "vertex_adc" + vertex_project + GCP ADC/Service Account
+# Note: VERTEX_API_KEY (Vertex Express Mode) supports Step 0 image ONLY and is blocked before Step 1 video.
+
+schema_version: "1.0"
+character_id: "my_avatar_gemini"
+preset: "google_gemini"
+anchor_mode: "generate"
+source_photo: "./source_photo.jpg"
+# background_image: "./custom_bg.jpg"   # optional custom background (Image 2)
+output_root: "./dist"
+framing: "half_body"
+background_preset: "hologram_pure_black"  # hologram_pure_black (default #000000) | hologram_dark | studio_light
+review: true
+max_cost_usd: 10.0
+
+provider:
+  kind: "google_gemini"
+  backend: "ai_studio"                  # ai_studio (default) | vertex_adc | vertex_express (image-only)
+  api_key_env: "GEMINI_API_KEY"
+  # vertex_project: "your-gcp-project"  # required only for backend: vertex_adc
+  # vertex_location: "global"
+  # Step 0 image flagship (2K 9:16 -> local LANCZOS4 downsample to 1080x1920)
+  # Alternatives: gemini-3-pro-image, gemini-3.1-flash-image
+  image_model: "gemini-nano-banana-3"
+  image_size: "2K"
+  # Step 1 video flagship (4s 1080p Interactions API)
+  video_model: "gemini-omni-1.2-flash"
+  resolution: "1080P"
+  duration: 4
+
+bake:
+  engine: "musetalk"
+  worker_root: "../../backends/livetalking"
