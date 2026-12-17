@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from pathlib import Path
 from unittest import mock
@@ -36,12 +37,18 @@ from avatar_pack.verify import verify_pack
 REPO_ROOT = Path(__file__).resolve().parent.parent
 EXAMPLE_YAML = REPO_ROOT / "skills/avatar-pack/examples/project.aliyun_stylized_3d.yaml"
 
-XIAOYU_DIR = Path(
-    "/Users/dejavu/.openmausbot/task-workspaces/d3802675-f1f7-46e7-aa71-01dba3fa4c9a"
-    "/11cce6e0-3e9f-44de-b8d1-0a325c7a7534/xiaoyu_3d_test"
+_SAMPLE_DIR_ENV = os.environ.get("TALKALIVE_STYLIZED_3D_SAMPLE_DIR", "").strip()
+SAMPLE_3D_DIR = Path(_SAMPLE_DIR_ENV) if _SAMPLE_DIR_ENV else None
+SAMPLE_3D_ANCHOR_RAW = (
+    (SAMPLE_3D_DIR / os.environ.get("TALKALIVE_STYLIZED_3D_ANCHOR_FILE", "anchor_raw.png"))
+    if SAMPLE_3D_DIR
+    else None
 )
-XIAOYU_ANCHOR_RAW = XIAOYU_DIR / "xiaoyu_anchor_raw.png"
-XIAOYU_EXPLAIN_RAW = XIAOYU_DIR / "xiaoyu_explain_raw.mp4"
+SAMPLE_3D_EXPLAIN_RAW = (
+    (SAMPLE_3D_DIR / os.environ.get("TALKALIVE_STYLIZED_3D_VIDEO_FILE", "explain_raw.mp4"))
+    if SAMPLE_3D_DIR
+    else None
+)
 
 
 def _make_synthetic_subject(path: Path, *, width: int = 1080, height: int = 1920, subj_w: int = 760, subj_h: int = 1700, bg: int = 0) -> Path:
@@ -74,7 +81,7 @@ def test_spec_defaults_and_compatibility() -> None:
         ProjectSpec(character_id="demo_real", fps=30)
 
     # Stylized 3D 4s defaults -> 30fps, 120 frames, animated_talk, no lip sync
-    s4 = ProjectSpec(character_id="xiaoyu", avatar_style="stylized_3d")
+    s4 = ProjectSpec(character_id="mascot_3d", avatar_style="stylized_3d")
     assert s4.avatar_style == "stylized_3d"
     assert s4.effective_lip_mode == "animated_talk"
     assert s4.lip_sync_required is False
@@ -85,7 +92,7 @@ def test_spec_defaults_and_compatibility() -> None:
 
     # Stylized 3D 5s -> 150 frames
     s5 = ProjectSpec(
-        character_id="xiaoyu",
+        character_id="mascot_3d",
         avatar_style="stylized_3d",
         provider={"kind": "aliyun_dashscope", "video_model": "wan2.2-kf2v-flash"},
     )
@@ -93,18 +100,18 @@ def test_spec_defaults_and_compatibility() -> None:
     assert s5.frames == 150
 
     # Explicit closed_lips override flips lip_sync_required to True
-    s_closed = ProjectSpec(character_id="xiaoyu", avatar_style="stylized_3d", lip_mode="closed_lips")
+    s_closed = ProjectSpec(character_id="mascot_3d", avatar_style="stylized_3d", lip_mode="closed_lips")
     assert s_closed.effective_lip_mode == "closed_lips"
     assert s_closed.lip_sync_required is True
 
     # Explicit fps=24 allowed in stylized_3d
-    s24 = ProjectSpec(character_id="xiaoyu", avatar_style="stylized_3d", fps=24)
+    s24 = ProjectSpec(character_id="mascot_3d", avatar_style="stylized_3d", fps=24)
     assert s24.fps == 24
     assert s24.frames == 96
 
     # Invalid fps rejected
     with pytest.raises(ValueError, match="24 or 30"):
-        ProjectSpec(character_id="xiaoyu", avatar_style="stylized_3d", fps=60)
+        ProjectSpec(character_id="mascot_3d", avatar_style="stylized_3d", fps=60)
 
 
 def test_example_yaml_loads_cleanly() -> None:
@@ -344,14 +351,20 @@ def test_pipeline_build_30fps_stylized_3d_and_manifest(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(
-    not (XIAOYU_ANCHOR_RAW.is_file() and XIAOYU_EXPLAIN_RAW.is_file()),
-    reason="local real Xiaoyu 3D assets not present",
+    not (
+        SAMPLE_3D_ANCHOR_RAW is not None
+        and SAMPLE_3D_EXPLAIN_RAW is not None
+        and SAMPLE_3D_ANCHOR_RAW.is_file()
+        and SAMPLE_3D_EXPLAIN_RAW.is_file()
+    ),
+    reason="optional local stylized_3d real sample assets not configured via TALKALIVE_STYLIZED_3D_SAMPLE_DIR",
 )
-def test_real_xiaoyu_offline_regression(tmp_path: Path) -> None:
+def test_real_stylized_3d_sample_offline_regression(tmp_path: Path) -> None:
+    assert SAMPLE_3D_ANCHOR_RAW is not None and SAMPLE_3D_EXPLAIN_RAW is not None
     # 1. Anchor Tier A safe box
-    anchor_out = tmp_path / "xiaoyu_anchor_tier_a.png"
+    anchor_out = tmp_path / "sample_3d_anchor_tier_a.png"
     meta = postprocess_hologram_anchor(
-        XIAOYU_ANCHOR_RAW,
+        SAMPLE_3D_ANCHOR_RAW,
         anchor_out,
         framing="full_body",
         background_preset="hologram_pure_black",
@@ -366,14 +379,14 @@ def test_real_xiaoyu_offline_regression(tmp_path: Path) -> None:
     assert meta["corner_max_rgb"] == [0, 0, 0]
 
     # 2. 30fps zero-drop normalize + seamlock + background + tail + verify_pack
-    pack_dir = tmp_path / "xiaoyu_v1"
+    pack_dir = tmp_path / "sample_3d_v1"
     (pack_dir / "anchors").mkdir(parents=True)
     (pack_dir / "clips").mkdir(parents=True)
     common_anchor = pack_dir / "anchors" / "common_anchor.png"
     shutil.copy2(anchor_out, common_anchor)
 
     norm = tmp_path / "explain_norm.mp4"
-    normalize_video(XIAOYU_EXPLAIN_RAW, norm, frames=120, fps=30, width=1080, height=1920, preset="veryfast")
+    normalize_video(SAMPLE_3D_EXPLAIN_RAW, norm, frames=120, fps=30, width=1080, height=1920, preset="veryfast")
     norm_info = video_info(norm)
     assert (norm_info.fps_num, norm_info.fps_den) == (30, 1)
     assert norm_info.nb_frames == 120
@@ -397,11 +410,11 @@ def test_real_xiaoyu_offline_regression(tmp_path: Path) -> None:
 
     # Full 9-state 30fps verify_pack with symlinks to avoid duplicating 1080p clips
     for st in STATE_ORDER:
-        (pack_dir / "clips" / f"xiaoyu_{st}.mp4").symlink_to(locked)
+        (pack_dir / "clips" / f"sample3d_{st}.mp4").symlink_to(locked)
     qa = verify_pack(
         pack_dir,
         anchor_path=common_anchor,
-        prefix="xiaoyu",
+        prefix="sample3d",
         frames=120,
         width=1080,
         height=1920,

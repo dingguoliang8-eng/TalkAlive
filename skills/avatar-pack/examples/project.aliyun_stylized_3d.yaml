@@ -10,7 +10,7 @@
 # Auth: export DASHSCOPE_API_KEY="sk-..."
 
 schema_version: "1.0"
-character_id: "xiaoyu_3d"
+character_id: "mascot_3d"
 avatar_style: "stylized_3d"               # realistic (默认真人写实) | stylized_3d (3D 卡通 / 潮玩 IP)
 lip_mode: "auto"                          # auto (stylized_3d -> animated_talk) | animated_talk | closed_lips
 preset: "aliyun_dashscope"
