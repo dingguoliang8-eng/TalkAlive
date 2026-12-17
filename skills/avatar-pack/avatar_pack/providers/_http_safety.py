@@ -12,7 +12,7 @@ from tempfile import NamedTemporaryFile
 
 import aiohttp
 from aiohttp.resolver import AsyncResolver
-from PIL import Image
+from PIL import Image, ImageOps
 from yarl import URL
 
 from ..errors import InputError, RuntimeFailure
@@ -219,6 +219,7 @@ def encode_rgb_bytes(
     *,
     max_bytes: int = DEFAULT_MAX_DATA_URI_BYTES,
     jpeg_quality: int = 95,
+    orient: bool = False,
 ) -> tuple[str, bytes]:
     """Load an image in memory, strip any Alpha channel to 3-channel RGB, and encode.
 
@@ -231,6 +232,8 @@ def encode_rgb_bytes(
         raise InputError(f"image file not found: {src}")
     try:
         with Image.open(src) as img:
+            if orient:
+                img = ImageOps.exif_transpose(img)
             if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
                 rgba = img.convert("RGBA")
                 bg = Image.new("RGB", rgba.size, (255, 255, 255))
@@ -257,8 +260,9 @@ def encode_rgb_data_uri(
     *,
     max_bytes: int = DEFAULT_MAX_DATA_URI_BYTES,
     jpeg_quality: int = 95,
+    orient: bool = False,
 ) -> str:
     """Encode a local image file as a 3-channel RGB data URI (auto-JPEG q95 over 7 MB)."""
-    mime, raw = encode_rgb_bytes(path, max_bytes=max_bytes, jpeg_quality=jpeg_quality)
+    mime, raw = encode_rgb_bytes(path, max_bytes=max_bytes, jpeg_quality=jpeg_quality, orient=orient)
     b64 = base64.b64encode(raw).decode("ascii")
     return f"data:{mime};base64,{b64}"

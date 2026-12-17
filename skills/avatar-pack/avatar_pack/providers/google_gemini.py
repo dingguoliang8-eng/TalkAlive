@@ -12,6 +12,7 @@ import aiohttp
 import cv2
 import numpy as np
 
+from ..anchor import postprocess_hologram_anchor
 from ..errors import InputError, RuntimeFailure
 from ..jobs import JobLedger
 from ..spec import SUPPORTED_GEMINI_IMAGE_MODELS
@@ -449,10 +450,28 @@ class GoogleGeminiProvider:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         width = int(kwargs.get("width", self.width))
         height = int(kwargs.get("height", self.height))
-        return asyncio.run(self._generate_image(body, out_file, width, height))
+        return asyncio.run(
+            self._generate_image(
+                body,
+                out_file,
+                width,
+                height,
+                framing=str(kwargs.get("framing") or ""),
+                background_preset=str(kwargs.get("background_preset") or ""),
+                use_standard_template=bool(kwargs.get("use_standard_template", False)),
+            )
+        )
 
     async def _generate_image(
-        self, body: bytes, out_file: Path, width: int, height: int
+        self,
+        body: bytes,
+        out_file: Path,
+        width: int,
+        height: int,
+        *,
+        framing: str = "",
+        background_preset: str = "",
+        use_standard_template: bool = False,
     ) -> dict[str, Any]:
         deadline = asyncio.get_running_loop().time() + self.timeout_seconds
         url = self._image_endpoint()
@@ -474,14 +493,39 @@ class GoogleGeminiProvider:
             await resolver.close()
 
         raw_img = self._extract_image_bytes(resp)
-        _decode_and_downsample_lanczos(raw_img, out_file, width, height)
-        return {
+        postprocess_meta: dict[str, Any] | None = None
+        if use_standard_template and (
+            background_preset in {"hologram_pure_black", "hologram_dark"}
+            or (background_preset == "studio_white" and framing == "full_body")
+        ):
+            arr = np.frombuffer(raw_img, dtype=np.uint8)
+            img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+            if img is None:
+                raise RuntimeFailure("google_gemini returned invalid image bytes")
+            master_path = out_file.with_name("anchor_master.png")
+            master_path.parent.mkdir(parents=True, exist_ok=True)
+            if not cv2.imwrite(str(master_path), img, [cv2.IMWRITE_PNG_COMPRESSION, 3]):
+                raise RuntimeFailure(f"google_gemini failed to write master image to {master_path}")
+            postprocess_meta = postprocess_hologram_anchor(
+                master_path,
+                out_file,
+                framing=framing,
+                background_preset=background_preset,
+                width=width,
+                height=height,
+            )
+        else:
+            _decode_and_downsample_lanczos(raw_img, out_file, width, height)
+        result: dict[str, Any] = {
             "ok": True,
             "provider": self.name,
             "backend": self.resolve_backend(),
             "model": self.image_model,
             "path": str(out_file),
         }
+        if postprocess_meta is not None:
+            result["postprocess"] = postprocess_meta
+        return result
 
     def generate_video(
         self,

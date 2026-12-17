@@ -31,4 +31,10 @@ where = ["."]
 include = ["avatar_pack*"]
 
 [tool.setuptools.package-data]
-avatar_pack = ["resources/*.json"]
+avatar_pack = [
+    "resources/*.json",
+    "resources/scenes/**/*",
+    "resources/scenes/*/*.json",
+    "resources/scenes/*/*.jpg",
+    "resources/scenes/*/*.png",
+]

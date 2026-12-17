@@ -126,6 +126,31 @@ def test_stage_images_defaults_to_anchor_only_single_call(tmp_path: Path):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("size", [(640, 960), (720, 720), (1024, 576)])
+def test_anchor_reference_provider_inputs(tmp_path, size):
+    photo = _write_png(tmp_path / "source.png", *size)
+    background = _write_png(tmp_path / "scene.png", 320, 400)
+    prompt = anchor_prompt(load_prompts(), framing="full_body", has_background_image=True)
+    refs = [photo, background]
+    google = GoogleGeminiProvider().build_image_payload(prompt, refs)
+    aliyun = AliyunDashScopeProvider().build_image_payload(prompt, refs)
+    parts = google["contents"][0]["parts"]
+    content = aliyun["input"]["messages"][0]["content"]
+    assert len(parts) == len(content) == 3
+    assert parts[-1] == content[-1] == {"text": prompt}
+    for index, expected in enumerate((size, (320, 400))):
+        for encoded in (parts[index]["inlineData"]["data"], content[index]["image"].split(",", 1)[1]):
+            with Image.open(io.BytesIO(base64.b64decode(encoded))) as image:
+                assert image.size == expected
+
+
+def test_anchor_reference_legacy_override():
+    prompts = load_prompts()
+    prompts["anchor"]["background_presets"]["hologram_pure_black"] = "Legacy {{FRAMING_SPEC}}"
+    prompts["anchor"]["framing_specs"]["full_body"]["prompt_fragment"] = "framing."
+    assert anchor_prompt(prompts, framing="full_body") == "Legacy framing."
+
+
 def test_dashscope_prompt_compilation_length_and_boss_v3_relighting():
     prompts = load_prompts()
 
@@ -683,6 +708,7 @@ def test_presets_gflow_aliases_and_dashscope_default_image_model():
     assert by_id["aliyun_dashscope"]["image_model"] == "qwen-image-3.0-pro"
     assert "wan2.7-image-pro" in by_id["aliyun_dashscope"]["supported_image_models"]
     assert by_id["google_gflow"]["supported_image_models"] == [
+        "nano3",
         "nano2",
         "nano-2.1",
         "nano-pro",
@@ -1038,3 +1064,15 @@ def test_static_privacy_and_secret_sanitization_scan():
             match = pat.search(text)
             assert match is None, f"Forbidden secret/private pattern {pat.pattern!r} found in {path}: {match.group(0)!r}"
     assert scanned >= 20
+
+
+@pytest.mark.parametrize("state", ["welcome", "happy"])
+@pytest.mark.parametrize("provider", ["aliyun_dashscope", "google_gemini", "google_gflow"])
+def test_friendly_expression_keeps_lips_sealed(state, provider):
+    prompt, _ = compile_video_prompt(load_prompts(), state, provider_kind=provider)
+    if provider != "aliyun_dashscope":
+        assert "cheek lift" in prompt.lower()
+        return
+    assert "lips stay sealed" in prompt.lower()
+    assert "cheek lift" not in prompt.lower()
+    assert "eyes" in prompt.lower()

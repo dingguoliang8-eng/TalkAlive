@@ -82,7 +82,7 @@ PRESET_REGISTRY: dict[str, dict[str, Any]] = {
         "tier": "personal_subscription_adapter",
         "provider_kind": "google_gflow",
         "image_model": "nano2",
-        "supported_image_models": ["nano2", "nano-2.1", "nano-pro", "nano2-lite", "imagen4"],
+        "supported_image_models": ["nano3", "nano2", "nano-2.1", "nano-pro", "nano2-lite", "imagen4"],
         "video_model": "omni-1.2-flash",
         "supported_video_models": ["omni-1.2-flash"],
         "region": "intl",

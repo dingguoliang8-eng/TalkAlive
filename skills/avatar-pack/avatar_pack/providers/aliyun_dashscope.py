@@ -10,6 +10,10 @@ from typing import Any
 import aiohttp
 import cv2
 import numpy as np
+from PIL import Image
+
+from ..anchor import normalize_anchor_image, postprocess_hologram_anchor
+from ..dashscope_anchor import MODEL as ANCHOR_MODEL, generation_parameters
 
 from ..errors import InputError, RuntimeFailure
 from ..jobs import JobLedger
@@ -39,6 +43,7 @@ DASHSCOPE_ENDPOINTS: dict[str, str] = {
 DASHSCOPE_TRUSTED_SUFFIXES: tuple[str, ...] = ("aliyuncs.com", "alicdn.com")
 
 DASHSCOPE_IMAGE_PATH = "/api/v1/services/aigc/multimodal-generation/generation"
+DASHSCOPE_ASYNC_IMAGE_PATH = "/api/v1/services/aigc/image-generation/generation"
 DASHSCOPE_UNIFIED_VIDEO_PATH = "/api/v1/services/aigc/video-generation/video-synthesis"
 DASHSCOPE_LEGACY_KF2V_PATH = "/api/v1/services/aigc/image2video/video-synthesis"
 DASHSCOPE_TASK_QUERY_PREFIX = "/api/v1/tasks/"
@@ -187,9 +192,23 @@ class AliyunDashScopeProvider:
             )
         if not prompt.strip():
             raise InputError("aliyun_dashscope image prompt cannot be empty")
+        guided = kwargs.get("qwen_anchor", False)
+        if guided and (model != ANCHOR_MODEL or kwargs.get("state") != "anchor" or len(refs) not in (1, 2, 3)):
+            raise InputError("The Qwen portrait recipe requires 1 to 3 reference images")
         content: list[dict[str, Any]] = []
         for ref in refs:
-            content.append({"image": encode_rgb_data_uri(Path(ref))})
+            if guided:
+                try:
+                    with Image.open(ref) as photo:
+                        w, h = photo.size
+                        if max(w, h) > 8000 or max(w, h) > 10 * min(w, h):
+                            raise InputError("Qwen reference exceeds 8000 pixels per side or 10:1 aspect ratio")
+                except OSError:
+                    raise InputError("Cannot read Qwen reference image") from None
+            uri = encode_rgb_data_uri(Path(ref), orient=guided)
+            if guided and len(uri.partition(",")[2]) > 4 * ((10_000_000 + 2) // 3):
+                raise InputError("Encoded Qwen reference exceeds 10 MB. Reduce the image size.")
+            content.append({"image": uri})
         content.append({"text": prompt})
 
         width = int(kwargs.get("width", self.width))
@@ -199,6 +218,8 @@ class AliyunDashScopeProvider:
             "n": 1,
             "watermark": False,
         }
+        if guided:
+            parameters = generation_parameters()
         neg = kwargs.get("negative_prompt", self.negative_prompt)
         if neg and str(neg).strip():
             parameters["negative_prompt"] = str(neg).strip()
@@ -373,11 +394,35 @@ class AliyunDashScopeProvider:
         **kwargs: Any,
     ) -> dict[str, Any]:
         out_file = Path(out_file)
+        guided = bool(kwargs.get("qwen_anchor"))
+        jobs_ledger: JobLedger | None = kwargs.get("jobs_ledger")
+        job_key: str = str(kwargs.get("job_key") or f"image:{kwargs.get('state', out_file.stem)}")
+        force: bool = bool(kwargs.get("force", False))
+
+        resumed_task_id: str | None = None
+        if guided and jobs_ledger is not None and not force:
+            resumed_task_id = jobs_ledger.get_resumable_id(job_key, provider=self.name)
+
         payload = self.build_image_payload(prompt, refs, **kwargs)
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         width = int(kwargs.get("width", self.width))
         height = int(kwargs.get("height", self.height))
-        return asyncio.run(self._generate_image(payload["model"], body, out_file, width, height))
+        return asyncio.run(
+            self._generate_image(
+                payload["model"],
+                body,
+                out_file,
+                width,
+                height,
+                keep_master=guided,
+                async_image=guided,
+                jobs_ledger=jobs_ledger,
+                job_key=job_key,
+                resumed_task_id=resumed_task_id,
+                framing=str(kwargs.get("framing") or "full_body"),
+                background_preset=str(kwargs.get("background_preset") or ""),
+            )
+        )
 
     async def _generate_image(
         self,
@@ -386,8 +431,21 @@ class AliyunDashScopeProvider:
         out_file: Path,
         width: int,
         height: int,
+        *,
+        keep_master: bool = False,
+        async_image: bool = False,
+        jobs_ledger: JobLedger | None = None,
+        job_key: str = "image:anchor",
+        resumed_task_id: str | None = None,
+        framing: str = "full_body",
+        background_preset: str = "",
     ) -> dict[str, Any]:
+        target_path = out_file.with_name("anchor_master.png") if keep_master else out_file
         deadline = asyncio.get_running_loop().time() + self.timeout_seconds
+        polls = 0
+        task_id = resumed_task_id
+        resumed = bool(resumed_task_id)
+        last_status = "resuming" if resumed_task_id else "submitting"
         resolver = PublicResolver(trusted_suffixes=DASHSCOPE_TRUSTED_SUFFIXES)
         try:
             async with asyncio.timeout_at(deadline), aiohttp.ClientSession(
@@ -395,28 +453,128 @@ class AliyunDashScopeProvider:
                 trust_env=True,
                 cookie_jar=aiohttp.DummyCookieJar(),
             ) as session:
-                resp = await self._request_json(
-                    session,
-                    "POST",
-                    DASHSCOPE_IMAGE_PATH,
-                    data=body,
-                    deadline=deadline,
-                    async_enable=False,
-                )
-                image_url = self._extract_image_url(resp)
-                target = validate_download_target(image_url, provider_name=self.name)
-                await download_public_file(
-                    session, target, out_file, deadline=deadline, provider_name=self.name
-                )
+                if async_image:
+                    if not task_id:
+                        submit_resp = await self._request_json(
+                            session,
+                            "POST",
+                            DASHSCOPE_ASYNC_IMAGE_PATH,
+                            data=body,
+                            deadline=deadline,
+                            async_enable=True,
+                        )
+                        task_id = self._extract_task_id(submit_resp)
+                        if jobs_ledger is not None:
+                            jobs_ledger.record_submitted(
+                                job_key,
+                                provider=self.name,
+                                model=model,
+                                remote_id=task_id,
+                                endpoint=self.endpoint_url + DASHSCOPE_ASYNC_IMAGE_PATH,
+                            )
+                        last_status = "submitted"
+                    while True:
+                        polls += 1
+                        resp = await self._request_json(
+                            session,
+                            "GET",
+                            f"{DASHSCOPE_TASK_QUERY_PREFIX}{task_id}",
+                            deadline=deadline,
+                        )
+                        output = resp.get("output") if isinstance(resp.get("output"), dict) else resp
+                        status = str(output.get("task_status") or output.get("status") or "").strip().lower()
+                        if status in _SUCCESS_STATUSES:
+                            last_status = "downloading"
+                            image_url = self._extract_image_url(resp)
+                            target = validate_download_target(image_url, provider_name=self.name)
+                            await download_public_file(
+                                session, target, target_path, deadline=deadline, provider_name=self.name
+                            )
+                            if jobs_ledger is not None:
+                                jobs_ledger.record_completed(
+                                    job_key, out_file=str(target_path), remote_id=task_id
+                                )
+                            break
+                        if status in _FAILED_STATUSES:
+                            err_msg = sanitize_error_text(str(output.get("message") or f"status={status}"), max_len=240)
+                            if jobs_ledger is not None:
+                                jobs_ledger.record_failed(job_key, error=err_msg, remote_id=task_id)
+                            raise RuntimeFailure(f"aliyun_dashscope image task failed ({status}): {err_msg}")
+                        if status not in _PENDING_STATUSES:
+                            raise RuntimeFailure(
+                                f"aliyun_dashscope image poll returned unexpected status: {status!r}"
+                            )
+                        last_status = status
+                        await asyncio.sleep(
+                            min(self.poll_interval_seconds, max(0.05, deadline - asyncio.get_running_loop().time()))
+                        )
+                else:
+                    resp = await self._request_json(
+                        session,
+                        "POST",
+                        DASHSCOPE_IMAGE_PATH,
+                        data=body,
+                        deadline=deadline,
+                        async_enable=False,
+                    )
+                    image_url = self._extract_image_url(resp)
+                    target = validate_download_target(image_url, provider_name=self.name)
+                    await download_public_file(
+                        session, target, target_path, deadline=deadline, provider_name=self.name
+                    )
         except TimeoutError:
+            suffix = f" (last_status={last_status}, polls={polls}, task_id={task_id})" if async_image else ""
             raise RuntimeFailure(
-                f"aliyun_dashscope image generation timed out after {self.timeout_seconds}s"
+                f"aliyun_dashscope image generation timed out after {self.timeout_seconds}s{suffix}"
             ) from None
         finally:
             await resolver.close()
 
-        _normalize_image_file_lanczos(out_file, width, height)
+        extra: dict[str, Any] = {}
+        if async_image and task_id:
+            extra.update({"task_id": task_id, "resumed": resumed, "polls": polls})
+        if keep_master:
+            try:
+                with Image.open(target_path) as master:
+                    w, h = master.size
+                    master.verify()
+            except OSError:
+                raise RuntimeFailure("Unreadable Qwen master. Check the existing attempt before retrying.") from None
+            if w * h <= 2_250_000 or w < width or h < height or abs((w / h) / (9 / 16) - 1) > 0.01:
+                raise RuntimeFailure(f"Unexpected master {w}x{h}. Retained for review without upscaling or retrying.")
+            if background_preset in {"hologram_pure_black", "hologram_dark"} or (
+                background_preset == "studio_white" and framing == "full_body"
+            ):
+                pp_meta = postprocess_hologram_anchor(
+                    target_path,
+                    out_file,
+                    framing=framing,
+                    background_preset=background_preset,
+                    width=width,
+                    height=height,
+                )
+                extra["postprocess"] = pp_meta
+            else:
+                normalize_anchor_image(target_path, out_file, width=width, height=height)
+            extra.update({"master": str(target_path), "master_resolution": [w, h]})
+            usage = resp.get("usage")
+            if isinstance(usage, dict):
+                extra["usage"] = {
+                    k: usage[k]
+                    for k in (
+                        "input_image_count",
+                        "output_image_count",
+                        "output_width",
+                        "output_height",
+                        "input_image_type",
+                        "output_image_type",
+                    )
+                    if k in usage
+                }
+        else:
+            _normalize_image_file_lanczos(out_file, width, height)
         return {
+            **extra,
             "ok": True,
             "provider": self.name,
             "model": model,

@@ -6,9 +6,18 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
+from .dashscope_anchor import MODEL as DASHSCOPE_ANCHOR_MODEL
 from .errors import InputError
+from .scenes import DEFAULT_ANCHOR_POSE, DEFAULT_SCENE_PRESET, SUPPORTED_ANCHOR_POSES
+
+COMMON_SPEC_FIELD_TYPOS: dict[str, str] = {
+    "output_dir": "output_root",
+    "avatar_id": "character_id",
+    "profile": "gflow_profile",
+}
+
 
 STATE_ORDER = [
     "idle",
@@ -41,7 +50,7 @@ SPLICE_SEQUENCE = [
 
 SUPPORTED_ENGINES = ("musetalk", "quicktalk", "wav2lip")
 
-BACKGROUND_PRESETS = ("hologram_pure_black", "hologram_dark", "studio_light")
+BACKGROUND_PRESETS = ("hologram_pure_black", "hologram_dark", "studio_light", "studio_white")
 DEFAULT_BACKGROUND_PRESET = "hologram_pure_black"
 
 SUPPORTED_MINIMAX_MODELS = (
@@ -124,6 +133,8 @@ def is_vace_frame_count(frames: int) -> bool:
 
 class ProviderConfig(BaseModel):
     """Pluggable VideoGenProvider configuration (defaults to zero-cost local_import)."""
+
+    model_config = ConfigDict(extra="forbid")
 
     kind: Literal[
         "local_import",
@@ -261,6 +272,8 @@ class BakeConfig(BaseModel):
 
 
 class ProjectSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     schema_version: str = "1.0"
     character_id: str = "demo"
     preset: Literal[
@@ -270,7 +283,13 @@ class ProjectSpec(BaseModel):
         "minimax_h3",
         "local_import",
     ] | None = None
+    agent_goal: Literal["anchor", "sample", "pack"] | None = None
     anchor_mode: Literal["auto", "upload", "generate"] = "auto"
+    scene_preset: str = DEFAULT_SCENE_PRESET
+    anchor_pose: Literal["natural_hands", "folded_hands"] = DEFAULT_ANCHOR_POSE
+    use_standard_template: bool = True
+    use_relight_backdrop: bool | None = None
+    portrait_finish: Literal["natural", "showroom"] = "natural"
     source_photo: Path | None = None
     background_image: Path | None = None
     stage_background: Path | None = None
@@ -283,7 +302,7 @@ class ProjectSpec(BaseModel):
     states: list[str] = Field(default_factory=lambda: list(STATE_ORDER))
     max_attempts: int = 2
     framing: Literal["half_body", "full_body"] = "half_body"
-    background_preset: Literal["hologram_pure_black", "hologram_dark", "studio_light"] = (
+    background_preset: Literal["hologram_pure_black", "hologram_dark", "studio_light", "studio_white"] = (
         "hologram_pure_black"
     )
     review: bool = False
@@ -315,6 +334,14 @@ class ProjectSpec(BaseModel):
     def _valid_character_id(cls, value: str) -> str:
         return validate_character_id(value)
 
+    @field_validator("scene_preset")
+    @classmethod
+    def _valid_scene_preset(cls, value: str) -> str:
+        cleaned = str(value or "").strip()
+        if not re.fullmatch(r"[a-z][a-z0-9_]{1,63}", cleaned):
+            raise ValueError("scene_preset must match ^[a-z][a-z0-9_]{1,63}$")
+        return cleaned
+
     @field_validator("width", "height")
     @classmethod
     def _valid_dimension(cls, value: int) -> int:
@@ -337,6 +364,32 @@ class ProjectSpec(BaseModel):
         return value
 
     @model_validator(mode="after")
+    def _agent_brief(self) -> "ProjectSpec":
+        if self.agent_goal is None:
+            return self
+        if not self.review or self.anchor_mode == "auto" or "framing" not in self.model_fields_set:
+            raise ValueError("agent_goal requires review=true, explicit anchor_mode (upload/generate) and framing")
+        if self.uses_dashscope_anchor:
+            if "portrait_finish" not in self.model_fields_set:
+                raise ValueError("Choose portrait_finish=natural or showroom for the DashScope brief")
+            if self.width * 16 != self.height * 9 or self.width > 1530:
+                raise ValueError("DashScope working size must be 9:16 and no larger than 1530x2720")
+        has_preset = "background_preset" in self.model_fields_set
+        has_image = self.resolved_background_image is not None
+        anchor = self.effective_image_provider_config.anchor_image or self.provider.anchor_image
+        if self.anchor_mode == "upload":
+            if not (anchor or self.source_photo):
+                raise ValueError("upload requires an anchor image")
+            if has_preset or has_image or self.portrait_finish != "natural":
+                raise ValueError("upload keeps the original background and finish. Use generate to change them")
+        else:
+            if not self.source_photo or anchor:
+                raise ValueError("generate requires source_photo and no existing provider.anchor_image")
+            if has_preset == has_image:
+                raise ValueError("choose one background_preset or background_image for generation")
+        return self
+
+    @model_validator(mode="after")
     def _valid_states(self) -> "ProjectSpec":
         if self.states != STATE_ORDER:
             raise ValueError(f"states must be exactly {STATE_ORDER}")
@@ -354,6 +407,20 @@ class ProjectSpec(BaseModel):
         return self
 
     @property
+    def uses_dashscope_anchor(self) -> bool:
+        cfg = self.effective_image_provider_config
+        return bool(self.agent_goal and self.resolved_anchor_mode == "generate"
+                    and cfg.kind == "aliyun_dashscope" and cfg.image_model == DASHSCOPE_ANCHOR_MODEL)
+
+    @property
+    def uses_standard_template_anchor(self) -> bool:
+        return bool(
+            self.resolved_anchor_mode == "generate"
+            and self.framing in {"full_body", "half_body"}
+            and self.use_standard_template
+        )
+
+    @property
     def effective_image_provider_config(self) -> ProviderConfig:
         return self.image_provider if self.image_provider is not None else self.provider
 
@@ -364,6 +431,10 @@ class ProjectSpec(BaseModel):
     @property
     def resolved_background_image(self) -> Path | None:
         return self.background_image if self.background_image is not None else self.stage_background
+
+    @property
+    def effective_background_preset(self) -> str:
+        return "custom_background" if self.resolved_background_image is not None else self.background_preset
 
     @property
     def resolved_anchor_mode(self) -> Literal["upload", "generate"]:
@@ -446,8 +517,15 @@ def load_spec(path: str | Path) -> ProjectSpec:
     try:
         return ProjectSpec.model_validate(data)
     except ValidationError as exc:
-        messages = [
-            f"{'.'.join(map(str, error['loc'])) or 'spec'}: {error['msg']}"
-            for error in exc.errors(include_input=False, include_context=False, include_url=False)
-        ]
+        messages: list[str] = []
+        for error in exc.errors(include_input=False, include_context=False, include_url=False):
+            loc = error["loc"]
+            loc_str = ".".join(map(str, loc)) or "spec"
+            msg = error["msg"]
+            if error.get("type") == "extra_forbidden" and loc:
+                bad_key = str(loc[-1])
+                suggestion = COMMON_SPEC_FIELD_TYPOS.get(bad_key)
+                if suggestion:
+                    msg = f"{msg} (did you mean '{suggestion}'?)"
+            messages.append(f"{loc_str}: {msg}")
         raise InputError("invalid spec: " + " | ".join(messages)) from None

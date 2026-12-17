@@ -5,7 +5,9 @@ import re
 from pathlib import Path
 from typing import Any, Literal
 
+from .dashscope_anchor import generation_parameters, portrait_recipe, uses_studio_relight_backdrop
 from .errors import InputError
+from .scenes import DEFAULT_ANCHOR_POSE, DEFAULT_SCENE_PRESET, render_scene_anchor_prompt
 from .spec import BACKGROUND_PRESETS, DEFAULT_BACKGROUND_PRESET, STATE_ORDER
 
 DEFAULT_PROMPT_PATH = Path(__file__).with_name("resources") / "prompts_9states.json"
@@ -69,15 +71,16 @@ def _default_prompts() -> dict:
                 },
                 "half_body": {
                     "framing": "half_body",
-                    "label": "Half-Body Portrait (Waist / Mid-Chest Up)",
-                    "height_coverage": "waist_or_mid_chest_up",
-                    "headroom_pct": "10%-12%",
+                    "label": "Seven-Tenths / Half-Body Portrait (Mid-Thigh / Above-Knee Up, Full Hands In Frame)",
+                    "height_coverage": "mid_thigh_above_knee_up",
+                    "headroom_pct": "7%-9%",
                     "footroom_pct": None,
                     "face_target_px": "native face width >= 384 px (ideal >= 512 px) at 1080x1920",
                     "prompt_fragment": (
-                        "Centered waist-up / mid-chest half-body vertical 9:16 (1080x1920) composition "
-                        "at eye level: top headroom ~10%-12%, both shoulders and upper-arm/hand gesture "
-                        "zone fully inside the frame, and native face width >= 384 px (ideal >= 512 px) "
+                        "Centered seven-tenths / mid-thigh above-knee half-body vertical 9:16 (1080x1920) "
+                        "composition at eye level: top headroom ~7%-9%, both shoulders, arms, and both hands "
+                        "completely inside the frame without cropping fingers at the bottom edge, "
+                        "and crisp large front-facing face with native face width >= 384 px (ideal >= 512 px) "
                         "at 1080x1920."
                     ),
                 },
@@ -115,6 +118,17 @@ def _default_prompts() -> dict:
                     "key softbox (gentle 2.5:1 facial tonal modeling, never flat passport flash), subtle crisp eye catchlights, "
                     "gentle hair rim light, real skin pores and texture, tamed hair, crisp collar, upright shoulders, and calm confident closed-lip poise. "
                     "Upscale static light blue-gray to neutral-gray gradient studio backdrop with soft bokeh falloff. "
+                    "{{FRAMING_SPEC}} Direct eye contact, zero teeth, bare wrists with zero watches or jewelry, "
+                    "zero clutter and zero drift."
+                ),
+                "studio_white": (
+                    "Create a native 9:16 (1080x1920) vertical commercial white-studio portrait anchor from Image 1. "
+                    "PRIORITY 1 (identity fidelity): strictly preserve authentic bone structure, facial proportions, "
+                    "eye/brow features, age, and natural likeness (no face-swap, no influencer face, no plastic smoothing). "
+                    "PRIORITY 2 (commercial 85mm portrait polish): sculpted 3-point lighting with 45-degree 5400K "
+                    "key softbox (gentle 2.2:1 facial tonal modeling, never flat passport flash), subtle crisp eye catchlights, "
+                    "real skin pores and texture, tamed hair, crisp collar, upright shoulders, and calm confident closed-lip poise. "
+                    "Clean seamless pure-white commercial studio cyclorama backdrop with soft natural ground contact shadows. "
                     "{{FRAMING_SPEC}} Direct eye contact, zero teeth, bare wrists with zero watches or jewelry, "
                     "zero clutter and zero drift."
                 ),
@@ -232,6 +246,42 @@ def _render_runtime_placeholders(text: str, *, duration_s: int, resolution: str)
     return rendered
 
 
+_VIDEO_BACKGROUND_LOCKS: dict[str, tuple[str, str]] = {
+    "hologram_pure_black": (
+        "Background lock: keep solid uniform pure pitch-black #000000 void background across every frame; "
+        "never introduce a white wall, light gray studio backdrop, or brightness jump.",
+        "white background, light gray studio wall, bright backdrop, background color shift, background flash, backdrop flicker",
+    ),
+    "hologram_dark": (
+        "Background lock: keep the deep dark navy-black radial-vignette hologram studio backdrop unchanged across every frame; "
+        "zero white wall or color shift.",
+        "white background, bright studio wall, background color shift, background flash",
+    ),
+    "studio_white": (
+        "Background lock: keep the clean pure-white seamless studio backdrop unchanged across every frame; "
+        "zero darkening, gray wall shift, or flicker.",
+        "black background, dark studio wall, background color shift, background flash",
+    ),
+    "custom_background": (
+        "Background lock: keep the custom background 100% static and unchanged across every frame; "
+        "zero background replacement, color shift, or brightness flash.",
+        "background replacement, background color shift, background flash",
+    ),
+}
+
+
+def _resolve_video_background_lock(
+    *,
+    background_preset: str | None = None,
+    has_custom_background: bool = False,
+) -> tuple[str, str]:
+    if has_custom_background:
+        return _VIDEO_BACKGROUND_LOCKS["custom_background"]
+    if background_preset and background_preset in _VIDEO_BACKGROUND_LOCKS:
+        return _VIDEO_BACKGROUND_LOCKS[background_preset]
+    return "", ""
+
+
 def compile_video_prompt(
     prompts: dict,
     state: str,
@@ -240,16 +290,27 @@ def compile_video_prompt(
     resolution: str = "1080x1920",
     provider_kind: str | None = None,
     max_chars: int | None = None,
+    background_preset: str | None = None,
+    has_custom_background: bool = False,
 ) -> tuple[str, str]:
     """Compile (positive_prompt, negative_prompt) for a state and target provider.
 
     - Dynamically substitutes `{{DURATION_S}}` and `{{RESOLUTION}}` (and adjusts 4.00s -> 5.00s).
+    - Injects deterministic background lock directives for `hologram_pure_black`, `hologram_dark`,
+      `studio_white`, or custom backgrounds in both positive and negative prompts.
     - For `aliyun_dashscope` (or when `max_chars` is specified), strips `strict_negative_constraints`
-      into `negative_prompt` and compacts the positive prompt under `<= 550` chars (hard guard <= 800).
+      into `negative_prompt` and compacts the positive prompt under `<= 800` chars while keeping
+      the background lock intact.
     """
     item = prompts["states"][state]
     vp = item.get("video_prompt_5seg")
     neg = state_negative_prompt(prompts, state)
+    bg_pos, bg_neg = _resolve_video_background_lock(
+        background_preset=background_preset,
+        has_custom_background=has_custom_background,
+    )
+    if bg_neg:
+        neg = f"{neg}; {bg_neg}" if neg else bg_neg
 
     effective_max = max_chars
     if provider_kind == "aliyun_dashscope" and effective_max is None:
@@ -258,14 +319,16 @@ def compile_video_prompt(
     if provider_kind == "aliyun_dashscope" or effective_max is not None:
         core_action = ""
         if isinstance(vp, dict):
-            core_action = str(vp.get("core_action") or "").strip()
+            action = vp.get("dashscope_core_action") if provider_kind == "aliyun_dashscope" else None
+            core_action = str(action or vp.get("core_action") or "").strip()
         elif isinstance(vp, str):
             core_action = vp.strip()
         dur_str = f"{duration_s:.2f}s"
+        bg_clause = f" {bg_pos}" if bg_pos else ""
         compact = (
             f"Static camera {resolution} (9:16), {dur_str} 24fps. "
             f"Same face, hair, outfit, bare wrists, static background, direct eye contact as anchor. "
-            f"Start/end frames lock to anchor. "
+            f"Start/end frames lock to anchor.{bg_clause} "
             f"Action: {core_action} "
             f"Lips closed, zero teeth."
         )
@@ -281,6 +344,8 @@ def compile_video_prompt(
         duration_s=duration_s,
         resolution=resolution,
     )
+    if bg_pos:
+        positive = f"{positive}\n\n{bg_pos}".strip() if positive else bg_pos
     return positive, neg
 
 
@@ -302,7 +367,7 @@ def anchor_prompt(
     *,
     has_background_image: bool = False,
     framing: Literal["half_body", "full_body"] = "half_body",
-    background_preset: Literal["hologram_pure_black", "hologram_dark", "studio_light"] = DEFAULT_BACKGROUND_PRESET,
+    background_preset: Literal["hologram_pure_black", "hologram_dark", "studio_light", "studio_white"] = DEFAULT_BACKGROUND_PRESET,
 ) -> str:
     anchor_cfg = prompts.get("anchor") or {}
     if has_background_image:
@@ -326,7 +391,7 @@ def anchor_prompt(
 
     fspec = anchor_framing_spec(prompts, framing)
     framing_fragment = str(fspec.get("prompt_fragment") or "").strip()
-    if framing == "full_body" and effective_preset in {"studio_light", "custom_background"}:
+    if framing == "full_body" and effective_preset in {"studio_light", "studio_white", "custom_background"}:
         ground_frag = str(fspec.get("ground_contact_fragment") or "").strip()
         if ground_frag:
             framing_fragment = f"{framing_fragment} {ground_frag}".strip()
@@ -361,7 +426,13 @@ def build_anchor_prompt_plan(
     background_image: str | Path | None = None,
     anchor_image: str | Path | None = None,
     framing: Literal["half_body", "full_body"] = "half_body",
-    background_preset: Literal["hologram_pure_black", "hologram_dark", "studio_light"] = DEFAULT_BACKGROUND_PRESET,
+    background_preset: Literal["hologram_pure_black", "hologram_dark", "studio_light", "studio_white"] = DEFAULT_BACKGROUND_PRESET,
+    dashscope_finish: str | None = None,
+    scene_preset: str | None = None,
+    anchor_pose: Literal["natural_hands", "folded_hands"] = DEFAULT_ANCHOR_POSE,
+    use_standard_template: bool = False,
+    provider_kind: str | None = None,
+    use_relight_backdrop: bool | None = None,
     width: int = 1080,
     height: int = 1920,
 ) -> dict[str, Any]:
@@ -383,10 +454,110 @@ def build_anchor_prompt_plan(
         else (background_preset if background_preset in BACKGROUND_PRESETS else DEFAULT_BACKGROUND_PRESET)
     )
 
+    framing_spec = anchor_framing_spec(prompts, framing)
+    active_standard_template = bool(
+        resolved_mode == "generate" and framing in {"full_body", "half_body"} and use_standard_template
+    )
+
     if resolved_mode == "upload":
         ref_path = str(anchor_image) if anchor_image is not None else (str(source_photo) if source_photo is not None else None)
         reference_images = [{"index": 1, "role": "anchor_image", "path": ref_path}]
         reference_order = ["anchor_image"]
+        recipe: dict[str, Any] = {
+            "positive_prompt": anchor_prompt(
+                prompts, has_background_image=has_bg, framing=framing, background_preset=background_preset,
+            ),
+            "negative_constraints": anchor_negative_constraints(prompts),
+            "review_gate": (
+                "Run `avatar-pack precheck <anchor.png> --mode anchor` and confirm facial identity, "
+                "closed lips (no teeth), bare wrists (no watch/jewelry), and lighting before generating 9-state videos."
+            ),
+        }
+    elif active_standard_template:
+        resolved_scene_id = scene_preset or DEFAULT_SCENE_PRESET
+        is_hologram_bg = uses_studio_relight_backdrop(resolved_bg_preset) and not has_bg
+        is_google = provider_kind in {"google_gflow", "google_gemini"}
+        is_dashscope = provider_kind == "aliyun_dashscope" or dashscope_finish is not None
+        if has_bg:
+            wants_relight = False
+            use_3ref = True
+        elif is_hologram_bg:
+            if use_relight_backdrop is not None:
+                wants_relight = bool(use_relight_backdrop)
+            elif is_google:
+                # Google channels use 3-Ref [user_photo, standard_template, relight_backdrop] (T2/T3).
+                wants_relight = True
+            elif is_dashscope:
+                # Qwen Image 3.0 Pro defaults to 2-Ref [user_photo, standard_template] (T1) for optimal skin & anti-glare.
+                wants_relight = False
+            else:
+                wants_relight = False
+            use_3ref = wants_relight
+        else:
+            wants_relight = False
+            use_3ref = False
+
+        scene_rendered = render_scene_anchor_prompt(
+            resolved_scene_id,
+            framing=framing,
+            pose=anchor_pose,
+            use_3ref=use_3ref,
+            background=resolved_bg_preset,
+        )
+        reference_images = [
+            {
+                "index": 1,
+                "role": "source_photo",
+                "path": str(source_photo) if source_photo is not None else None,
+            },
+            {
+                "index": 2,
+                "role": "standard_template",
+                "path": scene_rendered["standard_template_path"],
+            },
+        ]
+        reference_order = ["source_photo", "standard_template"]
+        if has_bg:
+            reference_images.append(
+                {
+                    "index": 3,
+                    "role": "background_image",
+                    "path": str(background_image),
+                }
+            )
+            reference_order.append("background_image")
+        elif wants_relight:
+            reference_images.append(
+                {
+                    "index": 3,
+                    "role": "studio_relight_backdrop",
+                    "path": f"builtin:{resolved_bg_preset}",
+                }
+            )
+            reference_order.append("studio_relight_backdrop")
+
+        recipe = {
+            "scene_preset": scene_rendered["scene_preset"],
+            "anchor_pose": scene_rendered["anchor_pose"],
+            "use_standard_template": True,
+            "standard_template_path": scene_rendered["standard_template_path"],
+            "use_3ref": use_3ref,
+            "uses_builtin_relight_backdrop": wants_relight,
+            "positive_prompt": scene_rendered["positive_prompt"],
+            "negative_constraints": scene_rendered["negative_constraints"],
+            "review_gate": (
+                "Review the master and working copy for identity, proportions, inferred details, "
+                "lighting, hands and closed lips. Stop for user review. Never resubmit automatically."
+                if dashscope_finish
+                else (
+                    "Run `avatar-pack precheck <anchor.png> --mode anchor` and confirm facial identity, "
+                    "closed lips (no teeth), bare wrists (no watch/jewelry), and lighting before generating 9-state videos."
+                )
+            ),
+        }
+        if dashscope_finish:
+            recipe["portrait_finish"] = dashscope_finish
+            recipe["generation_parameters"] = generation_parameters()
     else:
         reference_images = [
             {
@@ -406,14 +577,28 @@ def build_anchor_prompt_plan(
             )
             reference_order.append("background_image")
 
-    framing_spec = anchor_framing_spec(prompts, framing)
-    positive_prompt = anchor_prompt(
-        prompts,
-        has_background_image=has_bg,
-        framing=framing,
-        background_preset=background_preset,
-    )
-    negative_constraints = anchor_negative_constraints(prompts)
+        if dashscope_finish and resolved_mode == "generate":
+            recipe = portrait_recipe(framing, resolved_bg_preset, dashscope_finish)
+            if recipe.get("uses_builtin_relight_backdrop") and not has_bg:
+                reference_images.append(
+                    {
+                        "index": 2,
+                        "role": "studio_relight_backdrop",
+                        "path": f"builtin:{resolved_bg_preset}",
+                    }
+                )
+                reference_order.append("studio_relight_backdrop")
+        else:
+            recipe = {
+                "positive_prompt": anchor_prompt(
+                    prompts, has_background_image=has_bg, framing=framing, background_preset=background_preset,
+                ),
+                "negative_constraints": anchor_negative_constraints(prompts),
+                "review_gate": (
+                    "Run `avatar-pack precheck <anchor.png> --mode anchor` and confirm facial identity, "
+                    "closed lips (no teeth), bare wrists (no watch/jewelry), and lighting before generating 9-state videos."
+                ),
+            }
 
     return {
         "step": "step0_anchor_preparation",
@@ -435,10 +620,5 @@ def build_anchor_prompt_plan(
         "skip_generation": resolved_mode == "upload",
         "reference_order": reference_order,
         "reference_images": reference_images,
-        "positive_prompt": positive_prompt,
-        "negative_constraints": negative_constraints,
-        "review_gate": (
-            "Run `avatar-pack precheck <anchor.png> --mode anchor` and confirm facial identity, "
-            "closed lips (no teeth), bare wrists (no watch/jewelry), and lighting before generating 9-state videos."
-        ),
+        **recipe,
     }

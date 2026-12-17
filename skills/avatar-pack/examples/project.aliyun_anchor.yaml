@@ -1,0 +1,25 @@
+# Single reference edit with pluggable scene preset & royalty-free standard template.
+# Copy next to your own portrait, outside the repository.
+# Use the DASHSCOPE_API_KEY environment variable. Never paste a key into this file.
+schema_version: "1.0"
+character_id: "my_portrait"
+preset: "aliyun_dashscope"
+agent_goal: "anchor"
+anchor_mode: "generate"
+scene_preset: "showroom_presenter"        # pluggable scene preset under resources/scenes/<id>/
+anchor_pose: "natural_hands"              # natural_hands (default) | folded_hands
+use_standard_template: true               # mounts built-in royalty-free standard_template.jpg as Image 2 (2-Ref T1)
+# use_relight_backdrop: false             # optional: set true to append 3rd dark-studio light-field reference
+source_photo: "./source_photo.jpg"
+output_root: "./dist"
+framing: "full_body"                      # full_body | half_body
+background_preset: "hologram_pure_black"  # hologram_pure_black | hologram_dark | studio_white | studio_light
+# For a custom scene, replace background_preset with background_image: "./scene.jpg"
+portrait_finish: "showroom"               # showroom | natural
+review: true
+max_cost_usd: 0.10                        # Example estimate cap for one submission. Confirm first.
+provider:
+  kind: "aliyun_dashscope"
+  region: "cn"                            # match your key's region (cn | intl)
+  api_key_env: "DASHSCOPE_API_KEY"
+  image_model: "qwen-image-3.0-pro"

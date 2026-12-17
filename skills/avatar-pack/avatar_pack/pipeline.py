@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import hashlib
 import json
+import math
 import os
 import shutil
 import tempfile
@@ -10,11 +12,17 @@ from typing import Any
 
 from .adapter import export_adapter, verify_adapter
 from .anchor import extract_common_anchor, normalize_anchor_image, synth_idle
+from .dashscope_anchor import render_studio_relight_backdrop
 from .errors import InputError, QAFailure
 from .jobs import JobLedger
 from .manifest import build_manifest
-from .media import normalize_video, strip_audio_inplace
-from .precheck import precheck_anchor, precheck_photo
+from .media import (
+    check_video_background_stability,
+    normalize_video,
+    sha256_file,
+    strip_audio_inplace,
+)
+from .precheck import precheck_anchor, precheck_photo, precheck_source_photo
 from .presets import PRESET_REGISTRY
 from .prompts import (
     anchor_prompt,
@@ -25,6 +33,7 @@ from .prompts import (
     state_video_prompt,
 )
 from .providers import LocalImportProvider, create_provider
+from .scenes import resolve_standard_template
 from .seamlock import DEFAULT_BLEND_FRAMES, seamlock_clip
 from .spec import ACTION_STATES, SYNTH_IDLE_FALLBACK_WARNING, ProjectSpec, ProviderConfig, STATE_ORDER
 from .verify import verify_pack
@@ -85,14 +94,34 @@ class Pipeline:
             if stage == "image"
             else cfg.estimated_cost_usd_per_video
         )
+        if stage == "image" and self.spec.uses_dashscope_anchor:
+            if override is None:
+                return 0.10  # Conservative one-edit estimate including an optional second reference.
+            if override <= 0:
+                raise InputError("DashScope image cost must be positive")
         if override is not None:
+            if self.spec.agent_goal and (not math.isfinite(override) or override < 0):
+                raise InputError("Agent unit costs must be finite and nonnegative")
             return max(0.0, float(override))
         preset_meta = PRESET_REGISTRY.get(cfg.kind) or {}
         key = "estimated_cost_usd_per_image" if stage == "image" else "estimated_cost_usd_per_video"
         return max(0.0, float(preset_meta.get(key, 0.0)))
 
+    def _budget_limit(self, override: float | None) -> float | None:
+        if not self.spec.agent_goal:
+            return override if override is not None else self.spec.max_cost_usd
+        limits = [v for v in (override, self.spec.max_cost_usd) if v is not None]
+        if any(not math.isfinite(v) or v < 0 for v in limits):
+            raise InputError("An agent budget must be a finite nonnegative amount")
+        return min(limits, default=0.0)
+
     def _check_budget(self, estimated_cost: float, max_cost_usd: float | None, *, stage: str) -> None:
-        limit = max_cost_usd if max_cost_usd is not None else self.spec.max_cost_usd
+        limit = self._budget_limit(max_cost_usd)
+        if self.spec.agent_goal:
+            cfg = (self.spec.effective_video_provider_config if stage == "videos"
+                   else self.spec.effective_image_provider_config)
+            if cfg.kind == "google_gflow" and (cfg.max_credits or 0) <= 0:
+                raise InputError("Google Flow requires explicit positive max_credits in the agent brief")
         if limit is not None and estimated_cost > float(limit) + 1e-9:
             raise InputError(
                 f"budget hard gate triggered for {stage}: estimated ${estimated_cost:.2f} "
@@ -133,12 +162,42 @@ class Pipeline:
     def anchor_confirmation_path(self) -> Path:
         return self.state_dir / "anchor_confirmed.json"
 
+    def _agent_brief_hash(self) -> str:
+        """Bind the effective spec and templates without writing provider settings to disk."""
+        spec = self.spec
+        source = spec.effective_image_provider_config.anchor_image or spec.provider.anchor_image or spec.source_photo
+        plan = self.anchor_plan()
+        inputs: list[Path | None] = [source, spec.resolved_background_image]
+        if plan.get("use_standard_template") and plan.get("standard_template_path"):
+            inputs.append(Path(plan["standard_template_path"]))
+        try:
+            payload = [spec.model_dump(mode="json"), self.prompts, plan, [sha256_file(p) for p in inputs if p]]
+        except OSError as exc:
+            raise QAFailure("Agent input unavailable. Review the brief again.") from exc
+        return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+
+    def _agent_review(self, *, sample: bool = False) -> dict[str, str]:
+        """Validate artifacts against the existing step reports before accepting the next approval."""
+        name = "videos_report" if sample else "anchor_report"
+        try:
+            saved = json.loads((self.state_dir / f"{name}.json").read_text(encoding="utf-8"))
+            review = {"brief": self._agent_brief_hash(), "anchor": sha256_file(self.anchors / "anchor.png")}
+            if sample:
+                review["welcome"] = sha256_file(self.raw_dir / "welcome.mp4")
+            if isinstance(saved, dict) and saved.get("agent_review") == review:
+                return review
+        except (OSError, ValueError):
+            pass
+        raise QAFailure(f"Missing or changed {name} inputs or output. Review the current files before continuing.")
+
     def is_anchor_confirmed(self) -> bool:
         if not self.anchor_confirmation_path.is_file():
             return False
         try:
             data = json.loads(self.anchor_confirmation_path.read_text(encoding="utf-8"))
-            return bool(data.get("confirmed"))
+            return bool(data.get("confirmed")) and (
+                not self.spec.agent_goal or data.get("agent_review") == self._agent_review()
+            )
         except Exception:
             return False
 
@@ -149,10 +208,13 @@ class Pipeline:
             "anchor": str(self.anchors / "anchor.png"),
             "note": note,
         }
+        if self.spec.agent_goal:
+            payload["agent_review"] = self._agent_review()
         self._save_state("anchor_confirmed", payload)
         return payload
 
     def anchor_plan(self) -> dict[str, Any]:
+        img_cfg = self.spec.effective_image_provider_config
         return build_anchor_prompt_plan(
             self.prompts,
             anchor_mode=self.spec.anchor_mode,
@@ -160,7 +222,13 @@ class Pipeline:
             background_image=self.spec.resolved_background_image,
             anchor_image=self.spec.provider.anchor_image,
             framing=self.spec.framing,
+            dashscope_finish=self.spec.portrait_finish if self.spec.uses_dashscope_anchor else None,
             background_preset=self.spec.background_preset,
+            scene_preset=self.spec.scene_preset,
+            anchor_pose=self.spec.anchor_pose,
+            use_standard_template=self.spec.use_standard_template,
+            provider_kind=img_cfg.kind,
+            use_relight_backdrop=self.spec.use_relight_backdrop,
             width=self.spec.width,
             height=self.spec.height,
         )
@@ -171,6 +239,7 @@ class Pipeline:
         force: bool = False,
         dry_run: bool = False,
         skip_cv: bool = True,
+        confirm_brief: bool = False,
         confirm_anchor: bool = False,
         max_cost_usd: float | None = None,
     ) -> dict[str, Any]:
@@ -185,7 +254,7 @@ class Pipeline:
         img_cfg = self.spec.effective_image_provider_config
         needs_generate = resolved_mode == "generate" and (force or not anchor_out.is_file())
         est_cost = self._unit_cost_usd(img_cfg, stage="image") if needs_generate else 0.0
-        eff_limit = max_cost_usd if max_cost_usd is not None else self.spec.max_cost_usd
+        eff_limit = self._budget_limit(max_cost_usd)
         budget_ok = eff_limit is None or est_cost <= float(eff_limit) + 1e-9
 
         if dry_run:
@@ -199,6 +268,30 @@ class Pipeline:
                 "budget_ok": budget_ok,
                 **plan,
             }
+
+        if confirm_brief and not self.spec.agent_goal:
+            raise InputError("--confirm-brief requires agent_goal in the project spec")
+        resuming_dashscope_anchor = False
+        if self.spec.agent_goal:
+            if not confirm_brief or confirm_anchor:
+                raise QAFailure("Wait for the user's brief approval. Run images --confirm-brief alone.")
+            brief_hash = self._agent_brief_hash()
+            if self.spec.uses_dashscope_anchor and not force:
+                attempt_file = self.state_dir / "anchor_attempt.json"
+                if (
+                    attempt_file.is_file()
+                    and not any(self.anchors.iterdir())
+                    and not any(self.raw_dir.iterdir())
+                    and self.jobs_ledger.get_resumable_id("image:anchor", provider=img_provider.name)
+                ):
+                    try:
+                        saved_attempt = json.loads(attempt_file.read_text(encoding="utf-8"))
+                    except (OSError, ValueError):
+                        saved_attempt = {}
+                    if isinstance(saved_attempt, dict) and saved_attempt.get("brief") == brief_hash:
+                        resuming_dashscope_anchor = True
+            if not resuming_dashscope_anchor and any(any(path.iterdir()) for path in (self.anchors, self.raw_dir, self.state_dir)):
+                raise QAFailure("Agent outputs already exist. Resume at review or use a new output directory.")
 
         source_precheck: dict[str, Any] | None = None
         if resolved_mode == "upload":
@@ -235,15 +328,67 @@ class Pipeline:
                 raise InputError(f"background_image not found: {bg}")
             if self.spec.source_photo is None and not isinstance(img_provider, LocalImportProvider):
                 raise InputError("anchor_mode='generate' requires source_photo to be set")
-            refs = [p for p in (self.spec.source_photo, bg) if p is not None]
+
+            refs: list[Path] = []
+            for ref_item in plan.get("reference_images") or []:
+                role = ref_item.get("role")
+                if role == "source_photo":
+                    if self.spec.source_photo is not None:
+                        refs.append(Path(self.spec.source_photo))
+                elif role == "standard_template":
+                    refs.append(
+                        resolve_standard_template(
+                            plan.get("scene_preset") or self.spec.scene_preset,
+                            framing=self.spec.framing,
+                            anchor_pose=plan.get("anchor_pose") or self.spec.anchor_pose,
+                            background_preset=None if bg is not None else plan.get("background_preset"),
+                        )
+                    )
+                elif role == "background_image":
+                    if bg is not None:
+                        refs.append(Path(bg))
+                elif role == "studio_relight_backdrop":
+                    relight_bg = render_studio_relight_backdrop(
+                        plan["background_preset"],
+                        self.work_dir / f"relight_backdrop_{plan['background_preset']}.png",
+                    )
+                    refs.append(relight_bg)
+
+            if self.spec.uses_dashscope_anchor:
+                source_precheck = precheck_source_photo(refs[0], skip_cv=skip_cv)
+                if source_precheck["status"] == "FAIL":
+                    raise QAFailure("Source photo failed precheck. Replace it before submitting.", details=source_precheck)
             if force or not anchor_out.is_file():
-                self._check_budget(est_cost, max_cost_usd, stage="anchor")
+                if not resuming_dashscope_anchor:
+                    self._check_budget(est_cost, max_cost_usd, stage="anchor")
+                if self.spec.uses_dashscope_anchor and not resuming_dashscope_anchor:
+                    # Leave the marker after a timeout. A paid POST may already have succeeded.
+                    try:
+                        with (self.state_dir / "anchor_attempt.json").open("x", encoding="utf-8") as attempt:
+                            json.dump({"brief": brief_hash}, attempt)
+                    except FileExistsError:
+                        raise QAFailure("Another anchor attempt already exists. Check its status.") from None
+                extra_img_kwargs: dict[str, Any] = {
+                    "framing": self.spec.framing,
+                    "background_preset": plan["background_preset"],
+                    "use_standard_template": bool(plan.get("use_standard_template")),
+                    "force": force,
+                }
+                if self.spec.uses_dashscope_anchor:
+                    extra_img_kwargs.update(
+                        {
+                            "qwen_anchor": True,
+                            "jobs_ledger": self.jobs_ledger,
+                            "job_key": "image:anchor",
+                        }
+                    )
                 step_result = img_provider.generate_image(
                     plan["positive_prompt"],
                     refs,
                     anchor_out,
                     state="anchor",
                     background_mode=bg_mode,
+                    **extra_img_kwargs,
                     negative_prompt="; ".join(plan["negative_constraints"]),
                     width=self.spec.width,
                     height=self.spec.height,
@@ -292,6 +437,11 @@ class Pipeline:
             },
             "result": step_result,
         }
+        if self.spec.agent_goal:
+            report["agent_review"] = {"brief": brief_hash, "anchor": sha256_file(anchor_out)}
+            if self.spec.uses_dashscope_anchor:
+                report["generation_parameters"] = plan["generation_parameters"]
+                report["portrait_finish"] = plan["portrait_finish"]
         self._save_state("anchor_report", report)
         return report
 
@@ -302,6 +452,7 @@ class Pipeline:
         only_states: list[str] | None = None,
         dry_run: bool = False,
         skip_cv: bool = True,
+        confirm_brief: bool = False,
         confirm_anchor: bool = False,
         anchor_only: bool = True,
         generate_state_images: bool = False,
@@ -318,6 +469,8 @@ class Pipeline:
             raise InputError(f"unknown states: {unknown}")
 
         effective_anchor_only = False if generate_state_images else bool(anchor_only)
+        if self.spec.agent_goal and not effective_anchor_only:
+            raise InputError("Agent images is limited to one anchor. Omit --generate-state-images.")
         img_provider = self.image_provider
         img_cfg = self.spec.effective_image_provider_config
         anchor_out = self.anchors / "anchor.png"
@@ -326,6 +479,7 @@ class Pipeline:
             force=force,
             dry_run=dry_run,
             skip_cv=skip_cv,
+            confirm_brief=confirm_brief,
             confirm_anchor=confirm_anchor,
             max_cost_usd=max_cost_usd,
         )
@@ -338,13 +492,15 @@ class Pipeline:
             )
             anchor_cost = float(anchor_step0.get("estimated_cost_usd") or 0.0)
             total_est = anchor_cost + planned_state_calls * unit_img
-            eff_limit = max_cost_usd if max_cost_usd is not None else self.spec.max_cost_usd
+            eff_limit = self._budget_limit(max_cost_usd)
             return {
                 "status": "DRY_RUN",
                 "provider": img_provider.name,
                 "image_model": img_cfg.image_model,
                 "anchor": str(anchor_out),
                 "anchor_only": effective_anchor_only,
+                **({"generation_parameters": anchor_step0["generation_parameters"]}
+                   if self.spec.uses_dashscope_anchor else {}),
                 "anchor_mode": anchor_step0["anchor_mode"],
                 "background_mode": anchor_step0["background_mode"],
                 "reference_order": anchor_step0["reference_order"],
@@ -407,6 +563,7 @@ class Pipeline:
         only_states: list[str] | None = None,
         dry_run: bool = False,
         confirm_anchor: bool = False,
+        confirm_sample: bool = False,
         max_cost_usd: float | None = None,
     ) -> dict[str, Any]:
         self.ensure_dirs()
@@ -432,6 +589,36 @@ class Pipeline:
         if unknown:
             raise InputError(f"unknown states: {unknown}")
 
+        goal = self.spec.agent_goal
+        if confirm_sample and goal != "pack":
+            raise InputError("--confirm-sample requires agent_goal=pack")
+        if goal:
+            if goal == "anchor":
+                raise InputError("agent_goal=anchor does not authorize video generation")
+            if confirm_sample and only_states is None:
+                target_states = [s for s in target_states if s != "welcome"]
+            if goal == "sample" and dry_run and only_states is None:
+                target_states = ["welcome"]
+            if not dry_run:
+                if not target_states or len(set(target_states)) != len(target_states):
+                    raise InputError("Choose a non-empty set of distinct states")
+                if force and (
+                    not confirm_sample or len(target_states) != 1
+                    or not (self.raw_dir / f"{target_states[0]}.mp4").is_file()
+                    or self.jobs_ledger.get_resumable_id(f"video:{target_states[0]}")
+                ):
+                    raise InputError("--force is limited to one approved repair after sample review")
+                if confirm_sample:
+                    if confirm_anchor or "welcome" in target_states:
+                        raise InputError("Review the sample separately. Omit --confirm-anchor and welcome.")
+                    review = self._agent_review(sample=True)
+                else:
+                    if not confirm_anchor or target_states != ["welcome"]:
+                        raise QAFailure("Run --only-states welcome --confirm-anchor, then review before --confirm-sample.")
+                    if (self.raw_dir / "welcome.mp4").exists() or (self.state_dir / "videos_report.json").exists():
+                        raise QAFailure("A sample already exists. Review it before continuing.")
+                    review = self._agent_review()
+
         anchor_img = self.anchors / "anchor.png"
         pending_billable_states: list[str] = []
         resumable_states: list[str] = []
@@ -448,7 +635,7 @@ class Pipeline:
 
         unit_vid_cost = self._unit_cost_usd(vid_cfg, stage="video")
         est_cost = len(pending_billable_states) * unit_vid_cost
-        eff_limit = max_cost_usd if max_cost_usd is not None else self.spec.max_cost_usd
+        eff_limit = self._budget_limit(max_cost_usd)
         budget_ok = eff_limit is None or est_cost <= float(eff_limit) + 1e-9
 
         if dry_run:
@@ -482,12 +669,33 @@ class Pipeline:
         self._check_budget(est_cost, max_cost_usd, stage="videos")
 
         resolution_str = f"{self.spec.width}x{self.spec.height}"
+        has_custom_bg = self.spec.resolved_background_image is not None
+        bg_preset = self.spec.effective_background_preset
         results: dict[str, Any] = {}
+        background_checks: dict[str, Any] = {}
+        background_warnings: list[str] = []
         for state in target_states:
             out_path = self.raw_dir / f"{state}.mp4"
             job_key = f"video:{state}"
             if not force and out_path.is_file():
-                results[state] = {"ok": True, "cached": True, "path": str(out_path)}
+                bg_check = check_video_background_stability(
+                    out_path,
+                    background_preset=bg_preset,
+                    has_custom_background=has_custom_bg,
+                )
+                background_checks[state] = bg_check
+                if bg_check.get("status") == "FAIL":
+                    background_warnings.append(
+                        f"[BACKGROUND_JUMP_FAIL] state={state}: max_corner_jump={bg_check.get('max_corner_jump')}, "
+                        f"mid_max_channel_mean={bg_check.get('mid_max_channel_mean')} "
+                        f"(preset={bg_preset}) — 检测到首帧与中段背景发生跳变/闪变，请先排查样片背景锁，切勿盲目继续跑剩余 8 态！"
+                    )
+                results[state] = {
+                    "ok": True,
+                    "cached": True,
+                    "path": str(out_path),
+                    "background_check": bg_check,
+                }
                 continue
             if force:
                 self.jobs_ledger.clear(job_key)
@@ -497,6 +705,8 @@ class Pipeline:
                 duration_s=vid_cfg.duration,
                 resolution=resolution_str,
                 provider_kind=vid_provider.name,
+                background_preset=bg_preset,
+                has_custom_background=has_custom_bg,
             )
             res = vid_provider.generate_video(
                 pos_prompt,
@@ -517,9 +727,39 @@ class Pipeline:
                 stripped = strip_audio_inplace(out_path)
                 if isinstance(res, dict):
                     res["audio_stripped"] = stripped
+            bg_check = check_video_background_stability(
+                out_path,
+                background_preset=bg_preset,
+                has_custom_background=has_custom_bg,
+            )
+            background_checks[state] = bg_check
+            if isinstance(res, dict):
+                res["background_check"] = bg_check
+            if bg_check.get("status") == "FAIL":
+                background_warnings.append(
+                    f"[BACKGROUND_JUMP_FAIL] state={state}: max_corner_jump={bg_check.get('max_corner_jump')}, "
+                    f"mid_max_channel_mean={bg_check.get('mid_max_channel_mean')} "
+                    f"(preset={bg_preset}) — 检测到首帧与中段背景发生跳变/闪变，请先排查样片背景锁，切勿盲目继续跑剩余 8 态！"
+                )
             results[state] = res
 
-        report = {"status": "PASS", "provider": vid_provider.name, "videos": results}
+        report: dict[str, Any] = {
+            "status": "PASS",
+            "provider": vid_provider.name,
+            "videos": results,
+            "background_checks": background_checks,
+        }
+        if background_warnings:
+            report["background_warnings"] = background_warnings
+            report["warnings"] = list(background_warnings)
+        if goal:
+            if not confirm_sample:
+                sample = self.raw_dir / "welcome.mp4"
+                if not sample.is_file() or not sample.stat().st_size:
+                    raise QAFailure("Missing welcome sample. Stop for review.")
+                review["welcome"] = sha256_file(sample)
+                report["status"] = "AWAITING_SAMPLE_REVIEW"
+            report["agent_review"] = review
         self._save_state("videos_report", report)
         return report
 
