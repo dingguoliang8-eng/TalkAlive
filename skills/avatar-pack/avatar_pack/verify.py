@@ -147,6 +147,7 @@ def verify_pack(
     check_mouth_closure: bool = True,
     avatar_style: str | None = None,
     lip_mode: str | None = None,
+    prefer_manifest_counts: bool = True,
 ) -> dict[str, Any]:
     """Run deterministic ffprobe spec checks and 12-segment lossless concat keyframe verification.
 
@@ -191,7 +192,10 @@ def verify_pack(
     infos = {state: video_info(clips[state]) for state in STATE_ORDER}
 
     if fps is not None:
-        resolved_fps: int | float = parse_fps_value(fps) or 24
+        parsed_explicit = parse_fps_value(fps)
+        if parsed_explicit is None:
+            raise InputError(f"invalid fps: {fps!r} (must be a finite positive number)")
+        resolved_fps: int | float = parsed_explicit
     else:
         parsed_fps = parse_fps_value(manifest_media.get("fps"))
         if parsed_fps is not None:
@@ -203,7 +207,7 @@ def verify_pack(
     expected_per_state: dict[str, int]
     if frames is not None:
         expected_per_state = {state: int(frames) for state in STATE_ORDER}
-    else:
+    elif prefer_manifest_counts:
         manifest_counts: dict[str, int] = {}
         if isinstance(manifest_data.get("states"), list):
             for item in manifest_data["states"]:
@@ -221,6 +225,8 @@ def verify_pack(
                 expected_per_state = {state: mf for state in STATE_ORDER}
             else:
                 expected_per_state = {state: max(2, infos[state].nb_frames) for state in STATE_ORDER}
+    else:
+        expected_per_state = {state: max(2, infos[state].nb_frames) for state in STATE_ORDER}
 
     unique_expected = set(expected_per_state.values())
     media_frame_count: int | None = next(iter(unique_expected)) if len(unique_expected) == 1 else None

@@ -9,15 +9,20 @@ from unittest import mock
 import cv2
 import numpy as np
 import pytest
+from click.testing import CliRunner
+from pydantic import ValidationError
 
 from avatar_pack.adapter import export_adapter, verify_adapter
 from avatar_pack.anchor import postprocess_hologram_anchor
+from avatar_pack.cli import main as cli_main
+from avatar_pack.errors import InputError
 from avatar_pack.media import (
     check_video_background_stability,
     check_video_mouth_closure,
     check_video_tail_convergence,
     keyframe_indices,
     normalize_video,
+    parse_fps_value,
     video_info,
     write_frames,
 )
@@ -600,6 +605,118 @@ def test_realistic_30fps_long_and_variable_length_adapter(tmp_path: Path) -> Non
     # Standalone verify_adapter with no explicit frames also passes
     av_recheck = verify_adapter(spec_var.pack_dir, avatar_id="rvar", preset="veryfast")
     assert av_recheck["status"] == "PASS"
+
+
+def test_variable_length_rebuild_ignores_stale_manifest(tmp_path: Path) -> None:
+    w, h = 128, 224
+    anchor = np.zeros((h, w, 3), dtype=np.uint8)
+    anchor[40:180, 30:98] = (180, 150, 110)
+
+    initial_counts = {
+        "idle": 12,
+        "welcome": 18,
+        "thinking": 15,
+        "explain_base": 20,
+        "explain_left": 14,
+        "explain_right": 16,
+        "explain": 22,
+        "happy": 18,
+        "nod": 10,
+    }
+    import_dir = tmp_path / "import_rebuild"
+    import_dir.mkdir()
+    anchor_path = import_dir / "anchor.png"
+    cv2.imwrite(str(anchor_path), anchor)
+    for st, cnt in initial_counts.items():
+        write_frames([anchor.copy() for _ in range(cnt)], import_dir / f"{st}.mp4", fps=30, preset="veryfast", crf=20)
+
+    spec = ProjectSpec(
+        character_id="rebvar",
+        avatar_style="stylized_3d",
+        width=w,
+        height=h,
+        fps=None,
+        frames=None,
+        output_root=tmp_path / "dist",
+        provider={"kind": "local_import", "import_dir": import_dir, "anchor_image": anchor_path},
+    )
+    pipe = Pipeline(spec)
+    res1 = pipe.stage_build(preset="veryfast")
+    assert res1["status"] == "PASS"
+
+    # Replace welcome in raw_dir with a different frame count (18 -> 34) and rebuild only welcome
+    new_welcome = 34
+    write_frames([anchor.copy() for _ in range(new_welcome)], pipe.raw_dir / "welcome.mp4", fps=30, preset="veryfast", crf=20)
+    res2 = pipe.stage_rebuild(only_states=["welcome"], preset="veryfast")
+    assert res2["status"] == "PASS"
+
+    manifest = json.loads((spec.pack_dir / "manifest.json").read_text(encoding="utf-8"))
+    by_state = {item["state_id"]: item for item in manifest["states"]}
+    assert by_state["welcome"]["nb_frames"] == new_welcome
+    assert by_state["welcome"]["frame_count"] == new_welcome
+    assert by_state["idle"]["nb_frames"] == initial_counts["idle"]
+
+    # Standalone verify_pack (default prefer_manifest_counts=True) passes against updated manifest
+    qa = verify_pack(spec.pack_dir, prefix="rebvar")
+    assert qa["status"] == "PASS"
+    updated_counts = {**initial_counts, "welcome": new_welcome}
+    assert qa["splice"]["expected_frames"] == sum(updated_counts[s] for s in SPLICE_SEQUENCE)
+
+    # Re-running stage_build in place after changing nod length (10 -> 26) also passes
+    write_frames([anchor.copy() for _ in range(26)], pipe.raw_dir / "nod.mp4", fps=30, preset="veryfast", crf=20)
+    res3 = pipe.stage_build(preset="veryfast")
+    assert res3["status"] == "PASS"
+    manifest3 = json.loads((spec.pack_dir / "manifest.json").read_text(encoding="utf-8"))
+    by_state3 = {item["state_id"]: item for item in manifest3["states"]}
+    assert by_state3["nod"]["nb_frames"] == 26
+
+
+def test_parse_fps_and_verify_pack_reject_invalid_fps(tmp_path: Path) -> None:
+    assert parse_fps_value(float("nan")) is None
+    assert parse_fps_value(float("inf")) is None
+    assert parse_fps_value(float("-inf")) is None
+    assert parse_fps_value("nan") is None
+    assert parse_fps_value("inf") is None
+    assert parse_fps_value("-inf") is None
+    assert parse_fps_value(0) is None
+    assert parse_fps_value(-24) is None
+    assert parse_fps_value(True) is None
+
+    w, h = 128, 224
+    anchor = np.zeros((h, w, 3), dtype=np.uint8)
+    pack_dir = tmp_path / "bad_fps_v1"
+    (pack_dir / "anchors").mkdir(parents=True)
+    (pack_dir / "clips").mkdir(parents=True)
+    anchor_path = pack_dir / "anchors" / "common_anchor.png"
+    cv2.imwrite(str(anchor_path), anchor)
+    base = pack_dir / "clips" / "_base.mp4"
+    write_frames([anchor.copy() for _ in range(10)], base, fps=24, preset="veryfast", crf=20)
+    for st in STATE_ORDER:
+        (pack_dir / "clips" / f"bf_{st}.mp4").symlink_to(base)
+
+    for bad_fps in (0, -24, float("nan"), float("inf")):
+        with pytest.raises(InputError, match="invalid fps"):
+            verify_pack(pack_dir, anchor_path=anchor_path, prefix="bf", fps=bad_fps, width=w, height=h)
+
+    runner = CliRunner()
+    cli_res = runner.invoke(
+        cli_main,
+        ["verify", "--pack-dir", str(pack_dir), "--prefix", "bf", "--fps", "0", "--width", str(w), "--height", str(h)],
+    )
+    assert cli_res.exit_code != 0
+
+
+def test_spec_rejects_boolean_for_fps_and_frames() -> None:
+    for kwargs in (
+        {"fps": True},
+        {"fps": False},
+        {"frames": True},
+        {"frames": False},
+        {"adapter_frames": True},
+        {"adapter_frames": False},
+    ):
+        with pytest.raises(ValidationError):
+            ProjectSpec(character_id="c1", **kwargs)
 
 
 @pytest.mark.skipif(

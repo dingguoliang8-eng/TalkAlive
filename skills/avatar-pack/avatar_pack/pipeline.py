@@ -1027,6 +1027,7 @@ class Pipeline:
             warnings=build_warnings,
             avatar_style=self.spec.avatar_style,
             lip_mode=self.spec.effective_lip_mode,
+            prefer_manifest_counts=False,
         )
 
         # 6. Export & verify 25fps LiveTalking adapter (skipped by default when lip_sync_required is False)
@@ -1223,6 +1224,7 @@ class Pipeline:
             warnings=rebuild_warnings,
             avatar_style=self.spec.avatar_style,
             lip_mode=self.spec.effective_lip_mode,
+            prefer_manifest_counts=False,
         )
         if should_skip_adapter:
             adapter_manifest = None

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -354,7 +355,7 @@ def parse_fps_value(raw: object) -> int | float | None:
     if isinstance(raw, int):
         return raw if raw > 0 else None
     if isinstance(raw, float):
-        if raw <= 0:
+        if not math.isfinite(raw) or raw <= 0:
             return None
         return int(raw) if raw.is_integer() else raw
     if isinstance(raw, str) and raw.strip():
@@ -370,7 +371,7 @@ def parse_fps_value(raw: object) -> int | float | None:
         else:
             try:
                 val = float(text)
-                if val > 0:
+                if math.isfinite(val) and val > 0:
                     return int(val) if val.is_integer() else val
             except ValueError:
                 return None

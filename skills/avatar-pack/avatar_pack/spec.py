@@ -357,6 +357,13 @@ class ProjectSpec(BaseModel):
             raise ValueError("width and height must be even integers between 128 and 4320")
         return value
 
+    @field_validator("frames", "fps", "adapter_frames", mode="before")
+    @classmethod
+    def _reject_bool_timing_fields(cls, value: Any) -> Any:
+        if isinstance(value, bool):
+            raise ValueError("boolean values are not allowed; expected a numeric value")
+        return value
+
     @field_validator("frames")
     @classmethod
     def _valid_frames(cls, value: int | None) -> int | None:
