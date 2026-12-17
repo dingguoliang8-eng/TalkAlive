@@ -10,6 +10,7 @@ import cv2
 import numpy as np
 import pytest
 
+from avatar_pack.adapter import export_adapter, verify_adapter
 from avatar_pack.anchor import postprocess_hologram_anchor
 from avatar_pack.media import (
     check_video_background_stability,
@@ -28,11 +29,13 @@ from avatar_pack.spec import (
     BACKGROUND_PRESETS,
     SILENT_STATES,
     SPEAKING_STATES,
+    SPLICE_SEQUENCE,
     STATE_ORDER,
     ProjectSpec,
+    compute_adapter_frames,
     load_spec,
 )
-from avatar_pack.verify import verify_pack
+from avatar_pack.verify import splice_boundaries_are_keyframes, verify_pack
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 EXAMPLE_YAML = REPO_ROOT / "skills/avatar-pack/examples/project.aliyun_stylized_3d.yaml"
@@ -77,8 +80,22 @@ def test_spec_defaults_and_compatibility() -> None:
     assert r.frames == 96
     assert r.uses_standard_template_anchor is True
 
-    with pytest.raises(ValueError, match="master fps must be 24"):
-        ProjectSpec(character_id="demo_real", fps=30)
+    # Realistic allows arbitrary positive fps & long/native frames (default stays 24fps / 96f)
+    r30 = ProjectSpec(character_id="demo_real", fps=30)
+    assert r30.fps == 30
+    assert r30.frames == 120
+    assert r30.resolved_adapter_frames == 100
+
+    r_long = ProjectSpec(character_id="demo_real", fps=30, frames=240, adapter_frames=600)
+    assert r_long.fps == 30
+    assert r_long.frames == 240
+    assert r_long.resolved_adapter_frames == 600
+    assert compute_adapter_frames(240, master_fps=30, target_fps=25) == 200
+
+    r_native = ProjectSpec(character_id="demo_real", fps=None, frames=None)
+    assert r_native.fps is None
+    assert r_native.frames is None
+    assert r_native.resolved_adapter_frames is None
 
     # Stylized 3D 4s defaults -> 30fps, 120 frames, animated_talk, no lip sync
     s4 = ProjectSpec(character_id="mascot_3d", avatar_style="stylized_3d")
@@ -109,9 +126,29 @@ def test_spec_defaults_and_compatibility() -> None:
     assert s24.fps == 24
     assert s24.frames == 96
 
-    # Invalid fps rejected
-    with pytest.raises(ValueError, match="24 or 30"):
-        ProjectSpec(character_id="mascot_3d", avatar_style="stylized_3d", fps=60)
+    # Arbitrary positive fps & unlimited frames (>5s / >300f) allowed in stylized_3d
+    s60 = ProjectSpec(character_id="mascot_3d", avatar_style="stylized_3d", fps=60, frames=480)
+    assert s60.fps == 60
+    assert s60.frames == 480
+    assert s60.resolved_adapter_frames == 200
+
+    s_min = ProjectSpec(character_id="mascot_3d", avatar_style="stylized_3d", fps=48, frames=2)
+    assert s_min.fps == 48
+    assert s_min.frames == 2
+
+    s_native = ProjectSpec(character_id="mascot_3d", avatar_style="stylized_3d", fps=None)
+    assert s_native.fps is None
+    assert s_native.frames is None
+
+    # Only lower-bound checks remain (fps > 0, frames >= 2, adapter_frames >= 2)
+    with pytest.raises(ValueError):
+        ProjectSpec(character_id="mascot_3d", avatar_style="stylized_3d", fps=0)
+    with pytest.raises(ValueError):
+        ProjectSpec(character_id="mascot_3d", avatar_style="stylized_3d", fps=-24)
+    with pytest.raises(ValueError):
+        ProjectSpec(character_id="mascot_3d", avatar_style="stylized_3d", frames=1)
+    with pytest.raises(ValueError):
+        ProjectSpec(character_id="demo_real", adapter_frames=1)
 
 
 def test_example_yaml_loads_cleanly() -> None:
@@ -348,6 +385,221 @@ def test_pipeline_build_30fps_stylized_3d_and_manifest(tmp_path: Path) -> None:
         assert qa["states"][st]["keyframes"] == [0, n_frames - 1]
         assert qa["states"][st]["mouth_closure"]["status"] == "SKIPPED"
         assert qa["states"][st]["mouth_closure"]["reason"] == "stylized_3d_animated_talk"
+
+
+def test_stylized_3d_60fps_480_frames_and_variable_length_verify(tmp_path: Path) -> None:
+    # 1. Variable-length segment_frames helper check
+    assert splice_boundaries_are_keyframes([0, 10, 25, 40], segment_frames=[10, 15, 15, 20]) is True
+    assert splice_boundaries_are_keyframes([0, 10, 24, 40], segment_frames=[10, 15, 15, 20]) is False
+    assert splice_boundaries_are_keyframes([0, 10, 25, 40], segment_frames=[]) is False
+
+    # 2. 60fps / 8s (480 frames) stylized_3d master verify (symlinks across 9 states for speed)
+    w, h = 128, 224
+    anchor = np.zeros((h, w, 3), dtype=np.uint8)
+    anchor[40:180, 30:98] = (200, 150, 100)
+
+    pack_long = tmp_path / "long_60fps_v1"
+    (pack_long / "anchors").mkdir(parents=True)
+    (pack_long / "clips").mkdir(parents=True)
+    anchor_long = pack_long / "anchors" / "common_anchor.png"
+    cv2.imwrite(str(anchor_long), anchor)
+
+    long_frames = [anchor.copy() for _ in range(480)]
+    base_long = pack_long / "clips" / "_base_480.mp4"
+    write_frames(long_frames, base_long, fps=60, preset="veryfast", crf=23)
+    for st in STATE_ORDER:
+        (pack_long / "clips" / f"m60_{st}.mp4").symlink_to(base_long)
+
+    qa_long = verify_pack(
+        pack_long,
+        anchor_path=anchor_long,
+        prefix="m60",
+        frames=480,
+        fps=60,
+        width=w,
+        height=h,
+        avatar_style="stylized_3d",
+        lip_mode="animated_talk",
+    )
+    assert qa_long["status"] == "PASS"
+    assert qa_long["media_spec"]["fps"] == "60/1"
+    assert qa_long["media_spec"]["frame_count"] == 480
+    assert qa_long["splice"]["frame_count"] == 12 * 480
+    assert qa_long["splice"]["lossless_concat_ok"] is True
+
+    # 3. 9-state variable-length native 60fps stylized_3d pipeline build + verify
+    var_counts = {
+        "idle": 12,
+        "welcome": 18,
+        "thinking": 15,
+        "explain_base": 24,
+        "explain_left": 16,
+        "explain_right": 20,
+        "explain": 30,
+        "happy": 22,
+        "nod": 14,
+    }
+    import_dir = tmp_path / "import_var_3d"
+    import_dir.mkdir()
+    anchor_var = import_dir / "anchor.png"
+    cv2.imwrite(str(anchor_var), anchor)
+    for st, cnt in var_counts.items():
+        seq = [anchor.copy() for _ in range(cnt)]
+        if cnt > 4:
+            cv2.circle(seq[cnt // 2], (64, 110), 6, (90, 210, 240), -1)
+        write_frames(seq, import_dir / f"{st}.mp4", fps=60, preset="veryfast", crf=23)
+
+    spec_var = ProjectSpec(
+        character_id="var3d",
+        avatar_style="stylized_3d",
+        width=w,
+        height=h,
+        fps=None,
+        frames=None,
+        output_root=tmp_path / "dist_var",
+        provider={"kind": "local_import", "import_dir": import_dir, "anchor_image": anchor_var},
+    )
+    res = Pipeline(spec_var).stage_build(preset="veryfast")
+    assert res["status"] == "PASS"
+    assert res["fps"] == 60
+    assert res["frames"] is None
+    assert res["adapter_skipped"] is True
+
+    manifest = json.loads((spec_var.pack_dir / "manifest.json").read_text(encoding="utf-8"))
+    by_state = {item["state_id"]: item for item in manifest["states"]}
+    for st, cnt in var_counts.items():
+        assert by_state[st]["nb_frames"] == cnt
+        assert by_state[st]["frame_count"] == cnt
+        assert by_state[st]["fps"] == "60/1"
+
+    expected_total = sum(var_counts[s] for s in SPLICE_SEQUENCE)
+    qa_var = verify_pack(spec_var.pack_dir, prefix="var3d")
+    assert qa_var["status"] == "PASS"
+    assert qa_var["media_spec"]["fps"] == "60/1"
+    assert qa_var["media_spec"]["frame_count"] is None
+    assert qa_var["media_spec"]["variable_length"] is True
+    assert qa_var["splice"]["expected_frames"] == expected_total
+    assert qa_var["splice"]["frame_count"] == expected_total
+    assert qa_var["splice"]["lossless_concat_ok"] is True
+
+
+def test_realistic_30fps_long_and_variable_length_adapter(tmp_path: Path) -> None:
+    w, h = 128, 224
+    anchor = np.zeros((h, w, 3), dtype=np.uint8)
+    anchor[40:180, 30:98] = (170, 140, 120)
+
+    # 1. 30fps / 8s (240 frames) realistic master -> 25fps adapter (200 frames)
+    pack_long = tmp_path / "real_30fps_240_v1"
+    (pack_long / "anchors").mkdir(parents=True)
+    (pack_long / "clips").mkdir(parents=True)
+    anchor_long = pack_long / "anchors" / "common_anchor.png"
+    cv2.imwrite(str(anchor_long), anchor)
+
+    base_240 = pack_long / "clips" / "_base_240.mp4"
+    write_frames([anchor.copy() for _ in range(240)], base_240, fps=30, preset="veryfast", crf=18)
+    for st in STATE_ORDER:
+        (pack_long / "clips" / f"r30_{st}.mp4").symlink_to(base_240)
+
+    qa_long = verify_pack(
+        pack_long,
+        anchor_path=anchor_long,
+        prefix="r30",
+        frames=240,
+        fps=30,
+        width=w,
+        height=h,
+        avatar_style="realistic",
+    )
+    assert qa_long["status"] == "PASS"
+
+    adapter_dir = pack_long / "adapters" / "livetalking"
+    am = export_adapter(
+        pack_long,
+        adapter_dir,
+        avatar_id="r30",
+        worker_model="musetalk",
+        anchor_path=anchor_long,
+        prefix="r30",
+        preset="veryfast",
+    )
+    assert am["frame_count"] == 200
+    assert am["states"]["idle"]["frame_count"] == 200
+
+    av = verify_adapter(
+        pack_long,
+        avatar_id="r30",
+        engine="musetalk",
+        anchor_path=anchor_long,
+        preset="veryfast",
+    )
+    assert av["status"] == "PASS"
+    assert av["splice"]["expected_frames"] == 12 * 200
+    assert av["splice"]["frame_count"] == 12 * 200
+    assert av["splice"]["boundary_keyframes_ok"] is True
+
+    # 2. Variable-length realistic 30fps -> per-state 25fps adapter via Pipeline
+    var_master = {
+        "idle": 30,          # -> 25
+        "welcome": 60,       # -> 50
+        "thinking": 36,      # -> 30
+        "explain_base": 48,  # -> 40
+        "explain_left": 24,  # -> 20
+        "explain_right": 42, # -> 35
+        "explain": 72,       # -> 60
+        "happy": 30,         # -> 25
+        "nod": 18,           # -> 15
+    }
+    var_adapter_expected = {
+        st: compute_adapter_frames(cnt, master_fps=30, target_fps=25)
+        for st, cnt in var_master.items()
+    }
+    import_dir = tmp_path / "import_var_real"
+    import_dir.mkdir()
+    anchor_var = import_dir / "anchor.png"
+    cv2.imwrite(str(anchor_var), anchor)
+    for st, cnt in var_master.items():
+        write_frames([anchor.copy() for _ in range(cnt)], import_dir / f"{st}.mp4", fps=30, preset="veryfast", crf=18)
+
+    spec_var = ProjectSpec(
+        character_id="rvar",
+        avatar_style="realistic",
+        width=w,
+        height=h,
+        fps=None,
+        frames=None,
+        output_root=tmp_path / "dist_rvar",
+        provider={"kind": "local_import", "import_dir": import_dir, "anchor_image": anchor_var},
+    )
+    res = Pipeline(spec_var).stage_build(preset="veryfast")
+    assert res["status"] == "PASS"
+    assert res["fps"] == 30
+    assert res["adapter_skipped"] is False
+    assert res["adapter_verify"] == "PASS"
+
+    av_var = json.loads((spec_var.pack_dir / "qa" / "adapter_report.json").read_text(encoding="utf-8"))
+    assert av_var["status"] == "PASS"
+    assert av_var["media_spec"]["frame_count"] is None
+    assert av_var["media_spec"]["variable_length"] is True
+    for st, exp_n in var_adapter_expected.items():
+        assert av_var["states"][st]["frame_count"] == exp_n
+    expected_splice_total = sum(var_adapter_expected[s] for s in SPLICE_SEQUENCE)
+    assert av_var["splice"]["expected_frames"] == expected_splice_total
+    assert av_var["splice"]["frame_count"] == expected_splice_total
+    assert av_var["splice"]["boundary_keyframes_ok"] is True
+
+    # Verify fragment carries per-variant frame_count & duration_ms
+    frag = json.loads(
+        (spec_var.pack_dir / "adapters" / "livetalking" / "avatar_emotions.fragment.json").read_text(encoding="utf-8")
+    )
+    for emo in frag["profiles"]["rvar_v1"]["emotions"].values():
+        for v in emo["variants"]:
+            exp_n = var_adapter_expected[v["state"]]
+            assert v["frame_count"] == exp_n
+            assert v["duration_ms"] == exp_n * 1000 // 25
+
+    # Standalone verify_adapter with no explicit frames also passes
+    av_recheck = verify_adapter(spec_var.pack_dir, avatar_id="rvar", preset="veryfast")
+    assert av_recheck["status"] == "PASS"
 
 
 @pytest.mark.skipif(

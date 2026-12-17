@@ -20,9 +20,11 @@ from .media import (
     check_video_background_stability,
     check_video_mouth_closure,
     check_video_tail_convergence,
+    normalize_fps_value,
     normalize_video,
     sha256_file,
     strip_audio_inplace,
+    video_info,
 )
 from .precheck import precheck_anchor, precheck_photo, precheck_source_photo
 from .presets import PRESET_REGISTRY
@@ -871,6 +873,18 @@ class Pipeline:
             skip_adapter if skip_adapter is not None else (not self.spec.lip_sync_required)
         )
 
+        raw_idle = self._find_raw_clip("idle") if self.spec.provider.use_imported_idle else None
+        resolved_master_fps: int | float
+        if master_fps is not None:
+            resolved_master_fps = master_fps
+        else:
+            probe_src = raw_idle or self._find_raw_clip(ACTION_STATES[0])
+            if probe_src is not None:
+                pinfo = video_info(probe_src)
+                resolved_master_fps = normalize_fps_value(pinfo.fps_num, pinfo.fps_den, default=24)
+            else:
+                resolved_master_fps = 30 if self.spec.avatar_style == "stylized_3d" else 24
+
         # 1. Normalize 8 action clips (plus real dynamic idle when provided)
         for state in ACTION_STATES:
             raw_clip = self._find_raw_clip(state)
@@ -880,13 +894,12 @@ class Pipeline:
                 raw_clip,
                 self.normalized_dir / f"{state}.mp4",
                 frames=master_frames,
-                fps=master_fps,
+                fps=resolved_master_fps,
                 width=target_width,
                 height=target_height,
                 preset=preset,
             )
 
-        raw_idle = self._find_raw_clip("idle") if self.spec.provider.use_imported_idle else None
         use_dynamic_idle = raw_idle is not None
         idle_source = "raw_dynamic" if use_dynamic_idle else "synth_idle_fallback"
         build_warnings: list[str] = [] if use_dynamic_idle else [SYNTH_IDLE_FALLBACK_WARNING]
@@ -895,7 +908,7 @@ class Pipeline:
                 raw_idle,
                 self.normalized_dir / "idle.mp4",
                 frames=master_frames,
-                fps=master_fps,
+                fps=resolved_master_fps,
                 width=target_width,
                 height=target_height,
                 preset=preset,
@@ -969,14 +982,22 @@ class Pipeline:
                 idle_out,
                 blend_frames=blend_frames,
                 preset=preset,
-                fps=master_fps,
+                fps=resolved_master_fps,
             )
         else:
+            synth_frames = master_frames
+            if synth_frames is None:
+                first_norm = self.normalized_dir / f"{ACTION_STATES[0]}.mp4"
+                if first_norm.is_file():
+                    synth_frames = max(2, video_info(first_norm).nb_frames)
+                else:
+                    dur = max(1, int(self.spec.effective_video_provider_config.duration or 4))
+                    synth_frames = max(2, int(round(dur * float(resolved_master_fps))))
             synth_idle(
                 common_anchor,
                 idle_out,
-                frames=master_frames,
-                fps=master_fps,
+                frames=synth_frames,
+                fps=resolved_master_fps,
                 preset=preset,
                 skip_face_check=True,
             )
@@ -989,7 +1010,7 @@ class Pipeline:
                 self.clips_dir / f"{char_id}_{state}.mp4",
                 blend_frames=blend_frames,
                 preset=preset,
-                fps=master_fps,
+                fps=resolved_master_fps,
             )
 
         # 5. Deterministic ffprobe spec + lossless splice keyframe verification
@@ -1000,7 +1021,7 @@ class Pipeline:
             frames=master_frames,
             width=target_width,
             height=target_height,
-            fps=master_fps,
+            fps=resolved_master_fps,
             make_demo=make_demo,
             idle_source=idle_source,
             warnings=build_warnings,
@@ -1062,7 +1083,7 @@ class Pipeline:
             "avatar_style": self.spec.avatar_style,
             "lip_mode": self.spec.effective_lip_mode,
             "lip_sync_required": self.spec.lip_sync_required,
-            "fps": master_fps,
+            "fps": resolved_master_fps,
             "frames": master_frames,
             "idle_source": idle_source,
             "warnings": build_warnings,
@@ -1115,6 +1136,28 @@ class Pipeline:
         )
         should_skip_adapter = not self.spec.lip_sync_required
         self._stage_raw_inputs_if_local()
+
+        resolved_master_fps: int | float
+        if master_fps is not None:
+            resolved_master_fps = master_fps
+        else:
+            probe_src = None
+            for st in STATE_ORDER:
+                existing = self.clips_dir / f"{char_id}_{st}.mp4"
+                if existing.is_file():
+                    probe_src = existing
+                    break
+            if probe_src is None:
+                for st in only_states:
+                    probe_src = self._find_raw_clip(st)
+                    if probe_src is not None:
+                        break
+            if probe_src is not None:
+                pinfo = video_info(probe_src)
+                resolved_master_fps = normalize_fps_value(pinfo.fps_num, pinfo.fps_den, default=24)
+            else:
+                resolved_master_fps = 30 if self.spec.avatar_style == "stylized_3d" else 24
+
         for state in only_states:
             raw_clip = (
                 self._find_raw_clip(state)
@@ -1122,11 +1165,19 @@ class Pipeline:
                 else None
             )
             if state == "idle" and raw_clip is None:
+                synth_frames = self.spec.frames
+                if synth_frames is None:
+                    existing_idle = self.clips_dir / f"{char_id}_idle.mp4"
+                    if existing_idle.is_file():
+                        synth_frames = max(2, video_info(existing_idle).nb_frames)
+                    else:
+                        dur = max(1, int(self.spec.effective_video_provider_config.duration or 4))
+                        synth_frames = max(2, int(round(dur * float(resolved_master_fps))))
                 synth_idle(
                     common_anchor,
                     self.clips_dir / f"{char_id}_idle.mp4",
-                    frames=self.spec.frames,
-                    fps=master_fps,
+                    frames=synth_frames,
+                    fps=resolved_master_fps,
                     preset=preset,
                     skip_face_check=True,
                 )
@@ -1140,7 +1191,7 @@ class Pipeline:
                     raw_clip,
                     norm,
                     frames=self.spec.frames,
-                    fps=master_fps,
+                    fps=resolved_master_fps,
                     width=target_width,
                     height=target_height,
                     preset=preset,
@@ -1151,7 +1202,7 @@ class Pipeline:
                     self.clips_dir / f"{char_id}_{state}.mp4",
                     blend_frames=blend_frames,
                     preset=preset,
-                    fps=master_fps,
+                    fps=resolved_master_fps,
                 )
 
         target_engine = engine or self.spec.bake.engine
@@ -1167,7 +1218,7 @@ class Pipeline:
             frames=self.spec.frames,
             width=target_width,
             height=target_height,
-            fps=master_fps,
+            fps=resolved_master_fps,
             idle_source=idle_source,
             warnings=rebuild_warnings,
             avatar_style=self.spec.avatar_style,

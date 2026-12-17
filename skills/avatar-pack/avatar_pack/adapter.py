@@ -10,7 +10,9 @@ import numpy as np
 from .errors import InputError
 from .media import (
     concat_copy,
+    fps_matches,
     keyframe_indices,
+    normalize_fps_value,
     read_frames,
     sha256_file,
     video_info,
@@ -18,6 +20,7 @@ from .media import (
 )
 from .seamlock import cosine_weights
 from .spec import SPLICE_SEQUENCE, STATE_ORDER, SUPPORTED_ENGINES, compute_adapter_frames
+from .verify import compute_splice_boundaries, splice_boundaries_are_keyframes
 from .vision import mad_rgb, ssim_rgb
 
 DEFAULT_ENDPOINT_BLEND = 3
@@ -161,11 +164,8 @@ def export_adapter(
     if anchor is None:
         raise InputError(f"cannot read anchor: {anchor_path}")
 
-    if frames_count is None:
-        first_src = _find_clip(pack_dir, STATE_ORDER[0], prefix)
-        first_info = video_info(first_src)
-        master_fps = int(round(first_info.fps)) if first_info.fps > 0 else 24
-        frames_count = compute_adapter_frames(first_info.nb_frames, master_fps=master_fps, target_fps=25)
+    if frames_count is not None and frames_count < 2:
+        raise InputError(f"frames_count must be >= 2 (got {frames_count})")
 
     clips_dir = out_dir / "clips_25fps"
     clips_dir.mkdir(parents=True, exist_ok=True)
@@ -173,8 +173,16 @@ def export_adapter(
     out_width, out_height = anchor.shape[1], anchor.shape[0]
     for state in STATE_ORDER:
         src = _find_clip(pack_dir, state, prefix)
+        src_info = video_info(src)
+        if frames_count is not None:
+            state_target_frames = int(frames_count)
+        else:
+            src_master_fps = normalize_fps_value(src_info.fps_num, src_info.fps_den, default=24)
+            state_target_frames = compute_adapter_frames(
+                src_info.nb_frames, master_fps=src_master_fps, target_fps=25
+            )
         frames = read_frames(src)
-        resampled = _resample(frames, frames_count)
+        resampled = _resample(frames, state_target_frames)
         clip_anchor = anchor
         if resampled and anchor.shape[:2] != resampled[0].shape[:2]:
             clip_anchor = cv2.resize(
@@ -191,6 +199,7 @@ def export_adapter(
             "path": str(out),
             "avatar_id": f"{avatar_id}_{state}",
             "frame_count": info.nb_frames,
+            "nb_frames": info.nb_frames,
             "fps": "25/1",
             "width": info.width,
             "height": info.height,
@@ -198,18 +207,18 @@ def export_adapter(
         }
 
     emotions = {}
-    duration_ms = frames_count * 1000 // 25
     for emotion, member_states in EMOTION_MAP.items():
         meta = _EMOTION_META[emotion]
         variants = []
         for state in member_states:
             tuning = _VARIANT_TUNING[state]
+            st_frames = states[state]["frame_count"]
             variants.append(
                 {
                     "avatar_id": f"{avatar_id}_{state}",
                     "state": state,
-                    "duration_ms": duration_ms,
-                    "frame_count": frames_count,
+                    "duration_ms": st_frames * 1000 // 25,
+                    "frame_count": st_frames,
                     "weight": tuning["weight"],
                     "loop_mode": "forward",
                     "min_text_chars": tuning["min_text_chars"],
@@ -277,12 +286,17 @@ def export_adapter(
     fragment_path = out_dir / "avatar_emotions.fragment.json"
     fragment_path.write_text(json.dumps(fragment, indent=2, ensure_ascii=False), encoding="utf-8")
 
+    state_frame_counts = {s: states[s]["frame_count"] for s in STATE_ORDER}
+    unique_counts = set(state_frame_counts.values())
+    manifest_frame_count: int | None = next(iter(unique_counts)) if len(unique_counts) == 1 else None
     manifest = {
         "schema_version": "1.0",
         "avatar_id": avatar_id,
         "worker_model": worker_model,
         "fps": 25,
-        "frame_count": frames_count,
+        "frame_count": manifest_frame_count,
+        "variable_length": len(unique_counts) > 1,
+        "state_frame_counts": state_frame_counts,
         "width": out_width,
         "height": out_height,
         "states": states,
@@ -336,12 +350,43 @@ def verify_adapter(
             adapter_manifest = json.loads(adapter_manifest_path.read_text(encoding="utf-8"))
         except Exception:
             adapter_manifest = {}
-    if frames is None:
-        frames = int(adapter_manifest.get("frame_count") or 100)
+    if frames is not None and frames < 2:
+        raise InputError(f"frames must be >= 2 (got {frames})")
     if width is None:
         width = int(adapter_manifest.get("width") or anchor.shape[1] or 1080)
     if height is None:
         height = int(adapter_manifest.get("height") or anchor.shape[0] or 1920)
+
+    expected_per_state: dict[str, int] = {}
+    if frames is not None:
+        expected_per_state = {state: int(frames) for state in STATE_ORDER}
+    else:
+        manifest_states = adapter_manifest.get("states")
+        if isinstance(manifest_states, dict):
+            for state in STATE_ORDER:
+                entry = manifest_states.get(state)
+                if isinstance(entry, dict):
+                    raw_cnt = entry.get("nb_frames")
+                    if raw_cnt is None:
+                        raw_cnt = entry.get("frame_count")
+                    if isinstance(raw_cnt, int) and not isinstance(raw_cnt, bool) and raw_cnt >= 2:
+                        expected_per_state[state] = raw_cnt
+        if len(expected_per_state) != len(STATE_ORDER):
+            mf = adapter_manifest.get("frame_count")
+            if isinstance(mf, int) and not isinstance(mf, bool) and mf >= 2:
+                expected_per_state = {state: mf for state in STATE_ORDER}
+            else:
+                expected_per_state = {}
+                for state in STATE_ORDER:
+                    clip = clips_dir / f"{avatar_id}_{state}.mp4"
+                    if clip.is_file():
+                        expected_per_state[state] = max(2, video_info(clip).nb_frames)
+                    else:
+                        expected_per_state[state] = 100
+
+    unique_expected = set(expected_per_state.values())
+    media_frame_count: int | None = next(iter(unique_expected)) if len(unique_expected) == 1 else None
+    is_variable_length = len(unique_expected) > 1
 
     anchor_ref = _codec_ref_25fps(anchor, qa_dir, preset=preset)
 
@@ -357,16 +402,17 @@ def verify_adapter(
             continue
         clips[state] = clip
         info = video_info(clip)
+        exp_n = expected_per_state[state]
         kf = keyframe_indices(clip)
         codec = {
             "resolution": [info.width, info.height] == [width, height],
-            "fps": (info.fps_num, info.fps_den) == (25, 1),
-            "frame_count": info.nb_frames == frames,
+            "fps": fps_matches(info.fps_num, info.fps_den, 25),
+            "frame_count": info.nb_frames == exp_n and info.nb_frames >= 2,
             "audio_absent": info.audio_streams == 0,
             "codec_h264": info.codec == "h264",
             "pix_fmt_yuv420p": info.pix_fmt == "yuv420p",
             "no_b_frames": info.has_b_frames == 0,
-            "first_and_last_keyframe": kf == [0, frames - 1],
+            "first_and_last_keyframe": kf == [0, exp_n - 1],
         }
         decoded = read_frames(clip)
         ssim_first = round(ssim_rgb(decoded[0], anchor_ref), 6)
@@ -415,16 +461,27 @@ def verify_adapter(
                         "cut_mad": round(mad_rgb(a, b), 5),
                     }
                 )
+            segment_frames = [expected_per_state[s] for s in SPLICE_SEQUENCE]
+            expected_total = sum(segment_frames)
+            expected_boundaries = compute_splice_boundaries(segment_frames)
+            splice_keyframes = keyframe_indices(splice_path)
+            boundary_keyframes_ok = splice_boundaries_are_keyframes(
+                splice_keyframes, segment_frames=segment_frames
+            )
             splice_report = {
                 "path": str(splice_path),
                 "frame_count": splice_info.nb_frames,
-                "expected_frames": len(SPLICE_SEQUENCE) * frames,
+                "expected_frames": expected_total,
                 "fps": f"{splice_info.fps_num}/{splice_info.fps_den}",
                 "audio_streams": splice_info.audio_streams,
+                "keyframe_indices": splice_keyframes,
+                "expected_boundaries": expected_boundaries,
+                "segment_frames": segment_frames,
+                "boundary_keyframes_ok": boundary_keyframes_ok,
                 "cuts": cuts,
                 "min_cut_ssim": min(c["cut_ssim"] for c in cuts),
                 "max_cut_mad": max(c["cut_mad"] for c in cuts),
-                "lossless_concat_ok": splice_info.nb_frames == len(SPLICE_SEQUENCE) * frames,
+                "lossless_concat_ok": splice_info.nb_frames == expected_total and boundary_keyframes_ok,
                 "cut_gate_ok": all(
                     c["cut_ssim"] >= SSIM_THRESHOLD and c["cut_mad"] <= MAD_THRESHOLD
                     for c in cuts
@@ -443,7 +500,9 @@ def verify_adapter(
         emotions = profile["emotions"]
         routed = {v["state"] for e in emotions.values() for v in e["variants"]}
         clip_lengths_ok = all(
-            v["frame_count"] == frames and v["duration_ms"] == frames * 1000 // 25
+            v.get("state") in expected_per_state
+            and v["frame_count"] == expected_per_state[v["state"]]
+            and v["duration_ms"] == expected_per_state[v["state"]] * 1000 // 25
             for e in emotions.values()
             for v in e["variants"]
         )
@@ -491,7 +550,9 @@ def verify_adapter(
             "width": width,
             "height": height,
             "fps": "25/1",
-            "frame_count": frames,
+            "frame_count": media_frame_count,
+            "variable_length": is_variable_length,
+            "state_frame_counts": dict(expected_per_state),
             "codec": "h264",
             "pix_fmt": "yuv420p",
             "has_audio": False,

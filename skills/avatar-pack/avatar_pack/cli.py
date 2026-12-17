@@ -439,8 +439,8 @@ def rebuild(
 @click.option("--pack-dir", required=True, type=click.Path(exists=True, file_okay=False))
 @click.option("--anchor", default=None, type=click.Path(exists=True, dir_okay=False))
 @click.option("--prefix", default=None)
-@click.option("--frames", default=None, type=int, help="expected master frames (auto-read from manifest.json or fps*4)")
-@click.option("--fps", default=None, type=int, help="expected master fps (auto-read from manifest.json or 24)")
+@click.option("--frames", default=None, type=int, help="expected fixed master frames (omit to auto-read per-state native/manifest lengths)")
+@click.option("--fps", default=None, type=float, help="expected master fps (omit to auto-read from manifest.json or clip stream)")
 @click.option("--width", default=None, type=int, help="expected video width (auto-read from manifest.json or 1080)")
 @click.option("--height", default=None, type=int, help="expected video height (auto-read from manifest.json or 1920)")
 @click.option("--avatar-style", type=click.Choice(["realistic", "stylized_3d"]), default=None, help="override avatar style (auto-read from manifest.json)")
@@ -451,7 +451,7 @@ def verify(
     anchor: str | None,
     prefix: str | None,
     frames: int | None,
-    fps: int | None,
+    fps: float | None,
     width: int | None,
     height: int | None,
     avatar_style: str | None,
@@ -485,7 +485,7 @@ def verify(
 @click.option("--engine", type=click.Choice(SUPPORTED_ENGINES), default="musetalk")
 @click.option("--anchor", default=None, type=click.Path(exists=True, dir_okay=False))
 @click.option("--prefix", default=None)
-@click.option("--frames", default=None, type=int, help="25fps target frames (auto-computed from 24fps master, e.g. 96->100, 73->76)")
+@click.option("--frames", default=None, type=int, help="fixed 25fps target frames (omit to auto-compute per clip from each master's own frames & fps)")
 def export_adapter_cmd(
     pack_dir: str,
     avatar_id: str,
@@ -518,7 +518,7 @@ def export_adapter_cmd(
 @click.option("--avatar-id", required=True)
 @click.option("--engine", type=click.Choice(SUPPORTED_ENGINES), default=None)
 @click.option("--anchor", default=None, type=click.Path(exists=True, dir_okay=False))
-@click.option("--frames", default=None, type=int, help="expected 25fps adapter frames (auto-read from adapter_manifest.json or 100)")
+@click.option("--frames", default=None, type=int, help="expected fixed 25fps adapter frames (omit to auto-read per-state counts from adapter_manifest.json or clips)")
 @click.option("--width", default=None, type=int, help="expected adapter width (auto-read from adapter_manifest.json or anchor)")
 @click.option("--height", default=None, type=int, help="expected adapter height (auto-read from adapter_manifest.json or anchor)")
 def verify_adapter_cmd(

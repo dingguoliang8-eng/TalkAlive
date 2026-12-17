@@ -547,7 +547,7 @@ def synth_idle(
     out: str | Path,
     *,
     frames: int = 96,
-    fps: int = 24,
+    fps: int | float = 24,
     breath_px: float = 2.5,
     preset: str = "medium",
     skip_face_check: bool = False,

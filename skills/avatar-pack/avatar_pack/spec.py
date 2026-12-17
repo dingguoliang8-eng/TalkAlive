@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from pathlib import Path
 from typing import Any, Literal
@@ -113,8 +114,8 @@ def validate_state_subset(states: list[str]) -> None:
 def compute_adapter_frames(
     master_frames: int,
     *,
-    master_fps: int = 24,
-    target_fps: int = 25,
+    master_fps: int | float = 24,
+    target_fps: int | float = 25,
 ) -> int:
     """Compute integer target-fps adapter frame count matching master clip duration.
 
@@ -301,8 +302,8 @@ class ProjectSpec(BaseModel):
     output_root: Path = Path("./dist")
     width: int = 1080
     height: int = 1920
-    frames: int = 96
-    fps: int = 24
+    frames: int | None = 96
+    fps: int | float | None = 24
     adapter_frames: int | None = None
     states: list[str] = Field(default_factory=lambda: list(STATE_ORDER))
     max_attempts: int = 2
@@ -358,16 +359,29 @@ class ProjectSpec(BaseModel):
 
     @field_validator("frames")
     @classmethod
-    def _valid_frames(cls, value: int) -> int:
-        if value < 24 or value > 300:
-            raise ValueError("frames must be between 24 and 120 at 24fps (or up to 150 at 30fps)")
+    def _valid_frames(cls, value: int | None) -> int | None:
+        if value is None:
+            return None
+        if isinstance(value, bool) or value < 2:
+            raise ValueError("frames must be an integer >= 2 (or null for native/variable length)")
+        return value
+
+    @field_validator("fps")
+    @classmethod
+    def _valid_fps(cls, value: int | float | None) -> int | float | None:
+        if value is None:
+            return None
+        if isinstance(value, bool) or not math.isfinite(float(value)) or float(value) <= 0:
+            raise ValueError("fps must be a positive number (or null for native fps)")
+        if isinstance(value, float) and value.is_integer():
+            return int(value)
         return value
 
     @field_validator("adapter_frames")
     @classmethod
     def _valid_adapter_frames(cls, value: int | None) -> int | None:
-        if value is not None and (value < 24 or value > 250):
-            raise ValueError("adapter_frames must be between 24 and 250 at 25fps")
+        if value is not None and (isinstance(value, bool) or value < 2):
+            raise ValueError("adapter_frames must be an integer >= 2")
         return value
 
     @model_validator(mode="after")
@@ -404,25 +418,26 @@ class ProjectSpec(BaseModel):
         if self.avatar_style == "stylized_3d":
             if "fps" not in self.model_fields_set:
                 self.fps = 30
-            if self.fps not in (24, 30):
-                raise ValueError("stylized_3d master fps must be 24 or 30")
             if "frames" not in self.model_fields_set:
-                dur = max(1, int(eff_video.duration or 4))
-                self.frames = dur * self.fps
+                if self.fps is None:
+                    self.frames = None
+                else:
+                    dur = max(1, int(eff_video.duration or 4))
+                    self.frames = max(2, int(round(dur * float(self.fps))))
         else:
-            if self.fps != 24:
-                raise ValueError("master fps must be 24")
-            # Auto-link fixed 5s models (e.g. wan2.2-kf2v-flash) to 120 master frames
-            # so 96-frame normalization does not truncate the return-to-anchor tail.
-            if (
-                eff_video.kind == "aliyun_dashscope"
-                and eff_video.video_model in DASHSCOPE_FIXED_5S_MODELS
-                and "frames" not in self.model_fields_set
-            ):
-                self.frames = 120
-        max_frames = self.fps * 5
-        if self.frames < 24 or self.frames > max_frames:
-            raise ValueError(f"frames must be between 24 and {max_frames} at {self.fps}fps")
+            if "frames" not in self.model_fields_set:
+                if self.fps is None:
+                    self.frames = None
+                elif (
+                    eff_video.kind == "aliyun_dashscope"
+                    and eff_video.video_model in DASHSCOPE_FIXED_5S_MODELS
+                ):
+                    # Auto-link fixed 5s models (e.g. wan2.2-kf2v-flash) so normalization
+                    # does not truncate the return-to-anchor tail.
+                    self.frames = max(2, int(round(5 * float(self.fps))))
+                elif "fps" in self.model_fields_set and float(self.fps) != 24.0:
+                    dur = max(1, int(eff_video.duration or 4))
+                    self.frames = max(2, int(round(dur * float(self.fps))))
         return self
 
     @property
@@ -475,9 +490,11 @@ class ProjectSpec(BaseModel):
         return "upload" if self.provider.anchor_image is not None else "generate"
 
     @property
-    def resolved_adapter_frames(self) -> int:
+    def resolved_adapter_frames(self) -> int | None:
         if self.adapter_frames is not None:
             return self.adapter_frames
+        if self.frames is None or self.fps is None:
+            return None
         return compute_adapter_frames(self.frames, master_fps=self.fps, target_fps=25)
 
     @property
