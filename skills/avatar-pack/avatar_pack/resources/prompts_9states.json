@@ -93,6 +93,7 @@
         "camera_lock": "Native 1080x1920 (9:16) static locked-off camera, 4.00s at 24fps. Zero zoom, pan, tilt, or focus breathing.",
         "identity_environment_lock": "Appearance whitelist: exact face, hairstyle, fixed outfit fabric/collar, fixed standing position, bare wrists, direct eye contact into camera throughout, and clean static background. Accessory blacklist: no wristwatch, bracelet, ring, or added accessories.",
         "start_end_loop_constraint": "Hard start-end frame lock: frame 0 and final frame are identically common_anchor.png; head, shoulders, and hands naturally return to the exact anchor pose before the final frames without cross-fade.",
+        "dashscope_core_action": "Gentle natural breathing and soft blinking only, direct eye contact into the lens, calm still posture, lips stay sealed throughout.",
         "core_action": "Subtle natural breathing and gentle blinking only while maintaining steady direct eye contact into the lens and sharp facial detail on every frame.",
         "strict_negative_constraints": "No talking, no open mouth, no teeth, no mid-clip blur, no wristwatch or jewelry, no looking away, no head bob."
       },
@@ -106,7 +107,7 @@
         "camera_lock": "Native 1080x1920 (9:16) static locked-off camera, 4.00s at 24fps. Maintain crisp facial sharpness across all frames.",
         "identity_environment_lock": "Appearance whitelist: exact face, hairstyle, fixed outfit fabric/collar, fixed standing position, bare wrists, direct eye contact into camera throughout, and static background. Accessory blacklist: zero wristwatch, bracelet, ring, or added accessories.",
         "start_end_loop_constraint": "Hard start-end frame lock on common_anchor.png: begin from anchor at 0.00s and naturally lower the hand, shoulders, and head back to the exact anchor pose by 3.50s-4.00s.",
-        "dashscope_core_action": "Warmth in the eyes only. Lips stay sealed throughout, zero teeth. Give a small nod and raise the character's right hand (viewer's left) to shoulder height for one relaxed open-palm wave, clear of the face. Maintain direct eye contact. Lower the hand smoothly to the anchor pose.",
+        "dashscope_core_action": "Warmth in the eyes only, lips stay sealed. Give a subtle nod and raise character's right hand (viewer's left) to shoulder height for one relaxed open-palm wave clear of the face, lowering smoothly to anchor before 3.20s.",
         "core_action": "Natural warm smile in the eyes (slight cheek lift) and subtle friendly head nod while raising character's right hand (viewer's left) cleanly to shoulder/cheek height in a relaxed, generous open-palm wave with bare wrist, then smoothly lowering back to resting anchor posture with direct eye contact, sealed lips, and zero teeth.",
         "strict_negative_constraints": "No wristwatch or bracelet on raised wrist, no open mouth, no teeth, no talking, no hand crossing mouth/chin/eyes, no mid-clip blur, no looking away."
       },
@@ -120,6 +121,7 @@
         "camera_lock": "Native 1080x1920 (9:16) static locked-off camera, 4.00s at 24fps. Maintain crisp facial sharpness across all frames.",
         "identity_environment_lock": "Appearance whitelist: exact face, hairstyle, fixed outfit fabric/collar, fixed standing position, bare wrists, direct eye contact into camera throughout, and static background. Accessory blacklist: zero wristwatch, bracelet, ring, or added accessories.",
         "start_end_loop_constraint": "Hard start-end frame lock on common_anchor.png: naturally settle head, shoulders, and hands back to exact anchor pose before the final frames.",
+        "dashscope_core_action": "Attentive eyes and slight head tilt (|yaw| <= 12 deg) with one quiet chest-level open-hand mime gesture well below the chin, lips stay sealed, returning smoothly to exact anchor pose before 3.20s.",
         "core_action": "Gentle attentive head tilt (|yaw| <= 16 deg) with chest-level bare-wrist open hand gesture well clear of chin and mouth, then return smoothly to neutral anchor with steady direct eye contact.",
         "strict_negative_constraints": "No hand touching chin/mouth/face, no wristwatch or jewelry, no open mouth, no teeth, no mid-clip blur, no looking away, |yaw| <= 16 deg."
       },
@@ -133,6 +135,7 @@
         "camera_lock": "Native 1080x1920 (9:16) static locked-off camera, 4.00s at 24fps. Maintain crisp facial sharpness across all frames.",
         "identity_environment_lock": "Appearance whitelist: exact face, hairstyle, fixed outfit fabric/collar, fixed standing position, bare wrists, direct eye contact into camera throughout, and static background. Accessory blacklist: zero wristwatch, bracelet, ring, or added accessories.",
         "start_end_loop_constraint": "Hard start-end frame lock on common_anchor.png: naturally return shoulders, head, and both hands to exact anchor pose by 3.50s-4.00s.",
+        "dashscope_core_action": "Calm attentive eyes with gentle silent open-palm hand motion at lower chest level (bare wrists) and minimal relaxed weight shift, lips stay sealed and jaw still, returning cleanly to exact anchor pose before 3.20s.",
         "core_action": "Natural subtle brow and eye engagement with gentle open-palm conversational hand motion at lower chest level (bare wrists) and relaxed weight shift, returning cleanly to neutral anchor with direct eye contact and sealed lips.",
         "strict_negative_constraints": "No wristwatch or bracelet, no talking, no open mouth, no teeth, no hand near face, no mid-clip blur, no looking away."
       },
@@ -146,6 +149,7 @@
         "camera_lock": "Native 1080x1920 (9:16) static locked-off camera, 4.00s at 24fps. Maintain crisp facial sharpness across all frames.",
         "identity_environment_lock": "Appearance whitelist: exact face, hairstyle, fixed outfit fabric/collar, fixed standing position, bare wrists, direct eye contact into camera throughout, and static background. Accessory blacklist: zero wristwatch, bracelet, ring, or added accessories.",
         "start_end_loop_constraint": "Hard start-end frame lock on common_anchor.png: naturally bring arm, shoulders, and head back to exact anchor pose before the final frames.",
+        "dashscope_core_action": "Silent open-palm guiding mime gesture toward viewer's left using character's right hand well below the chin (bare wrist), direct eye contact into the lens, lips stay sealed, returning smoothly to exact anchor pose before 3.20s.",
         "core_action": "Extend character's right hand (viewer's left) with bare wrist in an open guiding gesture while maintaining direct eye contact into the lens, then smoothly return to neutral anchor. Lips remain sealed.",
         "strict_negative_constraints": "Do not mirror (must be viewer's left); no wristwatch or bracelet, no open mouth, no teeth, no hand crossing mouth/eyes, no mid-clip blur, no looking away, |yaw| <= 16 deg."
       },
@@ -159,6 +163,7 @@
         "camera_lock": "Native 1080x1920 (9:16) static locked-off camera, 4.00s at 24fps. Maintain crisp facial sharpness across all frames.",
         "identity_environment_lock": "Appearance whitelist: exact face, hairstyle, fixed outfit fabric/collar, fixed standing position, bare wrists, direct eye contact into camera throughout, and static background. Accessory blacklist: zero wristwatch, bracelet, ring, or added accessories.",
         "start_end_loop_constraint": "Hard start-end frame lock on common_anchor.png: naturally bring arm, shoulders, and head back to exact anchor pose before the final frames.",
+        "dashscope_core_action": "Silent open-palm guiding mime gesture toward viewer's right using character's left hand well below the chin (bare wrist), direct eye contact into the lens, lips stay sealed, returning smoothly to exact anchor pose before 3.20s.",
         "core_action": "Extend character's left hand (viewer's right) with bare wrist in an open guiding gesture while maintaining direct eye contact into the lens, then smoothly return to neutral anchor. Lips remain sealed.",
         "strict_negative_constraints": "Do not mirror (must be viewer's right); no wristwatch or bracelet, no open mouth, no teeth, no hand crossing mouth/eyes, no mid-clip blur, no looking away, |yaw| <= 16 deg."
       },
@@ -172,6 +177,7 @@
         "camera_lock": "Native 1080x1920 (9:16) static locked-off camera, 4.00s at 24fps. Maintain crisp facial sharpness across all frames.",
         "identity_environment_lock": "Appearance whitelist: exact face, hairstyle, fixed outfit fabric/collar, fixed standing position, bare wrists, direct eye contact into camera throughout, and static background. Accessory blacklist: zero wristwatch, bracelet, ring, or added accessories.",
         "start_end_loop_constraint": "Hard start-end frame lock on common_anchor.png: naturally return both hands, shoulders, and head to exact anchor pose before the final frames.",
+        "dashscope_core_action": "Poised silent two-hand open-palm mime gesture at chest height (bare wrists) with engaged direct eye contact, lips stay sealed and jaw completely still, returning smoothly to exact anchor pose before 3.20s.",
         "core_action": "Engaged expressive eyes and poised two-hand open presenting gesture at chest height with bare wrists emphasizing a key point while maintaining direct eye contact, then smoothly returning to neutral anchor with sealed lips throughout.",
         "strict_negative_constraints": "No wristwatch or bracelet, no talking, no open mouth, no teeth, hands clear of mouth/chin/eyes, no mid-clip blur, no looking away."
       },
@@ -185,7 +191,7 @@
         "camera_lock": "Native 1080x1920 (9:16) static locked-off camera, 4.00s at 24fps. Maintain crisp facial sharpness across all frames.",
         "identity_environment_lock": "Appearance whitelist: exact face, hairstyle, fixed outfit fabric/collar, fixed standing position, bare wrists, direct eye contact into camera throughout, and static background. Accessory blacklist: zero wristwatch, bracelet, ring, or added accessories.",
         "start_end_loop_constraint": "Hard start-end frame lock on common_anchor.png: smoothly relax expression, shoulders, and hands back to exact neutral anchor pose before the final frames.",
-        "dashscope_core_action": "Brighten the eyes and gently lift the brows and posture in appreciation. Lips stay sealed throughout, zero teeth, jaw still. Keep direct eye contact and ease back to the neutral anchor.",
+        "dashscope_core_action": "Natural joyful closed-lip smile in the eyes and brows with lightly uplifted relaxed posture; lips stay sealed tightly throughout, zero open mouth or laugh, jaw still, easing smoothly back to exact anchor pose before 3.20s.",
         "core_action": "Warm genuine closed-lip smile reaching the eyes with slight cheek lift, bright direct gaze into the lens, and subtle uplifted posture, smoothly relaxing back to calm neutral anchor with zero teeth visible.",
         "strict_negative_constraints": "No open mouth, no teeth, no laughing open jaw, no wristwatch or jewelry, no hand covering face, no mid-clip blur, no looking away."
       },
@@ -199,6 +205,7 @@
         "camera_lock": "Native 1080x1920 (9:16) static locked-off camera, 4.00s at 24fps. Maintain crisp facial sharpness across all frames.",
         "identity_environment_lock": "Appearance whitelist: exact face, hairstyle, fixed outfit fabric/collar, fixed standing position, bare wrists, direct eye contact into camera throughout, and static background. Accessory blacklist: zero wristwatch, bracelet, ring, or added accessories.",
         "start_end_loop_constraint": "Hard start-end frame lock on common_anchor.png: return head and shoulders cleanly to eye-level neutral anchor pose before the final frames.",
+        "dashscope_core_action": "Two gentle small-amplitude affirmative head nods (slight pitch only, never drop head to look at floor or expose crown) keeping direct eye contact into the lens and lips stay sealed, returning cleanly to exact anchor pose before 3.20s.",
         "core_action": "Two natural unhurried affirmative head nods with warm attentive eyes and subtle micro-smile maintaining direct eye contact into the lens, returning cleanly to neutral anchor posture with sealed lips throughout.",
         "strict_negative_constraints": "No open mouth, no teeth, no heavy head drop hiding eyes, no wristwatch or jewelry, no mid-clip blur, no looking away, no camera movement."
       },

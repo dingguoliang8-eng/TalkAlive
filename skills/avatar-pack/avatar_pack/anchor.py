@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 
 from .errors import InputError, RuntimeFailure
-from .media import read_frames, sha256_file, write_frames
+from .media import read_first_frame, read_frames, sha256_file, write_frames
 from .spec import ACTION_STATES
 from .vision import detect_faces, is_mediapipe_available
 
@@ -378,6 +378,93 @@ def extract_common_anchor(
         report_out.parent.mkdir(parents=True, exist_ok=True)
         report_out.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     return report
+
+
+def align_anchor_to_video_domain(
+    anchor_path: str | Path,
+    video_paths: list[str | Path],
+    *,
+    max_shift: float = 8.0,
+    min_trigger: float = 0.8,
+) -> dict:
+    """Align common_anchor foreground exposure/white-balance to the video codec domain.
+
+    Some I2V engines (e.g. wan3.0-video-prime) systematically output video frames ~2.5-5.5
+    luma darker on foreground skin/clothing than the input PNG anchor. Locking endpoints to
+    the brighter raw PNG causes rhythmic brightness breathing at clip seams. This function
+    measures the foreground BGR delta between `anchor_path` and the median of `frame[0]`
+    across normalized clips, and smoothly shifts only foreground pixels while keeping
+    pure-black (`#000000`) backdrop pixels strictly untouched.
+    """
+    anchor_path = Path(anchor_path)
+    anchor = cv2.imread(str(anchor_path), cv2.IMREAD_COLOR)
+    if anchor is None:
+        raise InputError(f"cannot read anchor: {anchor_path}")
+    h, w = anchor.shape[:2]
+
+    first_frames: list[np.ndarray] = []
+    for vp in video_paths:
+        frame = read_first_frame(vp)
+        if frame is not None and frame.shape[:2] == (h, w):
+            first_frames.append(frame)
+
+    if not first_frames:
+        return {"applied": False, "reason": "no_matching_video_frames"}
+
+    max_c = anchor.max(axis=2)
+    has_black_bg = float((max_c <= 10).mean()) > 0.05
+    fg_mask = (max_c > 15) if has_black_bg else None
+    if fg_mask is not None and float(fg_mask.mean()) < 0.01:
+        fg_mask = None
+        has_black_bg = False
+
+    if fg_mask is not None:
+        anc_mean = anchor[fg_mask].astype(np.float32).mean(axis=0)
+        vid_means = [f[fg_mask].astype(np.float32).mean(axis=0) for f in first_frames]
+    else:
+        anc_mean = anchor.astype(np.float32).mean(axis=(0, 1))
+        vid_means = [f.astype(np.float32).mean(axis=(0, 1)) for f in first_frames]
+
+    med_vid_mean = np.median(np.stack(vid_means, axis=0), axis=0).astype(np.float32)
+    raw_delta = med_vid_mean - anc_mean
+    max_abs = float(np.max(np.abs(raw_delta)))
+    if max_abs < min_trigger:
+        return {
+            "applied": False,
+            "reason": "already_aligned",
+            "raw_delta_bgr": [round(float(x), 2) for x in raw_delta],
+            "has_black_bg": has_black_bg,
+            "video_count": len(first_frames),
+        }
+
+    # Skip alignment if first frames are spatially unrelated (e.g. different composition)
+    if max_abs > 35.0:
+        return {
+            "applied": False,
+            "reason": "delta_too_large",
+            "raw_delta_bgr": [round(float(x), 2) for x in raw_delta],
+            "has_black_bg": has_black_bg,
+            "video_count": len(first_frames),
+        }
+
+    clipped_delta = np.clip(raw_delta, -max_shift, max_shift).astype(np.float32)
+    if has_black_bg:
+        t = np.clip((max_c.astype(np.float32) - 8.0) / 16.0, 0.0, 1.0)
+        protect = (t * t * (3.0 - 2.0 * t))[:, :, None]
+        aligned = np.clip(anchor.astype(np.float32) + protect * clipped_delta, 0, 255).astype(np.uint8)
+    else:
+        aligned = np.clip(anchor.astype(np.float32) + clipped_delta, 0, 255).astype(np.uint8)
+
+    if not cv2.imwrite(str(anchor_path), aligned, [cv2.IMWRITE_PNG_COMPRESSION, 3]):
+        raise RuntimeFailure(f"cannot write aligned common anchor: {anchor_path}")
+
+    return {
+        "applied": True,
+        "raw_delta_bgr": [round(float(x), 2) for x in raw_delta],
+        "applied_delta_bgr": [round(float(x), 2) for x in clipped_delta],
+        "has_black_bg": has_black_bg,
+        "video_count": len(first_frames),
+    }
 
 
 def _torso_mask(height: int, width: int, face_bbox: tuple[int, int, int, int] | None) -> np.ndarray:

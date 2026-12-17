@@ -11,13 +11,15 @@ from pathlib import Path
 from typing import Any
 
 from .adapter import export_adapter, verify_adapter
-from .anchor import extract_common_anchor, normalize_anchor_image, synth_idle
+from .anchor import align_anchor_to_video_domain, extract_common_anchor, normalize_anchor_image, synth_idle
 from .dashscope_anchor import render_studio_relight_backdrop
 from .errors import InputError, QAFailure
 from .jobs import JobLedger
 from .manifest import build_manifest
 from .media import (
     check_video_background_stability,
+    check_video_mouth_closure,
+    check_video_tail_convergence,
     normalize_video,
     sha256_file,
     strip_audio_inplace,
@@ -673,7 +675,10 @@ class Pipeline:
         bg_preset = self.spec.effective_background_preset
         results: dict[str, Any] = {}
         background_checks: dict[str, Any] = {}
+        mouth_closure_checks: dict[str, Any] = {}
+        tail_convergence_checks: dict[str, Any] = {}
         background_warnings: list[str] = []
+        mouth_closure_warnings: list[str] = []
         for state in target_states:
             out_path = self.raw_dir / f"{state}.mp4"
             job_key = f"video:{state}"
@@ -683,18 +688,30 @@ class Pipeline:
                     background_preset=bg_preset,
                     has_custom_background=has_custom_bg,
                 )
+                mouth_check = check_video_mouth_closure(out_path)
+                tail_check = check_video_tail_convergence(out_path)
                 background_checks[state] = bg_check
+                mouth_closure_checks[state] = mouth_check
+                tail_convergence_checks[state] = tail_check
                 if bg_check.get("status") == "FAIL":
                     background_warnings.append(
                         f"[BACKGROUND_JUMP_FAIL] state={state}: max_corner_jump={bg_check.get('max_corner_jump')}, "
                         f"mid_max_channel_mean={bg_check.get('mid_max_channel_mean')} "
                         f"(preset={bg_preset}) — 检测到首帧与中段背景发生跳变/闪变，请先排查样片背景锁，切勿盲目继续跑剩余 8 态！"
                     )
+                if mouth_check.get("status") == "FAIL":
+                    mouth_closure_warnings.append(
+                        f"[MOUTH_OPEN_FAIL] state={state}: max_dark_cavity_ratio={mouth_check.get('max_dark_cavity_ratio')}, "
+                        f"p90_dark_cavity_ratio={mouth_check.get('p90_dark_cavity_ratio')}, peak_frame={mouth_check.get('peak_frame')} "
+                        f"— 检测到张嘴/说话动作，请勿直接入包，需调整提示词或重生成该态！"
+                    )
                 results[state] = {
                     "ok": True,
                     "cached": True,
                     "path": str(out_path),
                     "background_check": bg_check,
+                    "mouth_closure": mouth_check,
+                    "tail_convergence": tail_check,
                 }
                 continue
             if force:
@@ -732,14 +749,26 @@ class Pipeline:
                 background_preset=bg_preset,
                 has_custom_background=has_custom_bg,
             )
+            mouth_check = check_video_mouth_closure(out_path)
+            tail_check = check_video_tail_convergence(out_path)
             background_checks[state] = bg_check
+            mouth_closure_checks[state] = mouth_check
+            tail_convergence_checks[state] = tail_check
             if isinstance(res, dict):
                 res["background_check"] = bg_check
+                res["mouth_closure"] = mouth_check
+                res["tail_convergence"] = tail_check
             if bg_check.get("status") == "FAIL":
                 background_warnings.append(
                     f"[BACKGROUND_JUMP_FAIL] state={state}: max_corner_jump={bg_check.get('max_corner_jump')}, "
                     f"mid_max_channel_mean={bg_check.get('mid_max_channel_mean')} "
                     f"(preset={bg_preset}) — 检测到首帧与中段背景发生跳变/闪变，请先排查样片背景锁，切勿盲目继续跑剩余 8 态！"
+                )
+            if mouth_check.get("status") == "FAIL":
+                mouth_closure_warnings.append(
+                    f"[MOUTH_OPEN_FAIL] state={state}: max_dark_cavity_ratio={mouth_check.get('max_dark_cavity_ratio')}, "
+                    f"p90_dark_cavity_ratio={mouth_check.get('p90_dark_cavity_ratio')}, peak_frame={mouth_check.get('peak_frame')} "
+                    f"— 检测到张嘴/说话动作，请勿直接入包，需调整提示词或重生成该态！"
                 )
             results[state] = res
 
@@ -748,10 +777,16 @@ class Pipeline:
             "provider": vid_provider.name,
             "videos": results,
             "background_checks": background_checks,
+            "mouth_closure_checks": mouth_closure_checks,
+            "tail_convergence_checks": tail_convergence_checks,
         }
+        all_warnings = [*background_warnings, *mouth_closure_warnings]
         if background_warnings:
             report["background_warnings"] = background_warnings
-            report["warnings"] = list(background_warnings)
+        if mouth_closure_warnings:
+            report["mouth_closure_warnings"] = mouth_closure_warnings
+        if all_warnings:
+            report["warnings"] = all_warnings
         if goal:
             if not confirm_sample:
                 sample = self.raw_dir / "welcome.mp4"
@@ -884,6 +919,14 @@ class Pipeline:
                 states=ACTION_STATES,
                 report_out=self.qa_dir / "anchor_report.json",
                 skip_face_check=True,
+            )
+
+        if anchor_method in {"explicit_anchor", "stage0_anchor"}:
+            norm_clips = [self.normalized_dir / f"{s}.mp4" for s in ACTION_STATES]
+            if use_dynamic_idle:
+                norm_clips.insert(0, self.normalized_dir / "idle.mp4")
+            anchor_report["video_domain_alignment"] = align_anchor_to_video_domain(
+                common_anchor, norm_clips
             )
 
         # 3. Prefer real dynamic idle video; fall back to synth_idle only when no raw idle exists

@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from .media import sha256_file, video_info
+from .seamlock import DEFAULT_BLEND_FRAMES
 from .spec import STATE_ORDER
 
 
@@ -18,7 +19,7 @@ def build_manifest(
     adapter_verify: dict[str, Any] | None = None,
     provider_kind: str = "local_import",
     idle_source: str = "procedural_idle",
-    seam_lock_frames: int = 10,
+    seam_lock_frames: int = DEFAULT_BLEND_FRAMES,
     anchor_method: str = "median_composite",
 ) -> dict[str, Any]:
     pack_dir = Path(pack_dir).expanduser().resolve()

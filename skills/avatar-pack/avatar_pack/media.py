@@ -284,6 +284,46 @@ def read_frames(path: str | Path) -> list[np.ndarray]:
     return frames
 
 
+def read_first_frame(path: str | Path) -> np.ndarray | None:
+    """Decode only frame 0 to uint8 BGR using the exact same FFmpeg color matrix as read_frames."""
+    path = Path(path)
+    if not path.is_file():
+        return None
+    try:
+        data = ffprobe_json(path)
+        streams = data.get("streams") or []
+        video = next((s for s in streams if s.get("codec_type") == "video"), None)
+        if not video:
+            return None
+        width, height = _display_dimensions(video)
+        if width <= 0 or height <= 0:
+            return None
+        ffmpeg = _require("ffmpeg")
+        cmd = [
+            ffmpeg,
+            "-v",
+            "error",
+            "-i",
+            str(path),
+            "-vf",
+            _READ_BGR24_VF,
+            "-frames:v",
+            "1",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "bgr24",
+            "-",
+        ]
+        frame_bytes = width * height * 3
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+        if proc.returncode != 0 or len(proc.stdout) < frame_bytes:
+            return None
+        return np.frombuffer(proc.stdout[:frame_bytes], dtype=np.uint8).reshape(height, width, 3).copy()
+    except Exception:
+        return None
+
+
 # Empirical default CRF for 1080x1920 seam-locked master clips:
 # CRF 8 preserves high-frequency knit/fabric textures (tail-to-head SSIM >= 0.998 vs 0.9877 at CRF 14).
 DEFAULT_CRF = 8
@@ -600,4 +640,264 @@ def check_video_background_stability(
         "max_corner_jump": round(max_corner_jump, 2),
         "mid_max_channel_mean": round(mid_max_channel_mean, 2),
         "sampled_frames": sampled_report,
+    }
+
+
+_FACE_CASCADES: list[cv2.CascadeClassifier] | None = None
+
+
+def _get_face_cascades() -> list[cv2.CascadeClassifier]:
+    global _FACE_CASCADES
+    if _FACE_CASCADES is None:
+        cascades: list[cv2.CascadeClassifier] = []
+        base = getattr(getattr(cv2, "data", None), "haarcascades", "")
+        for name in ("haarcascade_frontalface_alt2.xml", "haarcascade_frontalface_default.xml"):
+            xml = Path(base) / name if base else Path(name)
+            if xml.is_file():
+                cas = cv2.CascadeClassifier(str(xml))
+                if not cas.empty():
+                    cascades.append(cas)
+        _FACE_CASCADES = cascades
+    return _FACE_CASCADES
+
+
+def _detect_primary_face_cv2(bgr: np.ndarray) -> tuple[int, int, int, int] | None:
+    """Deterministic OpenCV Haar frontal face detector (zero MediaPipe solutions dependency)."""
+    cascades = _get_face_cascades()
+    if not cascades:
+        return None
+    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    h, w = gray.shape[:2]
+    if h < 48 or w < 48:
+        return None
+    scale = min(1.0, 540.0 / float(w))
+    small = (
+        cv2.resize(gray, (max(1, int(round(w * scale))), max(1, int(round(h * scale)))), interpolation=cv2.INTER_AREA)
+        if scale < 1.0
+        else gray
+    )
+    for cas in cascades:
+        faces = cas.detectMultiScale(small, scaleFactor=1.08, minNeighbors=4, minSize=(40, 40))
+        if len(faces) > 0:
+            x, y, fw, fh = max(faces, key=lambda b: int(b[2]) * int(b[3]))
+            return (
+                int(round(x / scale)),
+                int(round(y / scale)),
+                int(round(fw / scale)),
+                int(round(fh / scale)),
+            )
+    return None
+
+
+def _load_video_frames_cv2(video_path: str | Path) -> list[np.ndarray]:
+    target = Path(video_path)
+    if not target.is_file() or target.stat().st_size < 256:
+        return []
+    cap = cv2.VideoCapture(str(target))
+    if not cap.isOpened():
+        return []
+    frames: list[np.ndarray] = []
+    try:
+        while True:
+            ok, frame = cap.read()
+            if not ok or frame is None:
+                break
+            frames.append(frame)
+    finally:
+        cap.release()
+    return frames
+
+
+def check_video_mouth_closure(
+    video_path: str | Path,
+    *,
+    frames: list[np.ndarray] | None = None,
+    sample_count: int = 32,
+    fail_max_dark_ratio: float = 0.20,
+    fail_p90_dark_ratio: float = 0.15,
+    extreme_max_dark_ratio: float = 0.25,
+    warn_max_dark_ratio: float = 0.12,
+    warn_min_face_corr: float = 0.45,
+) -> dict:
+    """Deterministic closed-lips QA gate using OpenCV upper-face template tracking and oral-cavity delta.
+
+    Runs reliably without `mediapipe.solutions` (e.g. MediaPipe 1.2.3+) and without network/LLM calls.
+    Returns `status="SKIPPED"` cleanly for unreadable/mock fixtures or synthetic images without a face.
+    """
+    decoded = frames if frames is not None else _load_video_frames_cv2(video_path)
+    total = len(decoded)
+    if total < 4:
+        return {"status": "SKIPPED", "reason": "unreadable_or_too_few_frames", "frame_count": total}
+
+    f0 = decoded[0]
+    fb = _detect_primary_face_cv2(f0)
+    if fb is None:
+        return {"status": "SKIPPED", "reason": "no_face_detected", "frame_count": total}
+
+    fx, fy, fw, fh = fb
+    h, w = f0.shape[:2]
+    ux0 = max(0, fx + int(0.18 * fw))
+    uy0 = max(0, fy + int(0.15 * fh))
+    ux1 = min(w, fx + int(0.82 * fw))
+    uy1 = min(h, fy + int(0.58 * fh))
+    if (ux1 - ux0) < 16 or (uy1 - uy0) < 12:
+        return {"status": "SKIPPED", "reason": "face_roi_too_small", "frame_count": total, "face_width_px": int(fw)}
+
+    g0 = cv2.cvtColor(f0, cv2.COLOR_BGR2GRAY)
+    tpl = g0[uy0:uy1, ux0:ux1]
+
+    def _extract_mouth(bgr: np.ndarray, dx: int, dy: int) -> np.ndarray | None:
+        mx0 = max(0, fx + dx + int(0.28 * fw))
+        my0 = max(0, fy + dy + int(0.66 * fh))
+        mx1 = min(w, fx + dx + int(0.72 * fw))
+        my1 = min(h, fy + dy + int(0.86 * fh))
+        if (mx1 - mx0) < 8 or (my1 - my0) < 6:
+            return None
+        return cv2.resize(bgr[my0:my1, mx0:mx1], (96, 48), interpolation=cv2.INTER_AREA)
+
+    def _extract_upper(bgr: np.ndarray, dx: int, dy: int) -> np.ndarray | None:
+        x0 = max(0, ux0 + dx)
+        y0 = max(0, uy0 + dy)
+        x1 = min(w, ux1 + dx)
+        y1 = min(h, uy1 + dy)
+        if (x1 - x0) < 8 or (y1 - y0) < 6:
+            return None
+        return cv2.resize(bgr[y0:y1, x0:x1], (96, 64), interpolation=cv2.INTER_AREA)
+
+    m0 = _extract_mouth(f0, 0, 0)
+    u0 = _extract_upper(f0, 0, 0)
+    if m0 is None or u0 is None:
+        return {"status": "SKIPPED", "reason": "mouth_roi_out_of_bounds", "frame_count": total}
+
+    m0_g = cv2.cvtColor(m0, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    u0_g = cv2.cvtColor(u0, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    ref_mean0 = float(m0_g.mean())
+    c0 = m0_g[8:40, 18:78]
+
+    pad_x = int(0.45 * fw)
+    pad_y = int(0.45 * fh)
+    sx0, sy0 = max(0, ux0 - pad_x), max(0, uy0 - pad_y)
+    sx1, sy1 = min(w, ux1 + pad_x), min(h, uy1 + pad_y)
+
+    step = max(1, total // max(1, sample_count))
+    dark_ratios: list[float] = []
+    frame_indices: list[int] = []
+    min_corr = 1.0
+    max_dy = 0
+
+    for idx in range(0, total, step):
+        frame = decoded[idx]
+        gf = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        search = gf[sy0:sy1, sx0:sx1]
+        if search.shape[0] < tpl.shape[0] or search.shape[1] < tpl.shape[1]:
+            continue
+        res = cv2.matchTemplate(search, tpl, cv2.TM_CCOEFF_NORMED)
+        _, max_val, _, max_loc = cv2.minMaxLoc(res)
+        corr = float(max_val)
+        dx = (sx0 + max_loc[0]) - ux0
+        dy = (sy0 + max_loc[1]) - uy0
+        if corr < min_corr:
+            min_corr = corr
+        if abs(dy) > max_dy:
+            max_dy = abs(dy)
+        if corr < 0.55:
+            continue
+
+        mi = _extract_mouth(frame, dx, dy)
+        ui = _extract_upper(frame, dx, dy)
+        if mi is None or ui is None:
+            continue
+        mi_g = cv2.cvtColor(mi, cv2.COLOR_BGR2GRAY).astype(np.float32)
+        ui_g = cv2.cvtColor(ui, cv2.COLOR_BGR2GRAY).astype(np.float32)
+        luma_shift = float(ui_g.mean() - u0_g.mean())
+        ci = (mi_g - luma_shift)[8:40, 18:78]
+
+        dark_mask = ((ci - c0) < -22.0) & (ci < ref_mean0 * 0.65)
+        dark_ratios.append(float(dark_mask.mean()))
+        frame_indices.append(int(idx))
+
+    if not dark_ratios:
+        return {
+            "status": "WARN",
+            "method": "cv2_upper_face_track_oral_cavity",
+            "frame_count": total,
+            "sampled_frames": 0,
+            "face_width_px": int(fw),
+            "min_face_corr": round(min_corr, 3),
+            "max_head_dy_ratio": round(max_dy / max(1, fh), 3),
+            "head_pose_warning": True,
+            "reason": "extreme_head_motion_lost_face_track",
+        }
+
+    max_idx = int(np.argmax(dark_ratios))
+    max_dark = float(dark_ratios[max_idx])
+    p90_dark = float(np.percentile(dark_ratios, 90))
+    peak_frame = frame_indices[max_idx]
+    head_pose_warning = min_corr < warn_min_face_corr
+
+    if (max_dark >= fail_max_dark_ratio and p90_dark >= fail_p90_dark_ratio) or max_dark >= extreme_max_dark_ratio:
+        status = "FAIL"
+        reason = "open_mouth_detected"
+    elif max_dark >= warn_max_dark_ratio or head_pose_warning:
+        status = "WARN"
+        reason = "possible_mouth_motion_or_head_drop"
+    else:
+        status = "PASS"
+        reason = "lips_closed"
+
+    return {
+        "status": status,
+        "method": "cv2_upper_face_track_oral_cavity",
+        "frame_count": total,
+        "sampled_frames": len(dark_ratios),
+        "face_width_px": int(fw),
+        "max_dark_cavity_ratio": round(max_dark, 4),
+        "p90_dark_cavity_ratio": round(p90_dark, 4),
+        "peak_frame": int(peak_frame),
+        "min_face_corr": round(min_corr, 3),
+        "max_head_dy_ratio": round(max_dy / max(1, fh), 3),
+        "head_pose_warning": head_pose_warning,
+        "reason": reason,
+    }
+
+
+def check_video_tail_convergence(
+    video_path: str | Path,
+    *,
+    frames: list[np.ndarray] | None = None,
+    tail_window: int = 10,
+    warn_f_minus_4_mad: float = 10.0,
+) -> dict:
+    """Measure tail foreground convergence toward frame 0 to detect late-return seam drift."""
+    decoded = frames if frames is not None else _load_video_frames_cv2(video_path)
+    total = len(decoded)
+    if total < 4:
+        return {"status": "SKIPPED", "reason": "unreadable_or_too_few_frames", "frame_count": total}
+
+    f0 = decoded[0]
+    max_c = f0.max(axis=2)
+    fg = (max_c > 15) if float((max_c <= 10).mean()) > 0.05 else None
+    if fg is not None and float(fg.mean()) < 0.01:
+        fg = None
+
+    f0_ref = f0[fg].astype(np.float32) if fg is not None else f0.astype(np.float32)
+    start = max(0, total - tail_window)
+    series: list[float] = []
+    for idx in range(start, total):
+        cur = decoded[idx][fg].astype(np.float32) if fg is not None else decoded[idx].astype(np.float32)
+        series.append(round(float(np.abs(cur - f0_ref).mean()), 2))
+
+    f_minus_4 = series[-4] if len(series) >= 4 else series[0]
+    f_minus_2 = series[-2] if len(series) >= 2 else series[-1]
+    f_last = series[-1]
+    status = "WARN" if f_minus_4 > warn_f_minus_4_mad else "PASS"
+    return {
+        "status": status,
+        "frame_count": total,
+        "tail_window": len(series),
+        "tail_f_minus_4_fg_mad": f_minus_4,
+        "tail_f_minus_2_fg_mad": f_minus_2,
+        "tail_last_fg_mad": f_last,
+        "tail_window_fg_mad_mean": round(float(np.mean(series)), 2),
+        "tail_fg_mad_series": series,
     }

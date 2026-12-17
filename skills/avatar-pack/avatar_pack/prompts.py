@@ -235,15 +235,25 @@ def state_negative_prompt(prompts: dict, state: str) -> str:
 def _render_runtime_placeholders(text: str, *, duration_s: int, resolution: str) -> str:
     rendered = str(text or "")
     dur_str = f"{duration_s:.2f}s"
+    settle_str = f"{max(0.5, duration_s - 0.8):.2f}s"
     rendered = rendered.replace("{{DURATION_S}}", dur_str)
+    rendered = rendered.replace("{{SETTLE_S}}", settle_str)
     rendered = rendered.replace("{{RESOLUTION}}", resolution)
     if duration_s != 4:
         return_start = f"{max(0.5, duration_s - 0.6):.2f}s-{dur_str}"
         rendered = rendered.replace("3.50s-4.00s", return_start)
+        rendered = rendered.replace("3.20s-4.00s", f"{settle_str}-{dur_str}")
+        rendered = rendered.replace("3.20s", settle_str)
         rendered = rendered.replace("4.00s", dur_str)
     if resolution and resolution != "1080x1920":
         rendered = rendered.replace("1080x1920", resolution)
     return rendered
+
+
+_CLOSED_LIPS_NEGATIVE_LOCK = (
+    "open mouth, parted lips, talking, speaking, lip movement, jaw movement, "
+    "teeth, yawning, shouting, 张嘴, 说话, 开口, 露齿, 动嘴"
+)
 
 
 _VIDEO_BACKGROUND_LOCKS: dict[str, tuple[str, str]] = {
@@ -305,6 +315,7 @@ def compile_video_prompt(
     item = prompts["states"][state]
     vp = item.get("video_prompt_5seg")
     neg = state_negative_prompt(prompts, state)
+    neg = f"{_CLOSED_LIPS_NEGATIVE_LOCK}; {neg}" if neg else _CLOSED_LIPS_NEGATIVE_LOCK
     bg_pos, bg_neg = _resolve_video_background_lock(
         background_preset=background_preset,
         has_custom_background=has_custom_background,
@@ -324,13 +335,14 @@ def compile_video_prompt(
         elif isinstance(vp, str):
             core_action = vp.strip()
         dur_str = f"{duration_s:.2f}s"
+        settle_str = f"{max(0.5, duration_s - 0.8):.2f}s"
         bg_clause = f" {bg_pos}" if bg_pos else ""
         compact = (
+            f"SILENT MIME ONLY: lips stay sealed closed throughout, zero talking, zero lip or jaw movement, zero teeth. "
             f"Static camera {resolution} (9:16), {dur_str} 24fps. "
-            f"Same face, hair, outfit, bare wrists, static background, direct eye contact as anchor. "
-            f"Start/end frames lock to anchor.{bg_clause} "
-            f"Action: {core_action} "
-            f"Lips closed, zero teeth."
+            f"Same face, hair, outfit, bare wrists, static background, direct eye contact. "
+            f"Finish motion by {settle_str}, hold still in exact anchor pose {settle_str}-{dur_str}.{bg_clause} "
+            f"Action: {core_action}"
         )
         positive = _sanitize(_render_runtime_placeholders(compact, duration_s=duration_s, resolution=resolution))
         positive = re.sub(r"\s+", " ", positive).strip()

@@ -463,9 +463,9 @@ def test_write_read_3gen_bt709_color_drift_under_threshold(tmp_path: Path):
     assert gen23_drift < 0.5, f"gen 2->3 mean BGR drift {gen23_drift:.4f} >= 0.5"
 
 
-def test_seamlock_defaults_blend_10_color_alignment_and_strict_anchor_lock():
-    assert DEFAULT_BLEND_FRAMES == 10
-    assert DEFAULT_ENDPOINT_BLEND == 6
+def test_seamlock_defaults_blend_3_color_alignment_and_strict_anchor_lock():
+    assert DEFAULT_BLEND_FRAMES == 3
+    assert DEFAULT_ENDPOINT_BLEND == 3
 
     anchor = np.full((240, 160, 3), (150, 145, 140), dtype=np.uint8)
     tinted = np.full((240, 160, 3), (145, 153, 140), dtype=np.uint8)
@@ -528,7 +528,7 @@ def test_stage_build_prefers_real_dynamic_idle_and_exports_scheme_a_fragment(tmp
     dyn_manifest = json.loads((pipe_dyn.pack_dir / "manifest.json").read_text(encoding="utf-8"))
     dyn_states = {s["state_id"]: s for s in dyn_manifest["states"]}
     assert dyn_states["idle"]["source_kind"] == "raw_dynamic_idle"
-    assert dyn_states["idle"]["seam_lock_frames"] == 10
+    assert dyn_states["idle"]["seam_lock_frames"] == DEFAULT_BLEND_FRAMES
     assert dyn_manifest["anchor"]["derivation_method"] == "explicit_anchor"
 
     frag_profile = load_emotion_profile(pipe_dyn.adapter_dir / "avatar_emotions.fragment.json")
