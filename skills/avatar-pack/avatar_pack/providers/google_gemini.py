@@ -459,6 +459,7 @@ class GoogleGeminiProvider:
                 framing=str(kwargs.get("framing") or ""),
                 background_preset=str(kwargs.get("background_preset") or ""),
                 use_standard_template=bool(kwargs.get("use_standard_template", False)),
+                avatar_style=str(kwargs.get("avatar_style") or "realistic"),
             )
         )
 
@@ -472,6 +473,7 @@ class GoogleGeminiProvider:
         framing: str = "",
         background_preset: str = "",
         use_standard_template: bool = False,
+        avatar_style: str = "realistic",
     ) -> dict[str, Any]:
         deadline = asyncio.get_running_loop().time() + self.timeout_seconds
         url = self._image_endpoint()
@@ -494,7 +496,7 @@ class GoogleGeminiProvider:
 
         raw_img = self._extract_image_bytes(resp)
         postprocess_meta: dict[str, Any] | None = None
-        if use_standard_template and (
+        if (use_standard_template or avatar_style == "stylized_3d") and (
             background_preset in {"hologram_pure_black", "hologram_dark"}
             or (background_preset == "studio_white" and framing == "full_body")
         ):
@@ -513,6 +515,7 @@ class GoogleGeminiProvider:
                 background_preset=background_preset,
                 width=width,
                 height=height,
+                avatar_style=avatar_style,
             )
         else:
             _decode_and_downsample_lanczos(raw_img, out_file, width, height)

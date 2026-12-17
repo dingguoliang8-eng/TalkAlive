@@ -44,6 +44,7 @@ def postprocess_hologram_anchor(
     width: int = 1080,
     height: int = 1920,
     target_fullbody_height_ratio: float = 0.92,
+    avatar_style: str = "realistic",
 ) -> dict:
     """Deterministically frame hologram or studio_white full-body anchors without destructive foreground cutout.
 
@@ -62,7 +63,7 @@ def postprocess_hologram_anchor(
     is_studio_white_full = background_preset == "studio_white" and framing == "full_body"
     if not (is_hologram or is_studio_white_full):
         normalize_anchor_image(src, out, width=width, height=height)
-        return {"applied": False, "reason": "non_hologram_background"}
+        return {"applied": False, "reason": "non_hologram_background", "avatar_style": avatar_style}
 
     img = cv2.imread(str(src), cv2.IMREAD_COLOR)
     if img is None:
@@ -83,10 +84,10 @@ def postprocess_hologram_anchor(
     corner_p99 = float(np.percentile(corners, 99))
     if is_hologram and corner_luma > 55.0:
         normalize_anchor_image(src, out, width=width, height=height)
-        return {"applied": False, "reason": "non_dark_corners", "corner_luma": round(corner_luma, 2)}
+        return {"applied": False, "reason": "non_dark_corners", "corner_luma": round(corner_luma, 2), "avatar_style": avatar_style}
     if is_studio_white_full and corner_luma < 200.0:
         normalize_anchor_image(src, out, width=width, height=height)
-        return {"applied": False, "reason": "non_white_corners", "corner_luma": round(corner_luma, 2)}
+        return {"applied": False, "reason": "non_white_corners", "corner_luma": round(corner_luma, 2), "avatar_style": avatar_style}
 
     # Step 1: Subject bounding-box estimation only (non-destructive).
     proxy_h = min(640, h)
@@ -194,9 +195,32 @@ def postprocess_hologram_anchor(
         cleaned_black = True
 
     # Step 3: Non-destructive LANCZOS4 framing.
+    is_stylized = avatar_style == "stylized_3d"
+    if is_studio_white_full:
+        med_bgr = np.median(corners, axis=0)
+        if float(med_bgr.min()) >= 245.0:
+            border_val = (255, 255, 255)
+        else:
+            border_val = (int(round(med_bgr[0])), int(round(med_bgr[1])), int(round(med_bgr[2])))
+        border_mode = cv2.BORDER_CONSTANT
+    elif cleaned_black:
+        border_mode = cv2.BORDER_CONSTANT
+        border_val = (0, 0, 0)
+    else:
+        border_mode = cv2.BORDER_REPLICATE
+        border_val = (0, 0, 0)
+
     if framing == "full_body":
-        target_h_px = height * float(target_fullbody_height_ratio)
-        scale = min(target_h_px / subj_h, (width * 0.90) / subj_w, 1.05)
+        if is_stylized:
+            # Tier A dual-axis safe box: H <= 76%, W <= 68%, bottom margin = 8%,
+            # horizontally centered (side margins >= 16%, top margin >= 16%).
+            max_height_pct = 0.76
+            max_width_pct = 0.68
+            bottom_margin_pct = 0.08
+            scale = min((height * max_height_pct) / subj_h, (width * max_width_pct) / subj_w)
+        else:
+            target_h_px = height * float(target_fullbody_height_ratio)
+            scale = min(target_h_px / subj_h, (width * 0.90) / subj_w, 1.05)
         new_w = max(1, int(round(w * scale)))
         new_h = max(1, int(round(h * scale)))
         resized = cv2.resize(work, (new_w, new_h), interpolation=cv2.INTER_LANCZOS4)
@@ -204,23 +228,15 @@ def postprocess_hologram_anchor(
         sy1 = int(round(y1 * scale))
         sx_mid = int(round(((x0 + x1) / 2.0) * scale))
         scaled_subj_h = sy1 - sy0 + 1
-        dst_y0 = int(round((height - scaled_subj_h) / 2.0))
+        scaled_subj_w = max(1, int(round(subj_w * scale)))
+        if is_stylized:
+            bottom_margin_px = int(round(height * bottom_margin_pct))
+            dst_y0 = height - bottom_margin_px - scaled_subj_h
+        else:
+            dst_y0 = int(round((height - scaled_subj_h) / 2.0))
         ox = (width // 2) - sx_mid
         oy = dst_y0 - sy0
         M = np.array([[1.0, 0.0, float(ox)], [0.0, 1.0, float(oy)]], dtype=np.float32)
-        if is_studio_white_full:
-            med_bgr = np.median(corners, axis=0)
-            if float(med_bgr.min()) >= 245.0:
-                border_val = (255, 255, 255)
-            else:
-                border_val = (int(round(med_bgr[0])), int(round(med_bgr[1])), int(round(med_bgr[2])))
-            border_mode = cv2.BORDER_CONSTANT
-        elif cleaned_black:
-            border_mode = cv2.BORDER_CONSTANT
-            border_val = (0, 0, 0)
-        else:
-            border_mode = cv2.BORDER_REPLICATE
-            border_val = (0, 0, 0)
         canvas = cv2.warpAffine(
             resized,
             M,
@@ -232,6 +248,38 @@ def postprocess_hologram_anchor(
         out_top = round(dst_y0 / height * 100.0, 2)
         out_bot = round((height - (dst_y0 + scaled_subj_h)) / height * 100.0, 2)
         out_h = round(scaled_subj_h / height * 100.0, 2)
+        out_w = round(scaled_subj_w / width * 100.0, 2)
+        out_side = round(max(0.0, (width - scaled_subj_w) / (2.0 * width) * 100.0), 2)
+    elif is_stylized:
+        # Half-body safe margins for stylized_3d: W <= 72%, top margin >= 12%, bottom-flush.
+        max_width_pct = 0.72
+        min_top_margin_pct = 0.12
+        scale = min(
+            (width * max_width_pct) / subj_w,
+            (height * (1.0 - min_top_margin_pct)) / max(1, h - y0),
+        )
+        new_w = max(1, int(round(w * scale)))
+        new_h = max(1, int(round(h * scale)))
+        resized = cv2.resize(work, (new_w, new_h), interpolation=cv2.INTER_LANCZOS4)
+        sy0 = int(round(y0 * scale))
+        sx_mid = int(round(((x0 + x1) / 2.0) * scale))
+        scaled_subj_w = max(1, int(round(subj_w * scale)))
+        ox = (width // 2) - sx_mid
+        oy = height - new_h
+        M = np.array([[1.0, 0.0, float(ox)], [0.0, 1.0, float(oy)]], dtype=np.float32)
+        canvas = cv2.warpAffine(
+            resized,
+            M,
+            (width, height),
+            flags=cv2.INTER_LANCZOS4,
+            borderMode=border_mode,
+            borderValue=border_val,
+        )
+        out_top = round(max(0.0, (sy0 + oy) / height * 100.0), 2)
+        out_bot = 0.0
+        out_h = round(min(100.0, 100.0 - out_top), 2)
+        out_w = round(scaled_subj_w / width * 100.0, 2)
+        out_side = round(max(0.0, (width - scaled_subj_w) / (2.0 * width) * 100.0), 2)
     else:
         scale = max(width / w, height / h)
         resized = cv2.resize(
@@ -244,9 +292,12 @@ def postprocess_hologram_anchor(
         rx0 = max(0, min(rw - width, sx_mid - width // 2))
         ry0 = max(0, rh - height)
         canvas = resized[ry0 : ry0 + height, rx0 : rx0 + width]
+        scaled_subj_w = max(1, min(width, int(round(subj_w * scale))))
         out_top = round(max(0.0, (y0 * scale - ry0) / height * 100.0), 2)
         out_bot = 0.0
         out_h = round(min(100.0, 100.0 - out_top), 2)
+        out_w = round(scaled_subj_w / width * 100.0, 2)
+        out_side = round(max(0.0, (width - scaled_subj_w) / (2.0 * width) * 100.0), 2)
 
     out.parent.mkdir(parents=True, exist_ok=True)
     if not cv2.imwrite(str(out), canvas, [cv2.IMWRITE_PNG_COMPRESSION, 3]):
@@ -264,12 +315,15 @@ def postprocess_hologram_anchor(
     return {
         "applied": True,
         "cleaned_black": cleaned_black,
+        "avatar_style": avatar_style,
         "framing": framing,
         "background_preset": background_preset,
         "raw_bbox": [x0, y0, x1, y1],
         "final_top_margin_pct": out_top,
         "final_bottom_margin_pct": out_bot,
         "final_subject_height_pct": out_h,
+        "final_subject_width_pct": out_w,
+        "final_side_margin_pct": out_side,
         "corner_max_rgb": out_corners[:, ::-1].max(axis=0).tolist(),
     }
 

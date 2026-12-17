@@ -723,13 +723,33 @@ def check_video_mouth_closure(
     extreme_max_bright_teeth_ratio: float = 0.16,
     warn_max_bright_teeth_ratio: float = 0.07,
     teeth_min_face_corr: float = 0.72,
+    avatar_style: str = "realistic",
+    lip_mode: str = "auto",
 ) -> dict:
     """Deterministic closed-lips QA gate using OpenCV upper-face template tracking, oral-cavity delta,
     and center-lip-band bright-teeth detection.
 
     Runs reliably without `mediapipe.solutions` (e.g. MediaPipe 1.2.3+) and without network/LLM calls.
-    Returns `status="SKIPPED"` cleanly for unreadable/mock fixtures or synthetic images without a face.
+    Returns `status="SKIPPED"` cleanly for unreadable/mock fixtures, synthetic images without a face,
+    or `stylized_3d` / `animated_talk` clips where human Haar closed-lip gating does not apply.
     """
+    effective_lip_mode = (
+        ("animated_talk" if avatar_style == "stylized_3d" else "closed_lips")
+        if lip_mode == "auto"
+        else lip_mode
+    )
+    if avatar_style == "stylized_3d" or effective_lip_mode == "animated_talk":
+        reason = (
+            "stylized_3d_animated_talk"
+            if effective_lip_mode == "animated_talk"
+            else "stylized_3d_non_human_face"
+        )
+        return {
+            "status": "SKIPPED",
+            "reason": reason,
+            "avatar_style": avatar_style,
+            "lip_mode": effective_lip_mode,
+        }
     decoded = frames if frames is not None else _load_video_frames_cv2(video_path)
     total = len(decoded)
     if total < 4:

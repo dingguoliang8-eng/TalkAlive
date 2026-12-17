@@ -33,6 +33,11 @@ STATE_ORDER = [
 
 ACTION_STATES = [s for s in STATE_ORDER if s != "idle"]
 
+AVATAR_STYLES = ("realistic", "stylized_3d")
+LIP_MODES = ("auto", "closed_lips", "animated_talk")
+SILENT_STATES = frozenset({"idle", "thinking"})
+SPEAKING_STATES = frozenset(s for s in STATE_ORDER if s not in SILENT_STATES)
+
 SPLICE_SEQUENCE = [
     "idle",
     "welcome",
@@ -301,6 +306,8 @@ class ProjectSpec(BaseModel):
     adapter_frames: int | None = None
     states: list[str] = Field(default_factory=lambda: list(STATE_ORDER))
     max_attempts: int = 2
+    avatar_style: Literal["realistic", "stylized_3d"] = "realistic"
+    lip_mode: Literal["auto", "closed_lips", "animated_talk"] = "auto"
     framing: Literal["half_body", "full_body"] = "half_body"
     background_preset: Literal["hologram_pure_black", "hologram_dark", "studio_light", "studio_white"] = (
         "hologram_pure_black"
@@ -352,8 +359,8 @@ class ProjectSpec(BaseModel):
     @field_validator("frames")
     @classmethod
     def _valid_frames(cls, value: int) -> int:
-        if value < 24 or value > 120:
-            raise ValueError("frames must be between 24 and 120 at 24fps")
+        if value < 24 or value > 300:
+            raise ValueError("frames must be between 24 and 120 at 24fps (or up to 150 at 30fps)")
         return value
 
     @field_validator("adapter_frames")
@@ -370,7 +377,7 @@ class ProjectSpec(BaseModel):
         if not self.review or self.anchor_mode == "auto" or "framing" not in self.model_fields_set:
             raise ValueError("agent_goal requires review=true, explicit anchor_mode (upload/generate) and framing")
         if self.uses_dashscope_anchor:
-            if "portrait_finish" not in self.model_fields_set:
+            if self.avatar_style != "stylized_3d" and "portrait_finish" not in self.model_fields_set:
                 raise ValueError("Choose portrait_finish=natural or showroom for the DashScope brief")
             if self.width * 16 != self.height * 9 or self.width > 1530:
                 raise ValueError("DashScope working size must be 9:16 and no larger than 1530x2720")
@@ -393,18 +400,40 @@ class ProjectSpec(BaseModel):
     def _valid_states(self) -> "ProjectSpec":
         if self.states != STATE_ORDER:
             raise ValueError(f"states must be exactly {STATE_ORDER}")
-        if self.fps != 24:
-            raise ValueError("master fps must be 24")
-        # Auto-link fixed 5s models (e.g. wan2.2-kf2v-flash) to 120 master frames
-        # so 96-frame normalization does not truncate the return-to-anchor tail.
         eff_video = self.video_provider or self.provider
-        if (
-            eff_video.kind == "aliyun_dashscope"
-            and eff_video.video_model in DASHSCOPE_FIXED_5S_MODELS
-            and "frames" not in self.model_fields_set
-        ):
-            self.frames = 120
+        if self.avatar_style == "stylized_3d":
+            if "fps" not in self.model_fields_set:
+                self.fps = 30
+            if self.fps not in (24, 30):
+                raise ValueError("stylized_3d master fps must be 24 or 30")
+            if "frames" not in self.model_fields_set:
+                dur = max(1, int(eff_video.duration or 4))
+                self.frames = dur * self.fps
+        else:
+            if self.fps != 24:
+                raise ValueError("master fps must be 24")
+            # Auto-link fixed 5s models (e.g. wan2.2-kf2v-flash) to 120 master frames
+            # so 96-frame normalization does not truncate the return-to-anchor tail.
+            if (
+                eff_video.kind == "aliyun_dashscope"
+                and eff_video.video_model in DASHSCOPE_FIXED_5S_MODELS
+                and "frames" not in self.model_fields_set
+            ):
+                self.frames = 120
+        max_frames = self.fps * 5
+        if self.frames < 24 or self.frames > max_frames:
+            raise ValueError(f"frames must be between 24 and {max_frames} at {self.fps}fps")
         return self
+
+    @property
+    def effective_lip_mode(self) -> Literal["closed_lips", "animated_talk"]:
+        if self.lip_mode == "auto":
+            return "animated_talk" if self.avatar_style == "stylized_3d" else "closed_lips"
+        return self.lip_mode
+
+    @property
+    def lip_sync_required(self) -> bool:
+        return self.avatar_style == "realistic" or self.effective_lip_mode == "closed_lips"
 
     @property
     def uses_dashscope_anchor(self) -> bool:
@@ -416,6 +445,7 @@ class ProjectSpec(BaseModel):
     def uses_standard_template_anchor(self) -> bool:
         return bool(
             self.resolved_anchor_mode == "generate"
+            and self.avatar_style != "stylized_3d"
             and self.framing in {"full_body", "half_body"}
             and self.use_standard_template
         )

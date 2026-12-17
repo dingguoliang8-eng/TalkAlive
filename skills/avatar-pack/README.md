@@ -9,6 +9,19 @@
 
 > 🔜 **Coming Next Release**: Visually verified **stable open-source + commercial multi-model `avatar-pack` Skill presets** (covering both local open-source models and mainstream commercial cloud APIs for reliable 1-photo out-of-the-box generation; individual models will ship as verified presets only after final on-device visual sign-off).
 
+## Dual-Mode Support: `realistic` vs. `stylized_3d` (3D Cartoon / IP)
+
+Set `avatar_style` in your project YAML to switch cleanly between photorealistic human avatars and 3D cartoon / blind-box IP characters (see `examples/project.aliyun_stylized_3d.yaml`):
+
+| Dimension | `realistic` *(default)* | `stylized_3d` *(3D Cartoon / IP)* |
+| :--- | :--- | :--- |
+| **Step 0 anchor refs** | 2-Ref / 3-Ref with built-in 7.5-head `standard_template.jpg` | **Never injects `standard_template.jpg`**; 1-Ref `[source_photo]` (2-Ref with custom `background_image`) |
+| **Accessories & look** | Bare wrists, no watches/jewelry, real skin fidelity | Preserves 100% original head-to-body ratio, 3D PBR shading & **all** character accessories/prints (goggles, wristbands, gloves, logos) |
+| **Safe-box framing** | `full_body`: 92% H, 4% top/bottom | **Tier A dual-axis safe box**: `full_body` `H ≤ 76%`, `W ≤ 68%`, bottom `8%`, sides `≥ 16%`, top `≥ 16%`; `half_body` `W ≤ 72%`, top `≥ 12%` |
+| **Master FPS / frames** | `24fps` (`4s = 96`, `5s = 120`) | **Native `30fps` zero-drop** (`4s = 120`, `5s = 150`, avoids 30→24fps stutter) |
+| **Lip mode (`lip_mode`)** | `auto` → `closed_lips` (all 9 states closed; `lip_sync_required: true`) | `auto` → `animated_talk` (`idle`/`thinking` closed-lip smile; other 7 states talk `0.40s–3.00s` & close lips `3.20s–3.40s`; `lip_sync_required: false`; overridable to `closed_lips`) |
+| **QA gates & adapter** | CV face check + Haar `mouth_closure` active; exports 25fps adapter | Skips human CV face rejection & Haar `mouth_closure` (`SKIPPED`); keeps `background_check`, `tail_convergence`, 3-frame `seamlock`, 12-segment lossless splice; `build` skips 25fps adapter by default (`--with-adapter` or `export-adapter` still supported) |
+
 ## Pluggable Scene Presets & Guided 6-Question Intake (Zero Blind Retries)
 
 Before uploading any photo or calling a paid model, the Agent **must confirm 6 plain-language items in a single round** (pre-filling anything already stated by the user, marking recommended defaults, and ending with a one-tap shortcut such as *"Reply **default** to proceed, or override e.g. `Q3=②, Q6=②`"*):

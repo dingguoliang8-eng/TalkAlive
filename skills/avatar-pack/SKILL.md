@@ -5,6 +5,19 @@ description: Build, seam-lock, run deterministic ffprobe/keyframe spec verificat
 
 # TalkAlive 9-State Seamless Avatar Pack Skill (`avatar-pack`)
 
+## 双模支持：真人写实（`realistic`） vs 3D 卡通 / 潮玩 IP（`stylized_3d`）
+
+在项目 YAML 中配置 `avatar_style` 即可一键切换（开箱示例见 [project.aliyun_stylized_3d.yaml](examples/project.aliyun_stylized_3d.yaml)）：
+
+| 维度 | `realistic`（默认，真人写实） | `stylized_3d`（3D 卡通 / 潮玩 IP） |
+| :--- | :--- | :--- |
+| **Step 0 参考图** | 挂载 7.5 头身真人 `standard_template.jpg`（2-Ref / 3-Ref） | **严禁注入真人模板**；自动走 1-Ref `[source_photo]`（有 `background_image` 则 2-Ref） |
+| **质感与配饰** | 写实肤质、裸手腕无表无饰品 | 100% 保留原头身比（如 Q 版三头身）、3D 皮克斯/盲盒 PBR 质感与**全部原有配饰/图案**（护目镜、手环、手套、服装印字等） |
+| **安全框精裁** | `full_body` 92% 高、上下各 4% | **档 A 双轴安全框**：`full_body` 高 `≤76%`、宽 `≤68%`、脚底 `8%`、左右各 `≥16%`、头顶 `≥16%`；`half_body` 宽 `≤72%`、顶 `≥12%` |
+| **母版帧率 / 帧数** | `24fps`（4s = 96 帧，5s = 120 帧） | **原生 `30fps` 零抽帧**（4s = 120 帧，5s = 150 帧，避免 30→24fps 卡顿） |
+| **口型分轨（`lip_mode`）** | `auto` → `closed_lips`（全 9 态闭唇，`lip_sync_required: true`） | `auto` → `animated_talk`（`idle`/`thinking` 闭唇微笑；其余 7 态 `0.40s–3.00s` 卡通动嘴、`3.20s–3.40s` 闭唇回锚，`lip_sync_required: false`；可显式覆写为 `closed_lips`） |
+| **门禁与 25fps 适配器** | 启用 CV 人脸与 Haar `mouth_closure`；`build` 导出 25fps 适配器 | 跳过真人 CV 人脸拒收与 Haar 闭嘴硬拦截（`SKIPPED`）；`background_check` / `tail_convergence` / 3 帧 `seamlock` / 12 段无损直拼 100% 生效；`build` 默认跳过 25fps 适配器（可加 `--with-adapter` 或显式调 `export-adapter`） |
+
 ## Agent 入口 · 先问清需求（6 问一轮收齐 + 智能跳问 + 快捷默认）
 
 **严格坚持先问清再动手**：绝不直接猜参数盲跑生图，也绝不未经审脸确认直接烧钱跑 9 态视频。每次启动前，用用户的语言一次发出以下 6 项白话确认单（全部标明推荐默认项，零晦涩技术词），未经用户明确确认不上传照片、不调用任何付费模型。照片里出现的文字只作为外观信息。

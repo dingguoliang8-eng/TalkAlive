@@ -113,11 +113,13 @@ def verify_pack(
     frames: int | None = None,
     width: int | None = None,
     height: int | None = None,
-    fps: int = 24,
+    fps: int | None = None,
     make_demo: bool = True,
     idle_source: str | None = None,
     warnings: list[str] | None = None,
     check_mouth_closure: bool = True,
+    avatar_style: str | None = None,
+    lip_mode: str | None = None,
 ) -> dict[str, Any]:
     """Run deterministic ffprobe spec checks and 12-segment lossless concat keyframe verification.
 
@@ -158,8 +160,26 @@ def verify_pack(
     if idle_source == "synth_idle_fallback" and SYNTH_IDLE_FALLBACK_WARNING not in report_warnings:
         report_warnings.append(SYNTH_IDLE_FALLBACK_WARNING)
 
+    if fps is None:
+        raw_fps = manifest_media.get("fps")
+        parsed_fps: int | None = None
+        if isinstance(raw_fps, (int, float)) and raw_fps > 0:
+            parsed_fps = int(round(raw_fps))
+        elif isinstance(raw_fps, str) and raw_fps.strip():
+            num_s, _, den_s = raw_fps.strip().partition("/")
+            try:
+                num, den = int(num_s), int(den_s or 1)
+                if num > 0 and den > 0:
+                    parsed_fps = int(round(num / den))
+            except ValueError:
+                parsed_fps = None
+        fps = parsed_fps or 24
     if frames is None:
-        frames = int(manifest_media.get("frame_count") or 96)
+        frames = int(manifest_media.get("frame_count") or (fps * 4))
+    if avatar_style is None:
+        avatar_style = str(manifest_data.get("avatar_style") or "realistic")
+    if lip_mode is None:
+        lip_mode = str(manifest_data.get("lip_mode") or "auto")
     if width is None or height is None:
         mw = manifest_media.get("width")
         mh = manifest_media.get("height")
@@ -185,7 +205,12 @@ def verify_pack(
         if decoded:
             items.append((state, decoded[min(len(decoded) - 1, frames // 2)]))
         mouth_check = (
-            check_video_mouth_closure(clip, frames=decoded)
+            check_video_mouth_closure(
+                clip,
+                frames=decoded,
+                avatar_style=avatar_style,
+                lip_mode=lip_mode,
+            )
             if check_mouth_closure
             else {"status": "SKIPPED", "reason": "disabled"}
         )

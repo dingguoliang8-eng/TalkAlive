@@ -21,6 +21,9 @@ def build_manifest(
     idle_source: str = "procedural_idle",
     seam_lock_frames: int = DEFAULT_BLEND_FRAMES,
     anchor_method: str = "median_composite",
+    avatar_style: str = "realistic",
+    lip_mode: str | None = None,
+    lip_sync_required: bool | None = None,
 ) -> dict[str, Any]:
     pack_dir = Path(pack_dir).expanduser().resolve()
     anchor = pack_dir / "anchors" / "common_anchor.png"
@@ -48,11 +51,22 @@ def build_manifest(
         )
 
     summary = qa_report.get("summary", {})
+    resolved_lip_mode = lip_mode if lip_mode and lip_mode != "auto" else (
+        "animated_talk" if avatar_style == "stylized_3d" else "closed_lips"
+    )
+    resolved_lip_sync = (
+        lip_sync_required
+        if lip_sync_required is not None
+        else (avatar_style == "realistic" or resolved_lip_mode == "closed_lips")
+    )
     manifest = {
         "schema_version": "1.0",
         "pack_id": f"{character_id}_v1",
         "character_id": character_id,
         "version": "v1",
+        "avatar_style": avatar_style,
+        "lip_mode": resolved_lip_mode,
+        "lip_sync_required": resolved_lip_sync,
         "provider": provider_kind,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "media_spec": qa_report.get("media_spec"),
