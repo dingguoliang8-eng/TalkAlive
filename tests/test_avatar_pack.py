@@ -665,7 +665,7 @@ def test_example_golden_presets_load_cleanly():
     ali_anchor = loaded["project.aliyun_anchor.yaml"]
     assert ali_anchor.agent_goal == "anchor"
     assert ali_anchor.provider.kind == "aliyun_dashscope"
-    assert ali_anchor.provider.image_model == "qwen-image-3.0-pro"
+    assert ali_anchor.provider.image_model == "wan2.7-image-pro"
     assert ali_anchor.portrait_finish == "showroom"
 
     wan = loaded["project.wan_vace.yaml"]

@@ -718,8 +718,14 @@ def check_video_mouth_closure(
     extreme_max_dark_ratio: float = 0.25,
     warn_max_dark_ratio: float = 0.12,
     warn_min_face_corr: float = 0.45,
+    fail_max_bright_teeth_ratio: float = 0.12,
+    fail_p90_bright_teeth_ratio: float = 0.08,
+    extreme_max_bright_teeth_ratio: float = 0.16,
+    warn_max_bright_teeth_ratio: float = 0.07,
+    teeth_min_face_corr: float = 0.72,
 ) -> dict:
-    """Deterministic closed-lips QA gate using OpenCV upper-face template tracking and oral-cavity delta.
+    """Deterministic closed-lips QA gate using OpenCV upper-face template tracking, oral-cavity delta,
+    and center-lip-band bright-teeth detection.
 
     Runs reliably without `mediapipe.solutions` (e.g. MediaPipe 1.2.3+) and without network/LLM calls.
     Returns `status="SKIPPED"` cleanly for unreadable/mock fixtures or synthetic images without a face.
@@ -773,6 +779,9 @@ def check_video_mouth_closure(
     u0_g = cv2.cvtColor(u0, cv2.COLOR_BGR2GRAY).astype(np.float32)
     ref_mean0 = float(m0_g.mean())
     c0 = m0_g[8:40, 18:78]
+    # Center lip band (rows 14:34, cols 20:76 of 96x48 mouth ROI) for bright-teeth delta vs frame 0.
+    b0 = m0_g[14:34, 20:76]
+    a0 = cv2.cvtColor(m0, cv2.COLOR_BGR2LAB)[14:34, 20:76, 1].astype(np.float32)
 
     pad_x = int(0.45 * fw)
     pad_y = int(0.45 * fh)
@@ -781,6 +790,7 @@ def check_video_mouth_closure(
 
     step = max(1, total // max(1, sample_count))
     dark_ratios: list[float] = []
+    bright_ratios: list[float] = []
     frame_indices: list[int] = []
     min_corr = 1.0
     max_dy = 0
@@ -810,10 +820,22 @@ def check_video_mouth_closure(
         mi_g = cv2.cvtColor(mi, cv2.COLOR_BGR2GRAY).astype(np.float32)
         ui_g = cv2.cvtColor(ui, cv2.COLOR_BGR2GRAY).astype(np.float32)
         luma_shift = float(ui_g.mean() - u0_g.mean())
-        ci = (mi_g - luma_shift)[8:40, 18:78]
+        mi_norm = mi_g - luma_shift
+        ci = mi_norm[8:40, 18:78]
 
         dark_mask = ((ci - c0) < -22.0) & (ci < ref_mean0 * 0.65)
         dark_ratios.append(float(dark_mask.mean()))
+
+        bright_ratio = 0.0
+        if corr >= teeth_min_face_corr:
+            bi = mi_norm[14:34, 20:76]
+            si = cv2.cvtColor(mi, cv2.COLOR_BGR2HSV)[14:34, 20:76, 1].astype(np.float32)
+            ai = cv2.cvtColor(mi, cv2.COLOR_BGR2LAB)[14:34, 20:76, 1].astype(np.float32)
+            border = np.concatenate([mi_norm[:8, :], mi_norm[40:, :]], axis=0)
+            border_p75 = float(np.percentile(border, 75))
+            teeth_mask = ((bi - b0) > 22.0) & (si < 90.0) & ((ai - a0) < -4.0) & (bi > border_p75)
+            bright_ratio = float(teeth_mask.mean())
+        bright_ratios.append(bright_ratio)
         frame_indices.append(int(idx))
 
     if not dark_ratios:
@@ -823,6 +845,9 @@ def check_video_mouth_closure(
             "frame_count": total,
             "sampled_frames": 0,
             "face_width_px": int(fw),
+            "max_bright_teeth_ratio": 0.0,
+            "p90_bright_teeth_ratio": 0.0,
+            "teeth_peak_frame": None,
             "min_face_corr": round(min_corr, 3),
             "max_head_dy_ratio": round(max_dy / max(1, fh), 3),
             "head_pose_warning": True,
@@ -833,14 +858,34 @@ def check_video_mouth_closure(
     max_dark = float(dark_ratios[max_idx])
     p90_dark = float(np.percentile(dark_ratios, 90))
     peak_frame = frame_indices[max_idx]
+
+    teeth_max_idx = int(np.argmax(bright_ratios))
+    max_bright = float(bright_ratios[teeth_max_idx])
+    p90_bright = float(np.percentile(bright_ratios, 90))
+    teeth_peak_frame = frame_indices[teeth_max_idx]
+
     head_pose_warning = min_corr < warn_min_face_corr
 
-    if (max_dark >= fail_max_dark_ratio and p90_dark >= fail_p90_dark_ratio) or max_dark >= extreme_max_dark_ratio:
+    dark_fail = (max_dark >= fail_max_dark_ratio and p90_dark >= fail_p90_dark_ratio) or max_dark >= extreme_max_dark_ratio
+    teeth_fail = (
+        (max_bright >= fail_max_bright_teeth_ratio and p90_bright >= fail_p90_bright_teeth_ratio)
+        or max_bright >= extreme_max_bright_teeth_ratio
+    )
+    if dark_fail and teeth_fail:
+        status = "FAIL"
+        reason = "open_mouth_and_bright_teeth_detected"
+    elif dark_fail:
         status = "FAIL"
         reason = "open_mouth_detected"
+    elif teeth_fail:
+        status = "FAIL"
+        reason = "bright_teeth_detected"
     elif max_dark >= warn_max_dark_ratio or head_pose_warning:
         status = "WARN"
         reason = "possible_mouth_motion_or_head_drop"
+    elif max_bright >= warn_max_bright_teeth_ratio:
+        status = "WARN"
+        reason = "possible_bright_teeth_detected"
     else:
         status = "PASS"
         reason = "lips_closed"
@@ -854,6 +899,9 @@ def check_video_mouth_closure(
         "max_dark_cavity_ratio": round(max_dark, 4),
         "p90_dark_cavity_ratio": round(p90_dark, 4),
         "peak_frame": int(peak_frame),
+        "max_bright_teeth_ratio": round(max_bright, 4),
+        "p90_bright_teeth_ratio": round(p90_bright, 4),
+        "teeth_peak_frame": int(teeth_peak_frame),
         "min_face_corr": round(min_corr, 3),
         "max_head_dy_ratio": round(max_dy / max(1, fh), 3),
         "head_pose_warning": head_pose_warning,

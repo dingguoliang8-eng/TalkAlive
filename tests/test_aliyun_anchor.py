@@ -50,18 +50,15 @@ def portrait(path, size=(900, 720), rotation=1):
 def test_aliyun_example_cli_and_generation_match(tmp_path):
     spec = load_spec(EXAMPLE)
     assert spec.agent_goal == "anchor" and spec.provider.kind == "aliyun_dashscope"
-    assert spec.review and spec.provider.image_model == "qwen-image-3.0-pro"
+    assert spec.review and spec.provider.image_model == "wan2.7-image-pro"
     cli = CliRunner().invoke(main, ["anchor-prompt", "--spec", str(EXAMPLE), "--json"])
     plan = Pipeline(spec, output_dir=tmp_path).anchor_plan()
     assert json.loads(cli.output) == plan
     assert plan["generation_parameters"] == {
-        "size": "1530*2720",
+        "size": "2K",
         "n": 1,
+        "prompt_extend": False,
         "watermark": False,
-        "seed": 42,
-        "prompt_extend": True,
-        "prompt_extend_mode": "direct",
-        "enable_thinking": True,
     }
     assert plan["use_standard_template"] is True
     assert plan["scene_preset"] == "showroom_presenter"
@@ -259,5 +256,71 @@ def test_google_image_override_is_never_a_dashscope_request(tmp_path, kind):
     assert pipe.anchor_plan() == Pipeline(ProjectSpec(provider=config)).anchor_plan()
     assert "generation_parameters" not in pipe.anchor_plan()
     assert "portrait_finish" not in pipe.anchor_plan()
-    legacy = AliyunDashScopeProvider().build_image_payload("test", [])
+    legacy = AliyunDashScopeProvider(image_model="qwen-image-3.0-pro").build_image_payload("test", [])
     assert legacy["parameters"] == {"size": "1080*1920", "n": 1, "watermark": False}
+    wan27_default = AliyunDashScopeProvider().build_image_payload("test", [])
+    assert wan27_default["model"] == "wan2.7-image-pro"
+    assert wan27_default["parameters"] == {"size": "2K", "n": 1, "prompt_extend": False, "watermark": False}
+
+
+def test_qwen_image_30_pro_explicit_override_and_wan27_non_guided_async_2k(tmp_path, monkeypatch):
+    # Explicit qwen-image-3.0-pro override preserves guided anchor 7-key generation_parameters
+    qwen_pipe = brief(tmp_path / "qwen", provider={"kind": "aliyun_dashscope", "image_model": "qwen-image-3.0-pro"})
+    assert qwen_pipe.spec.uses_dashscope_anchor is True
+    qwen_plan = qwen_pipe.anchor_plan()
+    assert qwen_plan["generation_parameters"] == {
+        "size": "1530*2720",
+        "n": 1,
+        "watermark": False,
+        "seed": 42,
+        "prompt_extend": True,
+        "prompt_extend_mode": "direct",
+        "enable_thinking": True,
+    }
+    src = tmp_path / "src.png"
+    portrait(src, (640, 960))
+    qwen_payload = qwen_pipe.image_provider.build_image_payload("test", [src], qwen_anchor=True, state="anchor")
+    assert qwen_payload["parameters"] == qwen_plan["generation_parameters"]
+
+    # wan2.7-image-pro without qwen_anchor still uses async 2K endpoint, retains 1535x2730 master, and postprocesses
+    provider = AliyunDashScopeProvider(image_model="wan2.7-image-pro", poll_interval_seconds=0.01)
+    posts = []
+    master_buf = io.BytesIO()
+    canvas = np.zeros((2730, 1535, 3), dtype=np.uint8)
+    canvas[300:2450, 500:1035] = 160
+    Image.fromarray(canvas, "RGB").save(master_buf, "PNG")
+
+    async def fake_req(session, method, path, **kwargs):
+        if method == "POST":
+            assert path == DASHSCOPE_ASYNC_IMAGE_PATH
+            assert kwargs.get("async_enable") is True
+            posts.append(json.loads(kwargs["data"]))
+            return {"output": {"task_id": "wan27_task_1", "task_status": "PENDING"}}
+        return {
+            "output": {
+                "task_status": "SUCCEEDED",
+                "choices": [{"message": {"content": [{"image": "https://example.com/w27.png"}]}}],
+            }
+        }
+
+    async def fake_dl(session, target, out_file, **kwargs):
+        out_file.parent.mkdir(parents=True, exist_ok=True)
+        out_file.write_bytes(master_buf.getvalue())
+
+    monkeypatch.setattr(provider, "_request_json", fake_req)
+    monkeypatch.setattr("avatar_pack.providers.aliyun_dashscope.download_public_file", fake_dl)
+    out_img = tmp_path / "anchors" / "anchor.png"
+    res = provider.generate_image(
+        "test wan27",
+        [src],
+        out_img,
+        framing="full_body",
+        background_preset="hologram_pure_black",
+    )
+    assert res["ok"] is True
+    assert res["master_resolution"] == [1535, 2730]
+    assert "postprocess" in res and res["postprocess"]["applied"] is True
+    assert posts[0]["parameters"] == {"size": "2K", "n": 1, "prompt_extend": False, "watermark": False}
+    assert out_img.with_name("anchor_master.png").is_file()
+    with Image.open(out_img) as work_img:
+        assert work_img.size == (1080, 1920)

@@ -8,7 +8,7 @@ agent_goal: "anchor"
 anchor_mode: "generate"
 scene_preset: "showroom_presenter"        # pluggable scene preset under resources/scenes/<id>/
 anchor_pose: "natural_hands"              # natural_hands (default) | folded_hands
-use_standard_template: true               # mounts built-in royalty-free standard_template.jpg as Image 2 (2-Ref T1)
+use_standard_template: true               # mounts built-in royalty-free standard_template.jpg as Image 2 (Plan B 2-Ref)
 # use_relight_backdrop: false             # optional: set true to append 3rd dark-studio light-field reference
 source_photo: "./source_photo.jpg"
 output_root: "./dist"
@@ -22,4 +22,4 @@ provider:
   kind: "aliyun_dashscope"
   region: "cn"                            # match your key's region (cn | intl)
   api_key_env: "DASHSCOPE_API_KEY"
-  image_model: "qwen-image-3.0-pro"
+  image_model: "wan2.7-image-pro"         # default Wan2.7 2K async; switchable to qwen-image-3.0-pro

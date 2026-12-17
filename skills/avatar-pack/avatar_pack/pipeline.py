@@ -230,6 +230,7 @@ class Pipeline:
             anchor_pose=self.spec.anchor_pose,
             use_standard_template=self.spec.use_standard_template,
             provider_kind=img_cfg.kind,
+            image_model=img_cfg.image_model if img_cfg.kind == "aliyun_dashscope" else None,
             use_relight_backdrop=self.spec.use_relight_backdrop,
             width=self.spec.width,
             height=self.spec.height,

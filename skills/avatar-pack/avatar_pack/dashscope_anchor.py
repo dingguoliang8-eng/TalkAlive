@@ -1,4 +1,4 @@
-"""Opt-in Step 0 recipe for DashScope Qwen Image 3.0 Pro reference editing."""
+"""Opt-in Step 0 recipe for DashScope guided portrait reference editing (Wan2.7 / Qwen 3.0)."""
 
 from __future__ import annotations
 
@@ -9,8 +9,9 @@ import numpy as np
 
 from .errors import InputError, RuntimeFailure
 
-# 9 * 170 by 16 * 170 is the largest exact integer 9:16 under the 2048² area limit.
-MODEL = "qwen-image-3.0-pro"
+MODEL = "wan2.7-image-pro"
+QWEN_ANCHOR_MODEL = "qwen-image-3.0-pro"
+GUIDED_MODELS = frozenset({MODEL, QWEN_ANCHOR_MODEL})
 
 STUDIO_RELIGHT_BACKGROUNDS = frozenset({"hologram_pure_black", "hologram_dark"})
 
@@ -19,15 +20,25 @@ def uses_studio_relight_backdrop(background: str) -> bool:
     return background in STUDIO_RELIGHT_BACKGROUNDS
 
 
-def generation_parameters() -> dict:
+def generation_parameters(model: str | None = None) -> dict:
+    """Return model-matched Step 0 generation parameters for DashScope guided anchor models."""
+    target = str(model or MODEL).strip()
+    if target == QWEN_ANCHOR_MODEL:
+        # 9 * 170 by 16 * 170 is the largest exact integer 9:16 under the 2048² area limit.
+        return {
+            "size": "1530*2720",
+            "n": 1,
+            "watermark": False,
+            "seed": 42,
+            "prompt_extend": True,
+            "prompt_extend_mode": "direct",
+            "enable_thinking": True,
+        }
     return {
-        "size": "1530*2720",
+        "size": "2K",
         "n": 1,
+        "prompt_extend": False,
         "watermark": False,
-        "seed": 42,
-        "prompt_extend": True,
-        "prompt_extend_mode": "direct",
-        "enable_thinking": True,
     }
 
 
@@ -128,7 +139,7 @@ _SCENE = {
 }
 
 
-def portrait_recipe(framing: str, background: str, finish: str) -> dict:
+def portrait_recipe(framing: str, background: str, finish: str, *, model: str | None = None) -> dict:
     if finish not in _FINISH or framing not in _FRAMING or background not in _SCENE:
         raise InputError("Unsupported DashScope portrait framing, background or finish")
     uses_relight_ref = uses_studio_relight_backdrop(background)
@@ -175,7 +186,7 @@ def portrait_recipe(framing: str, background: str, finish: str) -> dict:
     return {
         "portrait_finish": finish,
         "uses_builtin_relight_backdrop": uses_relight_ref,
-        "generation_parameters": generation_parameters(),
+        "generation_parameters": generation_parameters(model),
         "positive_prompt": "\n".join(
             (identity, _FRAMING[framing], _FINISH[finish], lighting, _SCENE[background] + contact)
         ),

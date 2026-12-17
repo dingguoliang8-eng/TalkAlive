@@ -16,7 +16,7 @@ description: Build, seam-lock, run deterministic ffprobe/keyframe spec verificat
 3. **Q3 景别与站姿**：`① 全身·自然垂手（full_body + natural_hands，默认推荐，最利于 9 态动作展开）` / `② 全身·礼仪叠手（full_body + folded_hands，展厅迎宾 / 立式屏气场最强）` / `③ 七分身（half_body，大腿中段/膝上，双手自然完整留在画内不裁底边、头顶留白约 7%–9%、大尺寸清晰正脸）`。若原照缺少目标画面中的身体或衣着，须说明补全涉及推测，让用户决定接受、换图或改七分身。
 4. **Q4 照片与定妆方式**：请提供 1 张清晰正脸人像照（默认 `generate`，全身模式下自动挂载内置免版权 `standard_template.jpg` 重拍精修，确认有权使用该照片）；若已有合规 9:16 定妆图则选 `upload` 直接跳过重拍（保留原背景与肤质，跳过 Q2、Q5）。
 5. **Q5 商用形象精修档位**：`① 商用展厅精修（showroom，默认推荐：细腻肤质、去疲态眼袋、100% 保本人五官骨相与衣着）` / `② 写实保真（natural，仅重打光换背景，保留原生皮肤质感）`。
-6. **Q6 模型通道与预算闸门**：`① Google Flow nano3（0 现金，2K 3 图融合效果最优，google_gflow）` / `② 阿里云千问 qwen-image-3.0-pro（国内直连 API Key，2K 异步约 ¥0.52/张，aliyun_dashscope）` / `③ Google Gemini API（google_gemini）`；同时确认本次交付范围（`agent_goal: anchor` 仅定妆图 / `sample` 加 1 条 `welcome` 样片 / `pack` 最终 9 态）与单阶段预算上限。**显式承诺：本步先只出 1 张定妆图并停在 `AWAITING_ANCHOR_REVIEW` 等你过目确认，绝不自动进入付费视频生成。**只检查密钥/环境是否就绪，禁止索取或回显密钥内容。
+6. **Q6 模型通道与预算闸门**：`① Google Flow nano3（0 现金，2K 3 图融合效果最优，google_gflow）` / `② 阿里云 Wan2.7 全家桶 wan2.7-image-pro + wan2.7-i2v（国内直连 API Key，2K 异步方案 B 2-Ref 防串，兼容切换 qwen-image-3.0-pro / wan3.0-video-prime，aliyun_dashscope）` / `③ Google Gemini API（google_gemini）`；同时确认本次交付范围（`agent_goal: anchor` 仅定妆图 / `sample` 加 1 条 `welcome` 样片 / `pack` 最终 9 态）与单阶段预算上限。**显式承诺：本步先只出 1 张定妆图并停在 `AWAITING_ANCHOR_REVIEW` 等你过目确认，绝不自动进入付费视频生成。**只检查密钥/环境是否就绪，禁止索取或回显密钥内容。
 
 ### 交互体验加分规则（强制执行）
 
@@ -28,11 +28,11 @@ description: Build, seam-lock, run deterministic ffprobe/keyframe spec verificat
 
 当 `anchor_mode: generate` 且 `use_standard_template: true`（默认，覆盖 `full_body` 与七分身 `half_body`）时，系统自动从 `avatar_pack/resources/scenes/<scene_preset>/` 按明暗光场与景别/站姿分流加载 100% 免版权官方标准参考图作为图 2：**全息纯黑 / 暗棚（`hologram_pure_black` / `hologram_dark`）默认匹配暗棚 3D 标准图（`dark_templates`，配 5600K 中性冷白 3:1 立体侧光），白底棚拍与自定义背景（`studio_white` / `custom_background`）匹配白底标准图（`templates`）**，缺失暗棚文件时优雅回退至白底对应图，并按模型通道自动选用最优多图分工策略：
 
-- **阿里云千问路线（`aliyun_dashscope` · `qwen-image-3.0-pro` 2K 异步）**：
+- **阿里云 Wan2.7 路线（`aliyun_dashscope` · 默认 `wan2.7-image-pro` 2K 异步，兼容 `qwen-image-3.0-pro`）**：
   - 使用 [单张示例](examples/project.aliyun_anchor.yaml)，复制到仓库外按确认单填值，设置 `DASHSCOPE_API_KEY`，保留 `review: true`。
-  - 默认走 **2-Ref `[source_photo, standard_template.jpg]`**（T1 封板策略：图 1 仅取本人五官/性别/发型/眼镜与原着装，图 2 仅取 85mm 高挑商业比例/站姿/细腻肤质，直转 `#000000` 纯黑 3D 暗棚光；实测肤质与去镜片反光最佳）；支持自定义背景图自动切 3-Ref `[source_photo, standard_template.jpg, background_image]`，或设置 `use_relight_backdrop: true` 按需叠加内置暗棚光场底图走 3-Ref。
-  - 请求参数固定为 `1530*2720`、`n=1`、`seed=42`、`prompt_extend=true`、`prompt_extend_mode=direct`、`enable_thinking=true`、`watermark=false`；走异步接口（`/api/v1/services/aigc/image-generation/generation`，`X-DashScope-Async: enable`）并写入 `state/jobs.json`（超时中断后重跑同一确认单仅发 `GET` 续查原 `task_id`，绝不重复扣费）。
-  - 保留原图 `anchors/anchor_master.png`，工作图 `anchors/anchor.png`（1080×1920）自动执行 `postprocess_hologram_anchor` 92% 无损精裁与纯 `#000000` 收敛。
+  - 默认走 **方案 B 2-Ref 严格角色隔离 `[source_photo, standard_template.jpg]`**：**【图1】**提供唯一人物身份、容貌骨相、发型、眼镜与全套穿搭（上衣、下装、鞋款及胸口原有标识），严禁套用图 2 任何衣物裤鞋；**【图2】**仅作 5600K 3:1 立体侧光暗棚布光与 9:16 居中站姿构图比例参考。支持自定义背景图自动切 3-Ref `[source_photo, standard_template.jpg, background_image]`，或设置 `use_relight_backdrop: true` 按需叠加内置暗棚光场底图走 3-Ref。
+  - `wan2.7-image-pro` 默认请求参数为 `size="2K"`、`n=1`、`prompt_extend=false`、`watermark=false`（显式切换 `qwen-image-3.0-pro` 时自动沿用 `1530*2720`、`seed=42`、`prompt_extend=true`、`prompt_extend_mode=direct`、`enable_thinking=true`、`watermark=false`）；均走异步接口（`/api/v1/services/aigc/image-generation/generation`，`X-DashScope-Async: enable`）并写入 `state/jobs.json`（超时中断后重跑同一确认单仅发 `GET` 续查原 `task_id`，绝不重复扣费）。
+  - 保留 2K 原图 `anchors/anchor_master.png`（`wan2.7-image-pro` 实测约 `1535×2730`），工作图 `anchors/anchor.png`（1080×1920）自动执行 `postprocess_hologram_anchor` 92% 无损精裁与纯黑/纯白清理。
 - **Google 路线（`google_gflow` `nano3` / `google_gemini`）**：
   - 使用 [Google Flow 示例](examples/project.google_gflow.yaml)（推荐 `image_model: "nano3"`，自动附加 `--thinking-level high`，兼容旧 `nano2` 及 `gflow 0.119.0` `.jpg` 落盘自动转 `.png`）或 [Google Gemini 示例](examples/project.google_gemini.yaml)。
   - 在 `hologram_pure_black` / `hologram_dark` 背景下自动组装 **3-Ref `[source_photo, standard_template.jpg, relight_backdrop_<preset>.png]`** + 分工提示词（`natural_hands` 走 T2、`folded_hands` 走 T3）+ `postprocess_hologram_anchor` 92% 真纯黑收尾；`studio_light` / `studio_white` 背景自动走 2-Ref，自定义背景图自动走 3-Ref。
@@ -99,7 +99,7 @@ avatar-pack images --spec ./project.aliyun_anchor.yaml --confirm-brief
 
 | 预设 / 模型 | 验收状态 | Step 0 生图默认旗舰 | Step 1 首尾帧生视频默认旗舰 | 接入 / 鉴权与防踩坑说明 |
 | :--- | :--- | :--- | :--- | :--- |
-| **`aliyun_dashscope`**（`examples/project.aliyun_dashscope.yaml`） | **Experimental**（国内旗舰开箱主力） | `qwen-image-3.0-pro`（同步多模态接口，单张定妆见上方独立示例；可切 `wan2.7-image-pro` / `qwen-image-2.0-pro` / `wan2.6-image`；已剔除下线的 `qwen-image-edit-plus`） | `wan3.0-video-prime`（新版统一异步 `video-synthesis` 接口，`4s / 1080P`；同接口可切 `wan3.0-video` / `wan2.7-i2v`；兼容旧版 `wan2.2-kf2v-flash` 固定 `5s` 并自动联动 `frames=120`） | `DASHSCOPE_API_KEY`；严格区分 `region: cn`（北京）与 `intl`（新加坡），支持 `workspace_id` / `base_url`；本地图内存转 3 通道 RGB Data URI（超 7MB 自动 JPEG q95），免建临时 OSS |
+| **`aliyun_dashscope`**（`examples/project.aliyun_dashscope.yaml`） | **Experimental**（国内旗舰开箱主力 · Wan2.7 全家桶） | `wan2.7-image-pro`（默认异步 2K 接口 + 方案 B 2-Ref 严格角色隔离防串；可显式切 `qwen-image-3.0-pro` / `qwen-image-2.0-pro` / `wan2.6-image`；已剔除下线的 `qwen-image-edit-plus`） | `wan2.7-i2v`（默认统一异步 `video-synthesis` 接口，`4s / 1080P`，实测纯中文正向无反激发词闭嘴模板全程闭嘴且更省钱；同接口可切 `wan3.0-video-prime` / `wan3.0-video`；兼容旧版 `wan2.2-kf2v-flash` 固定 `5s` 并自动联动 `frames=120`） | `DASHSCOPE_API_KEY`；严格区分 `region: cn`（北京）与 `intl`（新加坡），支持 `workspace_id` / `base_url`；本地图内存转 3 通道 RGB Data URI（超 7MB 自动 JPEG q95），免建临时 OSS；`verify` 含确定性暗腔 + 亮齿双路闭嘴门禁 |
 | **`google_gemini`**（`examples/project.google_gemini.yaml`） | **Experimental**（海外 API 旗舰主力） | `gemini-nano-banana-3`（2K `9:16` 后本地 `LANCZOS4` 降采样至 `1080×1920`；备选 `gemini-3-pro-image` / `gemini-3.1-flash-image`） | `gemini-omni-1.2-flash`（`4s / 1080P` Interactions API） | 默认首选 `GEMINI_API_KEY`（AI Studio Paid Tier 单 Key 通跑）；支持 `backend: vertex_adc`。**仅配 `VERTEX_API_KEY`（Vertex Express Mode）仅支持生图，跑 Step 1 视频会在 `doctor` 与 `videos --dry-run` 阶段前置报错拦截** |
 | **`google_gflow`**（`examples/project.google_gflow.yaml`） | **Experimental**（Google AI Pro/Ultra 个人订阅本地省钱适配器） | `nano3`（推荐，自动附加 `--thinking-level high`；兼容 `nano2` / `nano-2.1` / `nano-pro` / `nano2-lite` / `imagen4`；兼容 `gflow 0.119.0` `.jpg` 落盘自动转 `.png`） | `omni-1.2-flash`（`4s / 9:16`，支持 `--max-credits`） | 通过本机 `gflow` CLI（`shell=False`）调用，严禁硬编码私有路径/账号/Project UUID，全部经 YAML 或 `GFLOW_PROFILE` / `GFLOW_PROJECT` / `GFLOW_CLI_MAX_CREDITS` 注入 |
 | **`MiniMax H3 API`** | **Experimental**（`examples/project.minimax_h3.yaml`，待最终视觉验收） | 复用本地锚点图/人像照 | `MiniMax-H3`（原生 `first_frame` + `last_frame`） | `MINIMAX_API_KEY`（`intl` / `cn` 双区） |
