@@ -47,8 +47,8 @@ const AVATAR_PRESETS = {
     manifestUrl: './assets/demo-avatar-3d/manifest.json',
     explainVariants: true,
     voices: {
-      zh: 'zh-CN-XiaoyiNeural',
-      en: 'en-US-JennyNeural',
+      zh: 'zh-CN-YunxiNeural',
+      en: 'en-US-AndrewNeural',
     },
   },
 };
@@ -274,7 +274,7 @@ const REHEARSAL_SCRIPTS = {
       emo: 'nod',
       stateKey: 'nod',
       clip: 'zh_rehearsal_4_nod.mp4',
-      chunks: ['[emo:nod] 👍 ', '点右上角「⚙」切到开发者透视可以看到，', '模型输出的控制标签已被完全剥离，字幕零泄漏。'],
+      chunks: ['[emo:nod] 👍 ', '点右上角设置切到开发者透视可以看到，', '模型输出的控制标签已被完全剥离，字幕零泄漏。'],
     },
     {
       emo: 'happy',

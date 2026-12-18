@@ -1,0 +1,263 @@
+{
+  "schema_version": "1.2",
+  "avatar_pack": "demo_3d_9state",
+  "avatar_style": "stylized_3d",
+  "lip_mode": "animated_talk",
+  "lip_sync_required": false,
+  "description": "Stylized 3D 9-state avatar pack for TalkAlive zero-bake Mock mode (540x960 web preview, 24fps, H.264 High, BT.709, faststart, silent base clips). idle/thinking are closed-lip; the other 7 states carry baked cartoon mouth animation.",
+  "fps": 24,
+  "frame_count": 96,
+  "duration_ms": 4000,
+  "resolution": [
+    540,
+    960
+  ],
+  "codec": {
+    "name": "h264",
+    "profile": "High",
+    "pix_fmt": "yuv420p",
+    "has_audio": false,
+    "faststart": true
+  },
+  "color": {
+    "matrix": "bt709",
+    "primaries": "bt709",
+    "transfer": "bt709",
+    "range": "tv"
+  },
+  "idle_source": "raw_dynamic",
+  "seam_lock_frames": 0,
+  "states": {
+    "idle": {
+      "avatar_id": "demo_3d_idle",
+      "video": "demo_3d_idle.mp4",
+      "label": "呼吸待机",
+      "label_zh": "呼吸待机",
+      "label_en": "Idle breathing",
+      "lip_mode": "closed_lips",
+      "fps": 24,
+      "frame_count": 96,
+      "duration_ms": 4000,
+      "sha256": "28ba3ccb5e2350d50da7f1828e4301a480f78196c10517a3efa6fd468713d00f"
+    },
+    "welcome": {
+      "avatar_id": "demo_3d_welcome",
+      "video": "demo_3d_welcome.mp4",
+      "label": "欢迎开场",
+      "label_zh": "欢迎开场",
+      "label_en": "Welcome / greeting",
+      "lip_mode": "animated_talk",
+      "fps": 24,
+      "frame_count": 96,
+      "duration_ms": 4000,
+      "sha256": "f6d51493ca2d14b6b0b9883aee18baa5d1c7d4096b66ad512ac33e20a30e6804"
+    },
+    "thinking": {
+      "avatar_id": "demo_3d_thinking",
+      "video": "demo_3d_thinking.mp4",
+      "label": "思考查询",
+      "label_zh": "思考查询",
+      "label_en": "Thinking / lookup",
+      "lip_mode": "closed_lips",
+      "fps": 24,
+      "frame_count": 96,
+      "duration_ms": 4000,
+      "sha256": "8a95224b57c0d43f6127c2eb6d34ab661f8867846af050bac8c3f400bbd7896e"
+    },
+    "explain_base": {
+      "avatar_id": "demo_3d_explain_base",
+      "video": "demo_3d_explain_base.mp4",
+      "label": "基础讲解",
+      "label_zh": "基础讲解",
+      "label_en": "Explain — base",
+      "lip_mode": "animated_talk",
+      "fps": 24,
+      "frame_count": 96,
+      "duration_ms": 4000,
+      "sha256": "2b78d415e59823d68d19071c8929877439eb54b1d7a0a69d2c76a5a4cb6f86b6"
+    },
+    "explain_left": {
+      "avatar_id": "demo_3d_explain_left",
+      "video": "demo_3d_explain_left.mp4",
+      "label": "左向讲解",
+      "label_zh": "左向讲解",
+      "label_en": "Explain — gesture left",
+      "lip_mode": "animated_talk",
+      "fps": 24,
+      "frame_count": 96,
+      "duration_ms": 4000,
+      "sha256": "77f8d051e4e096f786c3800f40b9f2a521f709f0ab9e45d7bbab5b9765263fc5"
+    },
+    "explain_right": {
+      "avatar_id": "demo_3d_explain_right",
+      "video": "demo_3d_explain_right.mp4",
+      "label": "右向讲解",
+      "label_zh": "右向讲解",
+      "label_en": "Explain — gesture right",
+      "lip_mode": "animated_talk",
+      "fps": 24,
+      "frame_count": 96,
+      "duration_ms": 4000,
+      "sha256": "cc8d30962b19ffd07d4cbd95727619f9d1fd09196a65366983ad98b5ba291e3a"
+    },
+    "explain": {
+      "avatar_id": "demo_3d_explain",
+      "video": "demo_3d_explain.mp4",
+      "label": "强调讲解",
+      "label_zh": "强调讲解",
+      "label_en": "Explain — emphasis",
+      "lip_mode": "animated_talk",
+      "fps": 24,
+      "frame_count": 96,
+      "duration_ms": 4000,
+      "sha256": "43b12c011cea8083d8354fa96cc0743f7dcad6d7766485da319d5e29fc5ee79d"
+    },
+    "happy": {
+      "avatar_id": "demo_3d_happy",
+      "video": "demo_3d_happy.mp4",
+      "label": "开心微笑",
+      "label_zh": "开心微笑",
+      "label_en": "Happy smile",
+      "lip_mode": "animated_talk",
+      "fps": 24,
+      "frame_count": 96,
+      "duration_ms": 4000,
+      "sha256": "5fa7759c5b92fed72a480e99d6b82a3f8baf196c244252671d9b485ce21cc6f1"
+    },
+    "nod": {
+      "avatar_id": "demo_3d_nod",
+      "video": "demo_3d_nod.mp4",
+      "label": "点头认可",
+      "label_zh": "点头认可",
+      "label_en": "Nod / acknowledge",
+      "lip_mode": "animated_talk",
+      "fps": 24,
+      "frame_count": 96,
+      "duration_ms": 4000,
+      "sha256": "64cbd3f713c1d0cb402f6586e3d0ce5e1abca9eec629f9a861d95dfcf601d05c"
+    }
+  },
+  "emotion_slots": {
+    "neutral": {
+      "description": "自然呼吸待机或平稳回应（闭唇）",
+      "primary": "demo_3d_idle",
+      "variants": [
+        "demo_3d_idle"
+      ],
+      "repeat_mode": "loop_idle",
+      "aliases": [
+        "idle",
+        "calm"
+      ],
+      "enabled": true
+    },
+    "welcome": {
+      "description": "热情欢迎、开场问候或道别",
+      "primary": "demo_3d_welcome",
+      "variants": [
+        "demo_3d_welcome"
+      ],
+      "repeat_mode": "once_then_explain",
+      "aliases": [
+        "greet",
+        "greeting",
+        "farewell"
+      ],
+      "short_text_fallback": "welcome",
+      "enabled": true
+    },
+    "explain": {
+      "description": "日常讲解、介绍、引导与重点强调（自动轮换多变体）",
+      "primary": "demo_3d_explain_base",
+      "variants": [
+        "demo_3d_explain_base",
+        "demo_3d_explain_left",
+        "demo_3d_explain_right",
+        "demo_3d_explain"
+      ],
+      "repeat_mode": "alternate_variants",
+      "aliases": [
+        "explain_base",
+        "explain_left",
+        "explain_right",
+        "present",
+        "guide",
+        "serious"
+      ],
+      "short_text_fallback": "nod",
+      "rotation_emotions": [
+        "nod"
+      ],
+      "enabled": true
+    },
+    "nod": {
+      "description": "点头认可、简短确认或专注倾听",
+      "primary": "demo_3d_nod",
+      "variants": [
+        "demo_3d_nod"
+      ],
+      "repeat_mode": "once_then_explain",
+      "aliases": [
+        "agree",
+        "ack",
+        "listening"
+      ],
+      "enabled": true
+    },
+    "happy": {
+      "description": "开心微笑、感谢、鼓励或分享好消息",
+      "primary": "demo_3d_happy",
+      "variants": [
+        "demo_3d_happy"
+      ],
+      "repeat_mode": "once_then_explain",
+      "aliases": [
+        "smile",
+        "thanks",
+        "encourage",
+        "surprised"
+      ],
+      "short_text_fallback": "happy",
+      "enabled": true
+    },
+    "thinking": {
+      "description": "思考分析、工具查询或致歉共情（闭唇）",
+      "primary": "demo_3d_thinking",
+      "variants": [
+        "demo_3d_thinking"
+      ],
+      "repeat_mode": "once_then_explain",
+      "aliases": [
+        "ponder",
+        "wait",
+        "apologetic"
+      ],
+      "short_text_fallback": "thinking",
+      "optional": true,
+      "thinking_trigger_ms": 0,
+      "enabled": true
+    }
+  },
+  "default_profile": {
+    "default_speaking_emo": "explain",
+    "default_idle_emo": "neutral",
+    "tool_only_emo": "thinking"
+  },
+  "languages": {
+    "default_locale": "zh-CN",
+    "default_voice_locale": "zh-CN",
+    "primary_language": "zh-CN",
+    "supported_locales": [
+      "zh-CN",
+      "en-US"
+    ],
+    "voice": {
+      "engine": "edge_tts",
+      "primary": "zh-CN",
+      "primary_voice": "zh-CN-YunxiNeural",
+      "secondary": "en-US",
+      "secondary_voice": "en-US-AndrewNeural",
+      "policy": "3D 卡通免烘焙直出轨：语言只影响配音与字幕，9 态底片复用同一套资产"
+    }
+  }
+}
