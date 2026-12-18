@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Zero-GPU 3D stylized avatar showcase synthesizer for TalkAlive Live Demo.
 
-Given a stylized_3d 9-state silent asset pack (native 30/60fps, where `idle` and
+Given a stylized_3d 9-state silent asset pack (native 24/30/60fps, where `idle` and
 `thinking` are closed-lip and the other 7 states carry baked cartoon mouth
 animation), this script:
   1. Normalizes all 9 silent base clips to web-ready 540x960 at native FPS
@@ -11,11 +11,18 @@ animation), this script:
      SHA256SUMS covering every generated artifact.
   3. Synthesizes all 24 bilingual spoken showcase clips aligned with
      docs/live-demo/live-demo.js using Edge-TTS (or offline --audio-dir files
-     for deterministic testing) and pure ffmpeg 0-GPU stitching:
-       - explain_v1/v2/v3 strictly follow EXPLAIN_VARIANT_SEQUENCES (3 states)
-       - thinking uses the closed-lip `thinking` clip
-       - appends a short closed-lip `idle` tail pad after speech finishes so
-         there is never silent lip movement at the end of a clip.
+     for deterministic testing) and pure ffmpeg 0-GPU full-cycle anchor
+     stitching (Plan 2):
+       - Hard Rule 1: Strict full-cycle anchor stitching (all state switches
+         happen strictly at complete cycle boundaries f_{N-1} -> f_0, never
+         mid-cycle hard-trimming).
+       - Hard Rule 2: Clause-pause alignment against each cycle's mouth-active
+         and closed-lip return windows so speech never collides with anchor
+         return windows and finishes cleanly in a closed-lip anchor window.
+       - Hard Rule 3: Spoken showcase clips are forbidden from mapping to
+         closed-lip states (`idle`, `thinking`); spoken thinking transitions
+         map to `nod` (animated_talk), reserving `idle`/`thinking` strictly
+         for silent base states.
 """
 
 from __future__ import annotations
@@ -28,9 +35,17 @@ import math
 import re
 import subprocess
 import tempfile
+import wave
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
+
+import numpy as np
+
+try:
+    import cv2  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover - fallback when opencv is not installed
+    cv2 = None  # type: ignore[assignment]
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -66,9 +81,10 @@ EXPLAIN_VARIANT_SEQUENCES: dict[str, list[str]] = {
     "v3": ["explain_right", "explain", "explain_left"],
 }
 
+# Spoken showcase scenarios must ONLY map to animated_talk states (never idle/thinking).
 NON_EXPLAIN_SCENARIOS: tuple[tuple[str, str], ...] = (
     ("rehearsal_1_welcome", "welcome"),
-    ("rehearsal_3_thinking", "thinking"),
+    ("rehearsal_3_thinking", "nod"),
     ("rehearsal_4_nod", "nod"),
     ("rehearsal_5_happy", "happy"),
     ("quick_happy", "happy"),
@@ -80,8 +96,8 @@ EXPLAIN_SCENARIOS: tuple[str, ...] = (
     "quick_explain",
 )
 
-DEFAULT_ZH_VOICE = "zh-CN-XiaoyiNeural"
-DEFAULT_EN_VOICE = "en-US-AnaNeural"
+DEFAULT_ZH_VOICE = "zh-CN-YunxiNeural"
+DEFAULT_EN_VOICE = "en-US-AndrewNeural"
 
 _EMO_TAG_RE = re.compile(r"[\[(]emo:[^\[\]()\r\n]+[\])]", re.IGNORECASE)
 _EMOJI_RE = re.compile(
@@ -198,6 +214,18 @@ def probe_media(path: Path) -> dict[str, Any]:
     }
 
 
+def validate_spoken_states(states: list[str], *, stem: str = "") -> None:
+    """Ensure spoken showcase clips never map to closed-lip silent states."""
+    if not states:
+        raise ValueError(f"Spoken showcase clip '{stem}' must specify at least one state")
+    bad = [s for s in states if s in CLOSED_LIP_STATES]
+    if bad:
+        raise ValueError(
+            f"Spoken showcase clip '{stem}' cannot map to closed-lip state(s) {bad}; "
+            f"use an animated_talk state (e.g. 'nod') instead."
+        )
+
+
 def _unescape_js_string(raw: str) -> str:
     return (
         raw.replace("\\'", "'")
@@ -269,6 +297,7 @@ def build_showcase_spec(live_demo_js: Path) -> list[ShowcaseClipSpec]:
             key = f"{lang}_{scenario}"
             if key not in texts:
                 raise ValueError(f"Missing spoken text for '{key}.mp4' in {live_demo_js}")
+            validate_spoken_states([state], stem=key)
             specs.append(
                 ShowcaseClipSpec(
                     stem=key,
@@ -283,9 +312,11 @@ def build_showcase_spec(live_demo_js: Path) -> list[ShowcaseClipSpec]:
             if text_key not in texts:
                 raise ValueError(f"Missing spoken text for '{text_key}.mp4' in {live_demo_js}")
             for variant_id, seq in EXPLAIN_VARIANT_SEQUENCES.items():
+                stem = f"{text_key}_{variant_id}"
+                validate_spoken_states(list(seq), stem=stem)
                 specs.append(
                     ShowcaseClipSpec(
-                        stem=f"{text_key}_{variant_id}",
+                        stem=stem,
                         lang=lang,
                         text_key=text_key,
                         text=texts[text_key],
@@ -453,55 +484,491 @@ def _resolve_or_generate_audio(
     return out_mp3
 
 
+def _extract_wav_stereo(audio_path: Path, wav_path: Path, sr: int = 44100) -> None:
+    _run_cmd(
+        [
+            "ffmpeg",
+            "-y",
+            "-v",
+            "error",
+            "-i",
+            str(audio_path),
+            "-vn",
+            "-ar",
+            str(sr),
+            "-ac",
+            "2",
+            "-c:a",
+            "pcm_s16le",
+            str(wav_path),
+        ]
+    )
+
+
+def _read_wav_stereo(wav_path: Path) -> tuple[np.ndarray, int]:
+    with wave.open(str(wav_path), "rb") as wf:
+        sr = wf.getframerate()
+        ch = wf.getnchannels()
+        raw = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
+        if ch > 1:
+            raw = raw.reshape(-1, ch)[:, :2]
+        else:
+            raw = np.stack([raw, raw], axis=1)
+    return raw, sr
+
+
+def _write_wav_stereo(wav_path: Path, audio: np.ndarray, sr: int) -> None:
+    clipped = np.clip(audio, -1.0, 1.0)
+    pcm16 = (clipped * 32767.0).astype(np.int16)
+    with wave.open(str(wav_path), "wb") as wf:
+        wf.setnchannels(2)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(pcm16.tobytes())
+
+
+def _dilate_bool(arr: np.ndarray, radius: int = 4) -> np.ndarray:
+    out = np.zeros_like(arr, dtype=bool)
+    n = len(arr)
+    for i in range(n):
+        if np.any(arr[max(0, i - radius) : min(n, i + radius + 1)]):
+            out[i] = True
+    return out
+
+
+def _canonical_mouth_profile(nb_frames: int) -> tuple[np.ndarray, np.ndarray]:
+    """Fallback mouth-active profile for synthetic/non-face clips."""
+    n = max(1, int(nb_frames))
+    op = np.zeros(n, dtype=bool)
+    lo = int(round(n * 0.15))
+    hi = max(lo + 1, int(round(n * 0.80)))
+    op[lo:min(n, hi)] = True
+    return op, op.copy()
+
+
+def _load_video_frames(path: Path) -> list[np.ndarray]:
+    if cv2 is None:
+        return []
+    cap = cv2.VideoCapture(str(path))
+    frames: list[np.ndarray] = []
+    while True:
+        ok, frame = cap.read()
+        if not ok:
+            break
+        frames.append(frame)
+    cap.release()
+    return frames
+
+
+def _build_eye_template(idle_path: Path) -> np.ndarray | None:
+    if cv2 is None or not idle_path.is_file():
+        return None
+    frames = _load_video_frames(idle_path)
+    if not frames:
+        return None
+    h, w = frames[0].shape[:2]
+    if h < 400 or w < 420:
+        return None
+    ref_gray = cv2.cvtColor(frames[0], cv2.COLOR_BGR2GRAY)
+    tpl = ref_gray[245:325, 190:350]
+    if float(np.std(tpl)) < 2.0:
+        return None
+    return tpl
+
+
+def detect_clip_mouth_profile(
+    clip_path: Path,
+    *,
+    nb_frames: int,
+    eye_template: np.ndarray | None = None,
+    dilate_radius: int = 4,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Measure per-frame mouth-open and dilated mouth-active flags for a base clip.
+
+    Falls back to a canonical full-cycle active window when OpenCV is unavailable
+    or when running on synthetic solid-color test clips.
+    """
+    if cv2 is None or eye_template is None:
+        return _canonical_mouth_profile(nb_frames)
+    frames = _load_video_frames(clip_path)
+    if not frames:
+        return _canonical_mouth_profile(nb_frames)
+    h, w = frames[0].shape[:2]
+    if h < 400 or w < 420:
+        return _canonical_mouth_profile(len(frames))
+
+    flags: list[bool] = []
+    for f in frames:
+        g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
+        search = g[185:385, 125:415]
+        res = cv2.matchTemplate(search, eye_template, cv2.TM_CCOEFF_NORMED)
+        _, _, _, max_loc = cv2.minMaxLoc(res)
+        ox = 125 + max_loc[0]
+        oy = 185 + max_loc[1]
+        crop = f[oy + 102 : oy + 132, ox + 48 : ox + 104]
+        if crop.size == 0:
+            flags.append(False)
+            continue
+        hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+        hue, sat, val = hsv[:, :, 0], hsv[:, :, 1], hsv[:, :, 2]
+        not_bg = ~((hue >= 85) & (hue <= 135) & (sat > 30))
+        dm = ((val < 75) & not_bg)[2:-2, 4:-4]
+        th = ((val > 180) & (sat < 45))[2:-2, 4:-4]
+        col_h = np.sum(dm | th, axis=0)
+        max_col_h = int(np.max(col_h)) if col_h.size else 0
+        wide_cols = int(np.sum(col_h >= 4))
+        dark_px = int(np.sum(dm))
+        teeth_px = int(np.sum(th))
+        is_open = (wide_cols >= 6 and (dark_px >= 35 or teeth_px >= 25)) or (
+            max_col_h >= 6 and wide_cols >= 4
+        )
+        flags.append(bool(is_open))
+
+    op = np.array(flags, dtype=bool)
+    if not op.any():
+        return _canonical_mouth_profile(len(op))
+    act = _dilate_bool(op, radius=dilate_radius)
+    return op, act
+
+
+def split_audio_clauses(
+    audio_stereo: np.ndarray,
+    sr: int,
+    *,
+    pause_thr: float = 0.008,
+    min_pause_s: float = 0.28,
+    max_clauses: int = 3,
+) -> list[tuple[float, float]]:
+    """Split audio into voiced clauses separated by silence pauses >= min_pause_s.
+
+    If more than `max_clauses` clauses are detected, merges adjacent clauses
+    separated by the shortest pauses until `len(clauses) <= max_clauses`.
+    """
+    mono = audio_stereo.mean(axis=1)
+    total_s = len(mono) / sr if sr > 0 else 0.0
+    if total_s <= 0.0:
+        return [(0.0, 0.0)]
+    hop = max(1, int(sr * 0.01))
+    win = max(1, int(sr * 0.03))
+    if len(mono) < win:
+        return [(0.0, total_s)]
+    rms = np.array(
+        [
+            float(np.sqrt(np.mean(mono[i : i + win] ** 2)))
+            for i in range(0, len(mono) - win + 1, hop)
+        ]
+    )
+    voiced = rms > pause_thr
+    v_idx = np.where(voiced)[0]
+    if len(v_idx) == 0:
+        return [(0.0, total_s)]
+    s0, e0 = int(v_idx[0]), int(v_idx[-1]) + 1
+    pauses: list[tuple[float, float]] = []
+    in_s = False
+    ps = 0
+    for i in range(s0, e0):
+        if not voiced[i] and not in_s:
+            in_s = True
+            ps = i
+        elif voiced[i] and in_s:
+            in_s = False
+            if (i - ps) * 0.01 >= min_pause_s:
+                pauses.append((ps * 0.01, i * 0.01))
+
+    clauses: list[tuple[float, float]] = []
+    cur = max(0.0, s0 * 0.01 - 0.025)
+    for ps_s, pe_s in pauses:
+        clauses.append((cur, min(total_s, ps_s + 0.025)))
+        cur = max(0.0, pe_s - 0.025)
+    clauses.append((cur, min(total_s, e0 * 0.01 + 0.045)))
+
+    while len(clauses) > max(1, max_clauses):
+        gaps = [clauses[i + 1][0] - clauses[i][1] for i in range(len(clauses) - 1)]
+        merge_idx = int(np.argmin(gaps))
+        merged = (clauses[merge_idx][0], clauses[merge_idx + 1][1])
+        clauses = clauses[:merge_idx] + [merged] + clauses[merge_idx + 2 :]
+    return clauses
+
+
+def select_full_cycle_states(
+    states: list[str],
+    *,
+    clauses: list[tuple[float, float]],
+    cycle_dur_s: float,
+    min_head_margin_s: float = 0.08,
+    min_tail_margin_s: float = 0.25,
+    min_gap_s: float = 0.18,
+    stem: str = "",
+) -> list[str]:
+    """Choose an integer number of full cycles so speech fits without mid-cycle cuts."""
+    validate_spoken_states(states, stem=stem)
+    if cycle_dur_s <= 0:
+        raise ValueError(f"cycle_dur_s must be positive, got {cycle_dur_s}")
+    if not clauses:
+        return [states[0]]
+
+    speech_span = max(0.0, clauses[-1][1] - clauses[0][0])
+    voiced_sum = sum(max(0.0, e - s) for s, e in clauses)
+    n_gaps = max(0, len(clauses) - 1)
+    packed_dur = voiced_sum + n_gaps * min_gap_s + min_head_margin_s + min_tail_margin_s
+
+    # Scale head/tail margins proportionally when working with very short synthetic test clips.
+    eff_tail = min(min_tail_margin_s, cycle_dur_s * 0.20)
+    eff_head = min(min_head_margin_s, cycle_dur_s * 0.10)
+    eff_packed = voiced_sum + n_gaps * min(min_gap_s, cycle_dur_s * 0.10) + eff_head + eff_tail
+
+    n_cycles = max(1, int(math.ceil(eff_packed / cycle_dur_s)))
+    # Also avoid compressing original clause pauses too aggressively.
+    while speech_span > n_cycles * cycle_dur_s - max(0.15, eff_tail * 0.6) and n_cycles < 20:
+        # If tightening pauses slightly (< 0.8s total) already fits comfortably, keep n_cycles.
+        if eff_packed <= n_cycles * cycle_dur_s - 0.05 and (speech_span - voiced_sum) >= 0.45:
+            break
+        n_cycles += 1
+
+    return [states[i % len(states)] for i in range(n_cycles)]
+
+
+def render_aligned_audio(
+    audio_stereo: np.ndarray,
+    sr: int,
+    clauses: list[tuple[float, float]],
+    starts_s: list[float],
+    total_dur_s: float,
+) -> np.ndarray:
+    n_samples = max(1, int(round(total_dur_s * sr)))
+    out = np.zeros((n_samples, 2), dtype=np.float32)
+    fade_len = int(round(0.012 * sr))  # 12ms anti-click fade in/out
+    for (cs, ce), st_s in zip(clauses, starts_s):
+        s_idx = max(0, int(round(cs * sr)))
+        e_idx = min(len(audio_stereo), int(round(ce * sr)))
+        if e_idx <= s_idx:
+            continue
+        seg = audio_stereo[s_idx:e_idx].copy()
+        if len(seg) > 2 * fade_len:
+            ramp = np.linspace(0.0, 1.0, fade_len, dtype=np.float32)[:, None]
+            seg[:fade_len] *= ramp
+            seg[-fade_len:] *= ramp[::-1]
+        i0 = max(0, int(round(st_s * sr)))
+        i1 = min(n_samples, i0 + len(seg))
+        if i1 > i0:
+            out[i0:i1] += seg[: i1 - i0]
+    return out
+
+
+def eval_audio_vs_mouth(
+    audio_stereo: np.ndarray,
+    sr: int,
+    vid_op: np.ndarray,
+    vid_act: np.ndarray,
+    fps: float,
+    thr: float = 0.010,
+) -> dict[str, Any]:
+    mono = audio_stereo.mean(axis=1)
+    total_f = len(vid_op)
+    win = max(1, int(round(sr / fps)))
+    v = np.zeros(total_f, dtype=bool)
+    for i in range(total_f):
+        seg = mono[i * win : (i + 1) * win]
+        if len(seg) and float(np.sqrt(np.mean(seg ** 2))) > thr:
+            v[i] = True
+    act_cov = float(np.mean(vid_act[v])) * 100.0 if v.any() else 0.0
+    op_cov = float(np.mean(vid_op[v])) * 100.0 if v.any() else 0.0
+    sil_op = float(np.mean(vid_op[~v])) * 100.0 if (~v).any() else 0.0
+    max_dead = 0
+    cur = 0
+    for i in range(total_f):
+        if v[i] and not vid_act[i]:
+            cur += 1
+            max_dead = max(max_dead, cur)
+        else:
+            cur = 0
+    return {
+        "voiced_frames": int(v.sum()),
+        "total_frames": int(total_f),
+        "active_in_voiced_pct": round(act_cov, 1),
+        "open_in_voiced_pct": round(op_cov, 1),
+        "sil_open_pct": round(sil_op, 1),
+        "max_dead_frames": int(max_dead),
+        "max_dead_s": round(max_dead / fps, 2),
+    }
+
+
+def optimize_clause_starts(
+    audio_stereo: np.ndarray,
+    sr: int,
+    clauses: list[tuple[float, float]],
+    vid_op: np.ndarray,
+    vid_act: np.ndarray,
+    *,
+    fps: float,
+    total_dur_s: float,
+) -> tuple[list[float], list[float], dict[str, Any]]:
+    """Align clause start times and inter-clause pauses to full-cycle mouth windows."""
+    durs = [max(0.0, e - s) for s, e in clauses]
+    orig_gaps = [max(0.0, clauses[i + 1][0] - clauses[i][1]) for i in range(len(clauses) - 1)]
+    n_clauses = len(clauses)
+
+    def _search(tail_margin: float) -> tuple[list[float], list[float], dict[str, Any], float]:
+        best_score = -1e9
+        best_starts: list[float] = []
+        best_gaps: list[float] = []
+        best_metrics: dict[str, Any] = {}
+
+        if n_clauses == 3:
+            g1_lo, g1_hi = max(0.16, orig_gaps[0] - 0.40), min(1.00, orig_gaps[0] + 0.65)
+            g2_lo, g2_hi = max(0.16, orig_gaps[1] - 0.35), min(1.10, orig_gaps[1] + 0.85)
+            max_s0 = max(0.10, min(0.56, total_dur_s - sum(durs) - g1_lo - g2_lo - tail_margin))
+            for s0 in np.arange(0.06, max_s0 + 1e-6, 0.04):
+                for g1 in np.arange(g1_lo, g1_hi + 1e-6, 0.05):
+                    for g2 in np.arange(g2_lo, g2_hi + 1e-6, 0.05):
+                        st = [float(s0), float(s0 + durs[0] + g1), float(s0 + durs[0] + g1 + durs[1] + g2)]
+                        if st[-1] + durs[-1] > total_dur_s - tail_margin:
+                            continue
+                        cand_audio = render_aligned_audio(audio_stereo, sr, clauses, st, total_dur_s)
+                        m = eval_audio_vs_mouth(cand_audio, sr, vid_op, vid_act, fps)
+                        gap_pen = abs(g1 - orig_gaps[0]) * 3.0 + abs(g2 - orig_gaps[1]) * 3.0
+                        score = (
+                            m["active_in_voiced_pct"]
+                            - 2.0 * m["max_dead_frames"]
+                            - 0.12 * m["sil_open_pct"]
+                            + 0.15 * m["open_in_voiced_pct"]
+                            - gap_pen
+                        )
+                        if score > best_score:
+                            best_score = score
+                            best_starts = [round(x, 3) for x in st]
+                            best_gaps = [round(float(g1), 3), round(float(g2), 3)]
+                            best_metrics = m
+        elif n_clauses == 2:
+            g1_lo, g1_hi = max(0.16, orig_gaps[0] - 0.35), min(1.15, orig_gaps[0] + 0.75)
+            max_s0 = max(0.10, min(0.84, total_dur_s - sum(durs) - g1_lo - tail_margin))
+            for s0 in np.arange(0.06, max_s0 + 1e-6, 0.04):
+                for g1 in np.arange(g1_lo, g1_hi + 1e-6, 0.05):
+                    st = [float(s0), float(s0 + durs[0] + g1)]
+                    if st[-1] + durs[-1] > total_dur_s - tail_margin:
+                        continue
+                    cand_audio = render_aligned_audio(audio_stereo, sr, clauses, st, total_dur_s)
+                    m = eval_audio_vs_mouth(cand_audio, sr, vid_op, vid_act, fps)
+                    gap_pen = abs(g1 - orig_gaps[0]) * 3.0
+                    score = (
+                        m["active_in_voiced_pct"]
+                        - 2.0 * m["max_dead_frames"]
+                        - 0.15 * m["sil_open_pct"]
+                        + 0.15 * m["open_in_voiced_pct"]
+                        - gap_pen
+                    )
+                    if score > best_score:
+                        best_score = score
+                        best_starts = [round(x, 3) for x in st]
+                        best_gaps = [round(float(g1), 3)]
+                        best_metrics = m
+        else:
+            max_s0 = max(0.08, min(1.20, total_dur_s - durs[0] - tail_margin))
+            for s0 in np.arange(0.06, max_s0 + 1e-6, 0.04):
+                st = [float(s0)]
+                if st[0] + durs[0] > total_dur_s - tail_margin:
+                    continue
+                cand_audio = render_aligned_audio(audio_stereo, sr, clauses, st, total_dur_s)
+                m = eval_audio_vs_mouth(cand_audio, sr, vid_op, vid_act, fps)
+                score = (
+                    m["active_in_voiced_pct"]
+                    - 2.0 * m["max_dead_frames"]
+                    - 0.15 * m["sil_open_pct"]
+                    + 0.15 * m["open_in_voiced_pct"]
+                )
+                if score > best_score:
+                    best_score = score
+                    best_starts = [round(x, 3) for x in st]
+                    best_gaps = []
+                    best_metrics = m
+
+        return best_starts, best_gaps, best_metrics, best_score
+
+    for margin in (min(0.28, total_dur_s * 0.12), min(0.12, total_dur_s * 0.05), 0.02):
+        starts, gaps, metrics, score = _search(margin)
+        if starts:
+            return starts, gaps, metrics
+
+    # Safe deterministic fallback if audio nearly fills total_dur_s
+    starts = []
+    cur = 0.02
+    avail_gap = max(0.0, (total_dur_s - 0.04 - sum(durs)) / max(1, n_clauses - 1)) if n_clauses > 1 else 0.0
+    for idx, d in enumerate(durs):
+        starts.append(round(cur, 3))
+        cur += d + (avail_gap if idx < n_clauses - 1 else 0.0)
+    gaps = [round(avail_gap, 3)] * max(0, n_clauses - 1)
+    cand_audio = render_aligned_audio(audio_stereo, sr, clauses, starts, total_dur_s)
+    metrics = eval_audio_vs_mouth(cand_audio, sr, vid_op, vid_act, fps)
+    return starts, gaps, metrics
+
+
 def _stitch_showcase_clip(
     base_clips: dict[str, Path],
+    base_infos: dict[str, dict[str, Any]],
+    mouth_profiles: dict[str, tuple[np.ndarray, np.ndarray]],
     states: list[str],
     audio_path: Path,
     out_path: Path,
     *,
+    stem: str,
     fps: float,
-    tail_pad_s: float,
     crf: int,
     maxrate: str,
+    cache_dir: Path,
 ) -> dict[str, Any]:
-    audio_info = probe_media(audio_path)
-    audio_dur = max(0.1, float(audio_info["duration"]))
-    tail_frames = max(0, int(round(max(0.0, tail_pad_s) * fps)))
-    speech_frames = max(1, int(math.ceil(audio_dur * fps)))
+    validate_spoken_states(states, stem=stem)
+    raw_wav = cache_dir / f"{stem}_raw_44k.wav"
+    _extract_wav_stereo(audio_path, raw_wav, sr=44100)
+    audio_stereo, sr = _read_wav_stereo(raw_wav)
+    audio_dur = len(audio_stereo) / sr if sr > 0 else 0.1
 
-    # Distribute speech frames cleanly across the state sequence (1 state or 3 explain variants)
-    num_segments = len(states)
-    base_seg_frames = speech_frames // num_segments
-    remainder = speech_frames % num_segments
-    segment_plan: list[tuple[str, int]] = []
-    for idx, state in enumerate(states):
-        frames = base_seg_frames + (1 if idx < remainder else 0)
-        if frames > 0:
-            segment_plan.append((state, frames))
+    # Use exact full cycle frame count of the base clips (e.g. 96f @ 24fps = 4.000s).
+    ref_cycle_frames = int(base_infos[states[0]]["nb_frames"])
+    cycle_dur_s = ref_cycle_frames / fps
 
-    if tail_frames > 0:
-        segment_plan.append(("idle", tail_frames))
+    clauses = split_audio_clauses(audio_stereo, sr, min_pause_s=0.28, max_clauses=3)
+    cycle_states = select_full_cycle_states(
+        states,
+        clauses=clauses,
+        cycle_dur_s=cycle_dur_s,
+        stem=stem,
+    )
 
+    segment_plan: list[tuple[str, int]] = [(st, int(base_infos[st]["nb_frames"])) for st in cycle_states]
     total_frames = sum(f for _, f in segment_plan)
     total_dur = total_frames / fps
 
-    cmd: list[str] = ["ffmpeg", "-y"]
+    vid_op = np.concatenate([mouth_profiles[st][0] for st in cycle_states])
+    vid_act = np.concatenate([mouth_profiles[st][1] for st in cycle_states])
+    starts_s, gaps_s, align_metrics = optimize_clause_starts(
+        audio_stereo,
+        sr,
+        clauses,
+        vid_op,
+        vid_act,
+        fps=fps,
+        total_dur_s=total_dur,
+    )
+    aligned_audio = render_aligned_audio(audio_stereo, sr, clauses, starts_s, total_dur)
+    aligned_wav = cache_dir / f"{stem}_aligned_44k.wav"
+    _write_wav_stereo(aligned_wav, aligned_audio, sr)
+
+    cmd: list[str] = ["ffmpeg", "-y", "-v", "error"]
     filter_parts: list[str] = []
     concat_labels: list[str] = []
 
     for idx, (state, frames) in enumerate(segment_plan):
-        seg_dur = frames / fps
-        cmd.extend(["-stream_loop", "-1", "-i", str(base_clips[state])])
+        cmd.extend(["-i", str(base_clips[state])])
         label = f"v{idx}"
         filter_parts.append(
-            f"[{idx}:v]trim=duration={seg_dur:.6f},setpts=PTS-STARTPTS,"
+            f"[{idx}:v]trim=start_frame=0:end_frame={frames},setpts=PTS-STARTPTS,"
             f"setsar=1,format=yuv420p,"
             f"setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv[{label}]"
         )
         concat_labels.append(f"[{label}]")
 
     audio_idx = len(segment_plan)
-    cmd.extend(["-i", str(audio_path)])
+    cmd.extend(["-i", str(aligned_wav)])
     filter_parts.append(f"{''.join(concat_labels)}concat=n={len(segment_plan)}:v=1:a=0[vout]")
     filter_parts.append(
         f"[{audio_idx}:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,"
@@ -530,11 +997,25 @@ def _stitch_showcase_clip(
         ]
     )
     _run_cmd(cmd)
+
+    cut_frames: list[int] = []
+    acc = 0
+    for _, f in segment_plan[:-1]:
+        acc += f
+        cut_frames.append(acc)
+
     return {
         "audio_duration": round(audio_dur, 4),
         "total_duration": round(total_dur, 4),
         "total_frames": total_frames,
+        "cycle_frames": ref_cycle_frames,
+        "n_cycles": len(segment_plan),
+        "cut_frames": cut_frames,
         "segments": [{"state": s, "frames": f} for s, f in segment_plan],
+        "clauses_orig": [[round(a, 3), round(b, 3)] for a, b in clauses],
+        "clause_starts": starts_s,
+        "clause_gaps": gaps_s,
+        "mouth_alignment": align_metrics,
     }
 
 
@@ -699,13 +1180,15 @@ def build_stylized_3d_showcase(
     base_maxrate: str = "1200k",
     showcase_crf: int = 24,
     showcase_maxrate: str = "900k",
-    tail_pad_s: float = 0.25,
+    tail_pad_s: float = 0.0,
     audio_dir: Path | None = None,
     only_clips: list[str] | None = None,
     skip_existing: bool = False,
+    skip_base_clips: bool = False,
     dry_run: bool = False,
 ) -> dict[str, Any]:
-    """Build normalized 9-state base clips + 24 spoken showcase clips."""
+    """Build normalized 9-state base clips + 24 full-cycle spoken showcase clips."""
+    del tail_pad_s  # Deprecated: Plan 2 uses full-cycle anchor return windows instead of mid-cycle idle cuts.
     input_clips, _ = _resolve_input_clips(input_dir)
     idle_probe = probe_media(input_clips["idle"])
     target_fps = float(fps) if fps and fps > 0 else float(idle_probe["fps"])
@@ -730,7 +1213,7 @@ def build_stylized_3d_showcase(
             "resolution": [width, height],
             "zh_voice": zh_voice,
             "en_voice": en_voice,
-            "tail_pad_s": tail_pad_s,
+            "stitch_mode": "full_cycle_anchor",
             "base_clips": [
                 {"state": st, "src": str(input_clips[st]), "dst": str(output_dir / f"{avatar_prefix}_{st}.mp4")}
                 for st in STATE_ORDER
@@ -754,7 +1237,7 @@ def build_stylized_3d_showcase(
     base_infos: dict[str, dict[str, Any]] = {}
     for state in STATE_ORDER:
         dst = output_dir / f"{avatar_prefix}_{state}.mp4"
-        if not (skip_existing and dst.is_file()):
+        if not ((skip_existing or skip_base_clips) and dst.is_file()):
             _normalize_base_clip(
                 input_clips[state],
                 dst,
@@ -783,7 +1266,18 @@ def build_stylized_3d_showcase(
     manifest_path = output_dir / "manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
-    # 3. Synthesize & stitch spoken showcase clips
+    # 3. Precompute mouth-active profiles for all speaking base clips
+    eye_template = _build_eye_template(base_out_paths["idle"])
+    mouth_profiles: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+    needed_states = sorted({st for spec in specs for st in spec.states})
+    for st in needed_states:
+        mouth_profiles[st] = detect_clip_mouth_profile(
+            base_out_paths[st],
+            nb_frames=int(base_infos[st]["nb_frames"]),
+            eye_template=eye_template,
+        )
+
+    # 4. Synthesize & stitch spoken showcase clips with full-cycle anchor alignment
     showcase_results: list[dict[str, Any]] = []
     text_audio_cache: dict[str, Path] = {}
     with tempfile.TemporaryDirectory(prefix="talkalive_3d_tts_") as tmp_dir:
@@ -803,13 +1297,16 @@ def build_stylized_3d_showcase(
                 )
                 meta = _stitch_showcase_clip(
                     base_out_paths,
+                    base_infos,
+                    mouth_profiles,
                     spec.states,
                     audio_path,
                     out_clip,
+                    stem=spec.stem,
                     fps=target_fps,
-                    tail_pad_s=tail_pad_s,
                     crf=showcase_crf,
                     maxrate=showcase_maxrate,
+                    cache_dir=cache_dir,
                 )
             showcase_results.append(
                 {
@@ -822,7 +1319,7 @@ def build_stylized_3d_showcase(
                 }
             )
 
-    # 4. Write SHA256SUMS
+    # 5. Write SHA256SUMS
     tracked_files: list[Path] = [manifest_path, *base_out_paths.values()]
     tracked_files.extend(showcase_dir / f"{s.stem}.mp4" for s in specs)
     lines = sorted(
@@ -839,6 +1336,7 @@ def build_stylized_3d_showcase(
         "avatar_pack": avatar_pack,
         "fps": fps_val,
         "resolution": [width, height],
+        "stitch_mode": "full_cycle_anchor",
         "base_clips": [p.name for p in base_out_paths.values()],
         "showcase_clips": showcase_results,
         "total_showcase_bytes": total_showcase_bytes,
@@ -847,7 +1345,7 @@ def build_stylized_3d_showcase(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Build normalized 9-state 3D stylized avatar pack + 24 zero-GPU spoken showcase clips."
+        description="Build normalized 9-state 3D stylized avatar pack + 24 full-cycle zero-GPU spoken showcase clips."
     )
     parser.add_argument("--input-dir", "-i", required=True, help="Input stylized_3d 9-state asset directory")
     parser.add_argument("--output-dir", "-o", required=True, help="Target output directory (e.g. assets/demo-avatar-3d)")
@@ -862,11 +1360,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base-maxrate", default="1200k", help="Max video bitrate for base clips (default: 1200k)")
     parser.add_argument("--showcase-crf", type=int, default=24, help="CRF for 24 showcase clips (default: 24)")
     parser.add_argument("--showcase-maxrate", default="900k", help="Max video bitrate for showcase clips (default: 900k)")
-    parser.add_argument("--tail-pad-s", type=float, default=0.25, help="Closed-lip idle tail padding in seconds (default: 0.25)")
+    parser.add_argument("--tail-pad-s", type=float, default=0.0, help="Deprecated (ignored; full-cycle anchor return is used)")
     parser.add_argument("--live-demo-js", default=str(REPO_ROOT / "docs" / "live-demo" / "live-demo.js"), help="Path to live-demo.js")
     parser.add_argument("--audio-dir", default=None, help="Optional offline directory containing pre-generated <stem>.wav/.mp3")
     parser.add_argument("--only-clips", default=None, help="Comma-separated subset of showcase clip stems to synthesize")
     parser.add_argument("--skip-existing", action="store_true", help="Skip clips that already exist on disk")
+    parser.add_argument("--skip-base-clips", action="store_true", help="Reuse existing normalized base clips in output-dir")
     parser.add_argument("--dry-run", action="store_true", help="Print synthesis plan as JSON without invoking ffmpeg/edge-tts")
 
     args = parser.parse_args(argv)
@@ -890,6 +1389,7 @@ def main(argv: list[str] | None = None) -> int:
         audio_dir=Path(args.audio_dir) if args.audio_dir else None,
         only_clips=only_list,
         skip_existing=args.skip_existing,
+        skip_base_clips=args.skip_base_clips,
         dry_run=args.dry_run,
     )
     if args.dry_run:
