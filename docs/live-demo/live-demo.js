@@ -1,12 +1,10 @@
 /**
- * TalkAlive Zero-Backend Static Browser Live Demo
+ * TalkAlive Zero-Backend Static Browser Live Demo (Direction A: Minimal Workbench)
  *
  * Reuses web/emotion-controller.js (EmotionController + EmotionTextFilter)
  * and web/webrtc-client.js (TalkAliveMediaClient) directly against
  * ./config/emotions.default.json and per-avatar manifest.json packs
- * (./assets/demo-avatar & ./assets/demo-avatar-male).
- * Spoken showcase clips in each avatar's showcase/ folder are real model-inferred
- * MuseTalk 1.5 lip-sync + voice recordings played via double-buffered <video>.
+ * (./assets/demo-avatar, ./assets/demo-avatar-male, ./assets/demo-avatar-3d).
  */
 
 import { EmotionController, EmotionTextFilter } from './web/emotion-controller.js';
@@ -19,6 +17,7 @@ const PROFILE_URL = './config/emotions.default.json';
 const AVATAR_PRESETS = {
   female: {
     key: 'female',
+    track: 'realistic',
     assetBaseUrl: './assets/demo-avatar',
     showcaseBaseUrl: './assets/demo-avatar/showcase',
     manifestUrl: './assets/demo-avatar/manifest.json',
@@ -30,6 +29,7 @@ const AVATAR_PRESETS = {
   },
   male: {
     key: 'male',
+    track: 'realistic',
     assetBaseUrl: './assets/demo-avatar-male',
     showcaseBaseUrl: './assets/demo-avatar-male/showcase',
     manifestUrl: './assets/demo-avatar-male/manifest.json',
@@ -37,6 +37,18 @@ const AVATAR_PRESETS = {
     voices: {
       zh: 'zh-CN-YunxiNeural',
       en: 'en-US-GuyNeural',
+    },
+  },
+  '3d': {
+    key: '3d',
+    track: 'stylized_3d',
+    assetBaseUrl: './assets/demo-avatar-3d',
+    showcaseBaseUrl: './assets/demo-avatar-3d/showcase',
+    manifestUrl: './assets/demo-avatar-3d/manifest.json',
+    explainVariants: true,
+    voices: {
+      zh: 'zh-CN-XiaoyiNeural',
+      en: 'en-US-JennyNeural',
     },
   },
 };
@@ -87,8 +99,6 @@ const EMO_STATUS_LABELS = {
   },
 };
 
-const EMO_ORDER = ['neutral', 'welcome', 'thinking', 'explain', 'happy', 'nod'];
-
 const BYOK_PRESETS = {
   openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
   deepseek: { baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
@@ -113,46 +123,49 @@ const I18N = {
   zh: {
     htmlLang: 'zh-CN',
     pageTitle: 'TalkAlive — 开源实时数字人引擎在线体验',
-    brandSub: '开源实时数字人引擎 · 真实口型与语音在线体验',
-    soundOn: '🔊 声音开',
-    soundOff: '🔇 已静音',
+    soundOnTitle: '声音已开启（点击静音）',
+    soundOffTitle: '已静音（点击开启声音）',
+    langToggleLabel: 'EN',
+    langToggleTitle: '切换为英文',
+    consoleTitle: '⚙ 设置与开发者透视',
+    consoleBtnTitle: '设置与开发者透视',
+    consoleCloseLabel: '关闭',
+    tabByok: '🔑 BYOK 自由对话',
+    tabByokActive: '🟢 BYOK 已启用',
+    tabDev: '🛠 开发者透视',
     avatarFemale: '👩 女主播',
     avatarMale: '👨 男主播',
-    lipSyncTag: 'MuseTalk 1.5 实拍',
+    avatar3d: '🤖 3D 卡通',
+    trackRealisticBadge: 'MuseTalk 1.5 · {fps}fps',
+    track3dBadge: '免烘焙 3D · {fps}fps · 0 GPU',
     fallbackClipTag: '动作底片模式',
     avatarSwitchError: '切换角色失败',
+    avatar3dUnavailable:
+      '3D 卡通角色包（assets/demo-avatar-3d/）尚未落盘，当前保持写实主播。运行 scripts/build_stylized_3d_showcase.py 生成后即可一键体验免烘焙 3D 轨。',
     linkRepo: '★ GitHub',
-    chatPanelTitle: '和她聊两句，看实时口型、表情与毫秒级打断',
-    chatPanelTitleMale: '和他聊两句，看实时口型、表情与毫秒级打断',
-    devToggleLabel: '开发者透视',
     inlineRehearsal: '✨ 一键完整演示',
-    quickHappy: '😊 夸夸我',
+    quickHappy: '😊 夸夸',
     quickHappyPrompt: '做个开心的表情，并介绍一下 TalkAlive',
-    quickTime: '🕒 查一下时间',
+    quickTime: '🕒 查时间',
     quickTimePrompt: '帮我查一下当前时间',
-    quickExplain: '💡 聊聊原理',
+    quickExplain: '💡 聊原理',
     quickExplainPrompt: '讲解一下 TalkAlive 的 9 态动作与打断机制',
     rawLabel: '原始 LLM 流（含 [emo:*] 与 Emoji）',
     cleanLabel: '净化字幕（0 泄漏到字幕 / TTS）',
     nineStateTitle: '9 态底片直切',
     welcomeHtml:
-      '你好！我是 <strong>TalkAlive</strong> 演示数字人。点上方「<strong>✨ 一键完整演示</strong>」或任意场景按钮，体验 <strong>MuseTalk 1.5 真实口型 + 语音驱动</strong>；说话中途随时点「<strong>⏹ 打断</strong>」秒回待机。',
+      '点上方「<strong>✨ 一键完整演示</strong>」或直接发消息，随时点「<strong>⏹ 打断</strong>」秒回待机。',
     chatPlaceholder: '输入想说的话，回车发送...',
     sendBtn: '发送',
     interruptBtn: '⏹ 打断',
-    deployLabel: '喜欢这个效果？60 秒在自己电脑跑起来：',
+    deployLabel: '本地运行：',
     copyBtn: '复制',
     copiedBtn: '已复制 ✓',
-    linkPinokio: 'Pinokio / 零显卡启动',
-    linkGpu: 'GPU 实时口型部署',
     rehearsalUserMsg: '演示一下完整的有声口型、表情切换与打断体验',
     toolStartMsg: '正在调用时间工具...',
     toolDoneMsg: '已获取当前时间：{time}',
     interruptedMsg: '⏹ 已打断播报，{ms}ms 秒回待机',
-    ready: '就绪',
     initError: '演示初始化失败',
-    byokToggle: '🔑 BYOK 自由对话',
-    byokToggleActive: '🟢 BYOK 已启用',
     byokDrawerTitle: '纯前端 BYOK 自由对话（浏览器直连 OpenAI 兼容接口）',
     byokBaseUrlLabel: 'Base URL',
     byokModelLabel: 'Model',
@@ -161,7 +174,7 @@ const I18N = {
     byokApplyBtn: '启用 BYOK',
     byokDisableBtn: '切回预设演练',
     byokEnabledNotice: '🟢 已开启 BYOK 自由对话（{model}），当前所有输入将由浏览器直连你的接口并驱动 9 态动作。',
-    byokDisabledNotice: '已切回预设演练模式（零 Key 有声 MuseTalk 1.5 演示）。',
+    byokDisabledNotice: '已切回预设演练模式（零 Key 有声演示）。',
     byokMissingFields: '请先填写 Base URL 与 Model（本地 Ollama 可留空 API Key）。',
     byokChatPlaceholder: 'BYOK 模式（{model}）：自由输入任意问题，回车发送...',
     byokCorsError: '请求被浏览器拦截或网络不可达（常见原因：目标 API 未开启 CORS，或本地 Ollama 未设置 OLLAMA_ORIGINS=*）。建议使用支持浏览器 CORS 的端点（如 OpenRouter / 本地 Ollama）或：',
@@ -173,22 +186,30 @@ const I18N = {
   en: {
     htmlLang: 'en',
     pageTitle: 'TalkAlive — Open-Source Realtime Avatar Live Demo',
-    brandSub: 'Open-Source Realtime Avatar · Live Lip-Sync & Voice Demo',
-    soundOn: '🔊 Sound On',
-    soundOff: '🔇 Muted',
+    soundOnTitle: 'Sound on (click to mute)',
+    soundOffTitle: 'Muted (click to unmute)',
+    langToggleLabel: '中文',
+    langToggleTitle: 'Switch to Chinese',
+    consoleTitle: '⚙ Settings & Dev Inspector',
+    consoleBtnTitle: 'Settings & Dev Inspector',
+    consoleCloseLabel: 'Close',
+    tabByok: '🔑 BYOK Free Chat',
+    tabByokActive: '🟢 BYOK Active',
+    tabDev: '🛠 Dev Inspector',
     avatarFemale: '👩 Female',
     avatarMale: '👨 Male',
-    lipSyncTag: 'MuseTalk 1.5 Live',
+    avatar3d: '🤖 3D Cartoon',
+    trackRealisticBadge: 'MuseTalk 1.5 · {fps}fps',
+    track3dBadge: 'Zero-Bake 3D · {fps}fps · 0 GPU',
     fallbackClipTag: 'Motion Clip Mode',
     avatarSwitchError: 'Failed to switch avatar',
+    avatar3dUnavailable:
+      'The 3D cartoon pack (assets/demo-avatar-3d/) is not bundled yet; staying on the photorealistic anchor. Generate it with scripts/build_stylized_3d_showcase.py to enable the zero-bake 3D track.',
     linkRepo: '★ GitHub',
-    chatPanelTitle: 'Chat to see real lip-sync, 9-state motion & instant barge-in',
-    chatPanelTitleMale: 'Chat to see real lip-sync, 9-state motion & instant barge-in',
-    devToggleLabel: 'Dev Inspector',
     inlineRehearsal: '✨ Play Full Demo',
-    quickHappy: '😊 Smile & Intro',
+    quickHappy: '😊 Smile',
     quickHappyPrompt: 'Show a happy expression and briefly introduce TalkAlive!',
-    quickTime: '🕒 Check Time',
+    quickTime: '🕒 Time',
     quickTimePrompt: 'Let me check the current time right now.',
     quickExplain: '💡 How It Works',
     quickExplainPrompt: 'Explain how TalkAlive 9-state motion and barge-in work.',
@@ -196,23 +217,18 @@ const I18N = {
     cleanLabel: 'Sanitized Subtitles (0 Tag Leak)',
     nineStateTitle: '9-State Direct Clips',
     welcomeHtml:
-      'Hi! I\'m the <strong>TalkAlive</strong> demo avatar. Click <strong>"✨ Play Full Demo"</strong> or any scenario above for <strong>real MuseTalk 1.5 lip-sync + voice</strong> — hit <strong>"⏹ Interrupt"</strong> anytime to snap back to idle.',
+      'Click <strong>"✨ Play Full Demo"</strong> or send a message below — hit <strong>"⏹ Interrupt"</strong> anytime to snap back to idle.',
     chatPlaceholder: 'Type a message and press Enter...',
     sendBtn: 'Send',
     interruptBtn: '⏹ Interrupt',
-    deployLabel: 'Like it? Run it locally in 60s:',
+    deployLabel: 'Run locally:',
     copyBtn: 'Copy',
     copiedBtn: 'Copied ✓',
-    linkPinokio: 'Pinokio / Zero-GPU Start',
-    linkGpu: 'GPU Lip-Sync Deploy',
     rehearsalUserMsg: 'Run the full voice, lip-sync, motion, and barge-in demo',
     toolStartMsg: 'Checking local clock...',
     toolDoneMsg: 'Local time: {time}',
     interruptedMsg: '⏹ Interrupted and snapped back to idle in {ms}ms',
-    ready: 'Ready',
     initError: 'Failed to initialize demo',
-    byokToggle: '🔑 BYOK Free Chat',
-    byokToggleActive: '🟢 BYOK Active',
     byokDrawerTitle: 'Pure-Frontend BYOK Free Chat (Direct Browser Fetch, OpenAI-Compatible)',
     byokBaseUrlLabel: 'Base URL',
     byokModelLabel: 'Model',
@@ -221,7 +237,7 @@ const I18N = {
     byokApplyBtn: 'Enable BYOK',
     byokDisableBtn: 'Back to Preset Demo',
     byokEnabledNotice: '🟢 BYOK Free Chat enabled ({model}). Messages now stream directly from your endpoint to drive 9-state motions.',
-    byokDisabledNotice: 'Switched back to Preset Demo mode (zero-key MuseTalk 1.5 audiovisual rehearsal).',
+    byokDisabledNotice: 'Switched back to Preset Demo mode (zero-key audiovisual rehearsal).',
     byokMissingFields: 'Please enter both Base URL and Model (API Key is optional for local Ollama).',
     byokChatPlaceholder: 'BYOK mode ({model}): ask anything and press Enter...',
     byokCorsError: 'Request blocked by CORS or network unreachable (common when the endpoint disallows browser origins or local Ollama lacks OLLAMA_ORIGINS=*). Try a CORS-enabled endpoint (e.g. OpenRouter / local Ollama) or:',
@@ -258,7 +274,7 @@ const REHEARSAL_SCRIPTS = {
       emo: 'nod',
       stateKey: 'nod',
       clip: 'zh_rehearsal_4_nod.mp4',
-      chunks: ['[emo:nod] 👍 ', '点右上角「开发者透视」可以看到，', '模型输出的控制标签已被完全剥离，字幕零泄漏。'],
+      chunks: ['[emo:nod] 👍 ', '点右上角「⚙」切到开发者透视可以看到，', '模型输出的控制标签已被完全剥离，字幕零泄漏。'],
     },
     {
       emo: 'happy',
@@ -292,7 +308,7 @@ const REHEARSAL_SCRIPTS = {
       emo: 'nod',
       stateKey: 'nod',
       clip: 'en_rehearsal_4_nod.mp4',
-      chunks: ['[emo:nod] 👍 ', 'Open Dev Inspector anytime to inspect live [emo:*] tag stripping ', 'with zero subtitle leakage.'],
+      chunks: ['[emo:nod] 👍 ', 'Open ⚙ Dev Inspector anytime to inspect live [emo:*] tag stripping ', 'with zero subtitle leakage.'],
     },
     {
       emo: 'happy',
@@ -304,28 +320,25 @@ const REHEARSAL_SCRIPTS = {
 };
 
 const els = {
-  brandSub: document.getElementById('brandSub'),
   avatarFemaleBtn: document.getElementById('avatarFemaleBtn'),
   avatarMaleBtn: document.getElementById('avatarMaleBtn'),
+  avatar3dBtn: document.getElementById('avatar3dBtn'),
   soundToggleBtn: document.getElementById('soundToggleBtn'),
+  langToggleBtn: document.getElementById('langToggleBtn'),
+  consoleToggleBtn: document.getElementById('consoleToggleBtn'),
   linkRepo: document.getElementById('linkRepo'),
-  langZhBtn: document.getElementById('langZhBtn'),
-  langEnBtn: document.getElementById('langEnBtn'),
   avatarVideo: document.getElementById('avatarVideo'),
   avatarCanvas: document.getElementById('avatarCanvas'),
   emoBadge: document.getElementById('emoBadge'),
   clipBadge: document.getElementById('clipBadge'),
   latencyBadge: document.getElementById('latencyBadge'),
-  emotionChips: document.getElementById('emotionChips'),
-  chatPanelTitle: document.getElementById('chatPanelTitle'),
-  devToggleBtn: document.getElementById('devToggleBtn'),
-  devToggleLabel: document.getElementById('devToggleLabel'),
-  devToggleCaret: document.getElementById('devToggleCaret'),
-  devDrawer: document.getElementById('devDrawer'),
-  byokToggleBtn: document.getElementById('byokToggleBtn'),
-  byokToggleLabel: document.getElementById('byokToggleLabel'),
-  byokToggleCaret: document.getElementById('byokToggleCaret'),
-  byokDrawer: document.getElementById('byokDrawer'),
+  consoleModal: document.getElementById('consoleModal'),
+  consoleModalTitle: document.getElementById('consoleModalTitle'),
+  consoleCloseBtn: document.getElementById('consoleCloseBtn'),
+  tabByokBtn: document.getElementById('tabByokBtn'),
+  tabDevBtn: document.getElementById('tabDevBtn'),
+  byokPanel: document.getElementById('byokPanel'),
+  devPanel: document.getElementById('devPanel'),
   byokDrawerTitle: document.getElementById('byokDrawerTitle'),
   byokBaseUrlLabel: document.getElementById('byokBaseUrlLabel'),
   byokModelLabel: document.getElementById('byokModelLabel'),
@@ -358,9 +371,16 @@ const els = {
   deployLabel: document.getElementById('deployLabel'),
   deployCmd: document.getElementById('deployCmd'),
   copyCmdBtn: document.getElementById('copyCmdBtn'),
-  linkPinokio: document.getElementById('linkPinokio'),
-  linkGpu: document.getElementById('linkGpu'),
 };
+
+function normalizeAvatarKey(raw) {
+  const key = String(raw || '').trim().toLowerCase();
+  if (key === 'male') return 'male';
+  if (key === '3d' || key === 'stylized3d' || key === 'stylized_3d' || key === 'stylized-3d') {
+    return '3d';
+  }
+  return 'female';
+}
 
 let currentLang = (() => {
   try {
@@ -372,16 +392,18 @@ let currentLang = (() => {
 
 let currentAvatarKey = (() => {
   try {
-    const param = new URLSearchParams(window.location.search).get('avatar')?.trim().toLowerCase();
-    if (param === 'male' || param === 'female') return param;
+    const param = new URLSearchParams(window.location.search).get('avatar');
+    if (param) return normalizeAvatarKey(param);
   } catch {
     // ignore URL parsing errors
   }
   try {
-    return localStorage.getItem(AVATAR_STORAGE_KEY) === 'male' ? 'male' : 'female';
+    const saved = localStorage.getItem(AVATAR_STORAGE_KEY);
+    if (saved) return normalizeAvatarKey(saved);
   } catch {
-    return 'female';
+    // ignore storage errors
   }
+  return 'female';
 })();
 
 let manifest = null;
@@ -401,6 +423,7 @@ let isManualEmotionPick = false;
 let isUserInterrupting = false;
 let currentDisplayEmo = 'neutral';
 let soundEnabled = true;
+let activeConsoleTab = 'byok';
 const lastExplainVariantByScope = new Map();
 let lastExplainVariant = '';
 
@@ -415,7 +438,53 @@ const byokState = {
 let byokAbortController = null;
 
 function getCurrentAvatarPreset(avatarKey = currentAvatarKey) {
-  return AVATAR_PRESETS[avatarKey] || AVATAR_PRESETS.female;
+  return AVATAR_PRESETS[normalizeAvatarKey(avatarKey)] || AVATAR_PRESETS.female;
+}
+
+function formatManifestFps(targetManifest = manifest, fallback = 25) {
+  const raw = targetManifest?.fps;
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+    return Math.abs(raw - Math.round(raw)) < 1e-3 ? String(Math.round(raw)) : String(Math.round(raw * 10) / 10);
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    const trimmed = raw.trim();
+    if (trimmed.includes('/')) {
+      const [n, d] = trimmed.split('/').map(Number);
+      if (Number.isFinite(n) && Number.isFinite(d) && n > 0 && d > 0) {
+        const val = n / d;
+        return Math.abs(val - Math.round(val)) < 1e-3 ? String(Math.round(val)) : String(Math.round(val * 10) / 10);
+      }
+    }
+    const parsed = Number(trimmed);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return Math.abs(parsed - Math.round(parsed)) < 1e-3
+        ? String(Math.round(parsed))
+        : String(Math.round(parsed * 10) / 10);
+    }
+  }
+  return String(fallback);
+}
+
+function isStylized3dManifest(targetManifest = manifest, preset = getCurrentAvatarPreset()) {
+  return (
+    targetManifest?.lip_mode === 'animated_talk' ||
+    targetManifest?.lip_sync_required === false ||
+    targetManifest?.avatar_style === 'stylized_3d' ||
+    preset?.track === 'stylized_3d'
+  );
+}
+
+function getStageTrackLabel(targetManifest = manifest, preset = getCurrentAvatarPreset()) {
+  if (isStylized3dManifest(targetManifest, preset)) {
+    const fps = formatManifestFps(targetManifest, 30);
+    return t('track3dBadge').replace('{fps}', fps);
+  }
+  const fps = formatManifestFps(targetManifest, 25);
+  return t('trackRealisticBadge').replace('{fps}', fps);
+}
+
+function setSpeakingUi(isSpeaking) {
+  els.interruptBtn?.classList.toggle('speaking', Boolean(isSpeaking));
 }
 
 function getIdleAvatarId() {
@@ -468,19 +537,17 @@ function buildProfileForManifest(sourceProfile, targetManifest) {
 }
 
 function updateAvatarSwitcherUi() {
-  const isMale = currentAvatarKey === 'male';
-  if (els.avatarFemaleBtn) {
-    els.avatarFemaleBtn.textContent = t('avatarFemale');
-    els.avatarFemaleBtn.classList.toggle('active', !isMale);
-    els.avatarFemaleBtn.setAttribute('aria-pressed', String(!isMale));
-  }
-  if (els.avatarMaleBtn) {
-    els.avatarMaleBtn.textContent = t('avatarMale');
-    els.avatarMaleBtn.classList.toggle('active', isMale);
-    els.avatarMaleBtn.setAttribute('aria-pressed', String(isMale));
-  }
-  if (els.chatPanelTitle) {
-    els.chatPanelTitle.textContent = isMale ? t('chatPanelTitleMale') : t('chatPanelTitle');
+  const buttons = [
+    [els.avatarFemaleBtn, 'female', 'avatarFemale'],
+    [els.avatarMaleBtn, 'male', 'avatarMale'],
+    [els.avatar3dBtn, '3d', 'avatar3d'],
+  ];
+  for (const [btn, key, labelKey] of buttons) {
+    if (!btn) continue;
+    const active = currentAvatarKey === key;
+    btn.textContent = t(labelKey);
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
   }
 }
 
@@ -491,7 +558,8 @@ function updatePackInfo() {
   const preset = getCurrentAvatarPreset();
   const voiceName = preset.voices?.[currentLang] || preset.voices?.zh || '';
   const voicePart = voiceName ? ` · ${voiceName}` : '';
-  els.packInfo.textContent = `${manifest.avatar_pack || preset.key} · ${stateCount} states · ${res} @ ${manifest.fps || 25}fps${voicePart}`;
+  const fpsStr = formatManifestFps(manifest, isStylized3dManifest(manifest, preset) ? 30 : 25);
+  els.packInfo.textContent = `${manifest.avatar_pack || preset.key} · ${stateCount} states · ${res} @ ${fpsStr}fps${voicePart}`;
 }
 
 function t(key) {
@@ -508,7 +576,10 @@ function emoStatusLabel(emo) {
 
 function updateSoundButton() {
   if (!els.soundToggleBtn) return;
-  els.soundToggleBtn.textContent = soundEnabled ? t('soundOn') : t('soundOff');
+  els.soundToggleBtn.textContent = soundEnabled ? '🔊' : '🔇';
+  els.soundToggleBtn.title = soundEnabled ? t('soundOnTitle') : t('soundOffTitle');
+  els.soundToggleBtn.setAttribute('aria-label', els.soundToggleBtn.title);
+  els.soundToggleBtn.classList.toggle('sound-on', soundEnabled);
   els.soundToggleBtn.classList.toggle('muted', !soundEnabled);
   els.soundToggleBtn.setAttribute('aria-pressed', String(soundEnabled));
 }
@@ -551,17 +622,17 @@ function clearStreamTimers() {
     progressTimer = null;
   }
   media?.setSpeaking(false);
+  setSpeakingUi(false);
 }
 
 function setStatusDisplay(emo, avatarId) {
   currentDisplayEmo = emo || 'neutral';
-  els.emoBadge.textContent = emoStatusLabel(currentDisplayEmo);
-  els.clipBadge.textContent = avatarId;
-  for (const btn of els.nineStateChips.querySelectorAll('button')) {
-    btn.classList.toggle('active', btn.dataset.avatarId === avatarId);
-  }
-  for (const btn of els.emotionChips.querySelectorAll('button')) {
-    btn.classList.toggle('active', btn.dataset.emo === currentDisplayEmo);
+  if (els.emoBadge) els.emoBadge.textContent = emoStatusLabel(currentDisplayEmo);
+  if (els.clipBadge) els.clipBadge.textContent = avatarId;
+  if (els.nineStateChips) {
+    for (const btn of els.nineStateChips.querySelectorAll('button')) {
+      btn.classList.toggle('active', btn.dataset.avatarId === avatarId);
+    }
   }
 }
 
@@ -586,6 +657,7 @@ function appendMessage(role, content, badge = '') {
 }
 
 function renderNineStateChips() {
+  if (!els.nineStateChips) return;
   els.nineStateChips.innerHTML = '';
   const states = manifest?.states || {};
   for (const [stateKey, entry] of Object.entries(states)) {
@@ -604,43 +676,11 @@ function renderNineStateChips() {
       media.setMockAvatar(entry.avatar_id, { immediate: true });
       const dt = Math.max(0.1, performance.now() - t0).toFixed(1);
       const emoGuess = stateKey.startsWith('explain') ? 'explain' : (stateKey === 'idle' ? 'neutral' : stateKey);
-      els.latencyBadge.textContent = `${dt}ms`;
+      els.latencyBadge.textContent = `${dt}ms · ${getStageTrackLabel()}`;
       els.fsmInspector.textContent = `cur=${entry.avatar_id} · direct=clip`;
       setStatusDisplay(emoGuess, entry.avatar_id);
     };
     els.nineStateChips.appendChild(btn);
-  }
-  if (media) {
-    setStatusDisplay(currentDisplayEmo, media.currentAvatarId);
-  }
-}
-
-function renderEmotionChips() {
-  els.emotionChips.innerHTML = '';
-  if (!profile?.emotions) return;
-  const keys = EMO_ORDER.filter((k) => Boolean(profile.emotions[k]));
-  for (const k of Object.keys(profile.emotions)) {
-    if (!keys.includes(k)) keys.push(k);
-  }
-  for (const emo of keys) {
-    const action = profile.emotions[emo];
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'emo-pill';
-    btn.dataset.emo = emo;
-    btn.textContent = emoLabel(emo);
-    btn.title = action.description || emo;
-    btn.onclick = () => {
-      clearStreamTimers();
-      activeTurnId = null;
-      isManualEmotionPick = true;
-      try {
-        controller?.manualSelect(emo);
-      } finally {
-        isManualEmotionPick = false;
-      }
-    };
-    els.emotionChips.appendChild(btn);
   }
   if (media) {
     setStatusDisplay(currentDisplayEmo, media.currentAvatarId);
@@ -711,10 +751,41 @@ function getShowcaseClipsForLanguage(lang, avatarKey = currentAvatarKey) {
 }
 
 function preloadLanguageShowcaseClips(lang) {
-  if (!media) return;
+  if (!media || !manifest) return;
   const showcaseBaseUrl = getCurrentAvatarPreset().showcaseBaseUrl;
   const files = getShowcaseClipsForLanguage(lang, currentAvatarKey);
   media.preloadUrls(files.map((f) => `${showcaseBaseUrl}/${f}`));
+}
+
+function setConsoleTab(tabKey) {
+  activeConsoleTab = tabKey === 'dev' ? 'dev' : 'byok';
+  const isByok = activeConsoleTab === 'byok';
+  els.tabByokBtn?.classList.toggle('active', isByok);
+  els.tabByokBtn?.setAttribute('aria-selected', String(isByok));
+  els.tabDevBtn?.classList.toggle('active', !isByok);
+  els.tabDevBtn?.setAttribute('aria-selected', String(!isByok));
+  els.byokPanel?.classList.toggle('hidden', !isByok);
+  els.devPanel?.classList.toggle('hidden', isByok);
+}
+
+function openConsoleModal(tabKey = activeConsoleTab) {
+  setConsoleTab(tabKey);
+  els.consoleModal?.classList.remove('hidden');
+  els.consoleToggleBtn?.setAttribute('aria-expanded', 'true');
+}
+
+function closeConsoleModal() {
+  els.consoleModal?.classList.add('hidden');
+  els.consoleToggleBtn?.setAttribute('aria-expanded', 'false');
+}
+
+function toggleConsoleModal() {
+  if (!els.consoleModal) return;
+  if (els.consoleModal.classList.contains('hidden')) {
+    openConsoleModal(activeConsoleTab);
+  } else {
+    closeConsoleModal();
+  }
 }
 
 function applyLanguage(lang) {
@@ -727,34 +798,47 @@ function applyLanguage(lang) {
   const d = I18N[currentLang];
   document.documentElement.lang = d.htmlLang;
   document.title = d.pageTitle;
-  els.brandSub.textContent = d.brandSub;
   updateSoundButton();
   updateAvatarSwitcherUi();
-  els.linkRepo.textContent = d.linkRepo;
-  els.devToggleLabel.textContent = d.devToggleLabel;
-  els.inlineRehearsalBtn.textContent = d.inlineRehearsal;
-  els.quickHappyBtn.textContent = d.quickHappy;
-  els.quickHappyBtn.dataset.prompt = d.quickHappyPrompt;
-  els.quickTimeBtn.textContent = d.quickTime;
-  els.quickTimeBtn.dataset.prompt = d.quickTimePrompt;
-  els.quickExplainBtn.textContent = d.quickExplain;
-  els.quickExplainBtn.dataset.prompt = d.quickExplainPrompt;
-  els.rawLabel.textContent = d.rawLabel;
-  els.cleanLabel.textContent = d.cleanLabel;
-  els.nineStateTitle.textContent = d.nineStateTitle;
-  if (els.welcomeNotice) els.welcomeNotice.innerHTML = d.welcomeHtml;
-  els.chatInput.placeholder = byokState.enabled
-    ? d.byokChatPlaceholder.replace('{model}', byokState.model || 'LLM')
-    : d.chatPlaceholder;
-  els.sendBtn.textContent = d.sendBtn;
-  els.interruptBtn.textContent = d.interruptBtn;
-  els.deployLabel.textContent = d.deployLabel;
-  els.copyCmdBtn.textContent = d.copyBtn;
-  els.linkPinokio.textContent = d.linkPinokio;
-  els.linkGpu.textContent = d.linkGpu;
-  if (els.byokToggleLabel) {
-    els.byokToggleLabel.textContent = byokState.enabled ? d.byokToggleActive : d.byokToggle;
+  if (els.langToggleBtn) {
+    els.langToggleBtn.textContent = d.langToggleLabel;
+    els.langToggleBtn.title = d.langToggleTitle;
   }
+  if (els.consoleToggleBtn) {
+    els.consoleToggleBtn.title = d.consoleBtnTitle;
+    els.consoleToggleBtn.setAttribute('aria-label', d.consoleBtnTitle);
+  }
+  if (els.consoleModalTitle) els.consoleModalTitle.textContent = d.consoleTitle;
+  if (els.consoleCloseBtn) els.consoleCloseBtn.setAttribute('aria-label', d.consoleCloseLabel);
+  if (els.tabByokBtn) els.tabByokBtn.textContent = byokState.enabled ? d.tabByokActive : d.tabByok;
+  if (els.tabDevBtn) els.tabDevBtn.textContent = d.tabDev;
+  if (els.linkRepo) els.linkRepo.textContent = d.linkRepo;
+  if (els.inlineRehearsalBtn) els.inlineRehearsalBtn.textContent = d.inlineRehearsal;
+  if (els.quickHappyBtn) {
+    els.quickHappyBtn.textContent = d.quickHappy;
+    els.quickHappyBtn.dataset.prompt = d.quickHappyPrompt;
+  }
+  if (els.quickTimeBtn) {
+    els.quickTimeBtn.textContent = d.quickTime;
+    els.quickTimeBtn.dataset.prompt = d.quickTimePrompt;
+  }
+  if (els.quickExplainBtn) {
+    els.quickExplainBtn.textContent = d.quickExplain;
+    els.quickExplainBtn.dataset.prompt = d.quickExplainPrompt;
+  }
+  if (els.rawLabel) els.rawLabel.textContent = d.rawLabel;
+  if (els.cleanLabel) els.cleanLabel.textContent = d.cleanLabel;
+  if (els.nineStateTitle) els.nineStateTitle.textContent = d.nineStateTitle;
+  if (els.welcomeNotice) els.welcomeNotice.innerHTML = d.welcomeHtml;
+  if (els.chatInput) {
+    els.chatInput.placeholder = byokState.enabled
+      ? d.byokChatPlaceholder.replace('{model}', byokState.model || 'LLM')
+      : d.chatPlaceholder;
+  }
+  if (els.sendBtn) els.sendBtn.textContent = d.sendBtn;
+  if (els.interruptBtn) els.interruptBtn.textContent = d.interruptBtn;
+  if (els.deployLabel) els.deployLabel.textContent = d.deployLabel;
+  if (els.copyCmdBtn) els.copyCmdBtn.textContent = d.copyBtn;
   if (els.byokDrawerTitle) els.byokDrawerTitle.textContent = d.byokDrawerTitle;
   if (els.byokBaseUrlLabel) els.byokBaseUrlLabel.textContent = d.byokBaseUrlLabel;
   if (els.byokModelLabel) els.byokModelLabel.textContent = d.byokModelLabel;
@@ -763,16 +847,13 @@ function applyLanguage(lang) {
   if (els.byokApplyBtn) els.byokApplyBtn.textContent = d.byokApplyBtn;
   if (els.byokDisableBtn) els.byokDisableBtn.textContent = d.byokDisableBtn;
 
-  els.langZhBtn.classList.toggle('active', currentLang === 'zh');
-  els.langEnBtn.classList.toggle('active', currentLang === 'en');
   media?.setLang(currentLang);
   updatePackInfo();
   if (manifest) renderNineStateChips();
-  if (profile) renderEmotionChips();
   preloadLanguageShowcaseClips(currentLang);
-  els.emoBadge.textContent = emoStatusLabel(currentDisplayEmo);
-  if (!activeTurnId) {
-    els.latencyBadge.textContent = d.ready;
+  if (els.emoBadge) els.emoBadge.textContent = emoStatusLabel(currentDisplayEmo);
+  if (!activeTurnId && els.latencyBadge) {
+    els.latencyBadge.textContent = getStageTrackLabel();
   }
 }
 
@@ -780,6 +861,7 @@ function startVirtualPlayback(turnId) {
   if (progressTimer) clearInterval(progressTimer);
   virtualSamples = 0;
   media.setSpeaking(true);
+  setSpeakingUi(true);
   progressTimer = setInterval(() => {
     if (!controller || activeTurnId !== turnId) return;
     virtualSamples += 1600;
@@ -821,7 +903,7 @@ function runSimulatedTurn(userText, rawSteps) {
     activeTurnId = null;
     media.setMockAvatar(profile.idle_avatar_id, { immediate: true });
     setStatusDisplay('neutral', profile.idle_avatar_id);
-    els.latencyBadge.textContent = t('ready');
+    els.latencyBadge.textContent = getStageTrackLabel();
     els.fsmInspector.textContent = `cur=${profile.idle_avatar_id} · next=none`;
   };
 
@@ -837,9 +919,9 @@ function runSimulatedTurn(userText, rawSteps) {
     const explainStates = Array.isArray(step.explainStates) && step.explainStates.length > 0 ? step.explainStates : null;
     const avatarId = step.avatarId || resolveStateAvatarId(explainStates ? explainStates[0] : step.stateKey, step.emo);
     const showcaseBaseUrl = getCurrentAvatarPreset().showcaseBaseUrl;
+    const engineTag = isStylized3dManifest() ? 'animated_talk' : 'musetalk1.5';
     seqCounter += 1;
 
-    // Pre-warm the next step's spoken clip while current step plays
     const nextStep = steps[idx + 1];
     if (nextStep?.clip) {
       media.preloadUrls([`${showcaseBaseUrl}/${nextStep.clip}`]);
@@ -849,22 +931,21 @@ function runSimulatedTurn(userText, rawSteps) {
       const stageStateKey = explainStates[stageIdx];
       const stageAvatarId = resolveStateAvatarId(stageStateKey, step.emo);
       setStatusDisplay(step.emo, stageAvatarId);
-      els.fsmInspector.textContent = `cur=${stageAvatarId} · variant=${step.explainVariant} (${stageIdx + 1}/${explainStates.length}) · lipsync=musetalk1.5`;
+      els.fsmInspector.textContent = `cur=${stageAvatarId} · variant=${step.explainVariant} (${stageIdx + 1}/${explainStates.length}) · mode=${engineTag}`;
     };
 
     if (explainStates) {
       applyExplainStage(0);
     } else {
       setStatusDisplay(step.emo, avatarId);
-      els.fsmInspector.textContent = `cur=${avatarId} · lipsync=musetalk1.5`;
+      els.fsmInspector.textContent = `cur=${avatarId} · mode=${engineTag}`;
     }
-    els.latencyBadge.textContent = t('lipSyncTag');
+    els.latencyBadge.textContent = getStageTrackLabel();
 
     if (step.tool) {
       appendMessage('tool', `⏱ ${t('toolStartMsg')}`);
     }
 
-    // Stream text chunks smoothly while the real MuseTalk 1.5 audio+video clip plays
     const expandedChunks = expandStreamChunks(step.chunks);
     const perChunkDelay = Math.max(80, Math.min(180, Math.round(2600 / Math.max(1, expandedChunks.length))));
     let chunkOffset = 60;
@@ -988,7 +1069,7 @@ function matchLocalReply(userText) {
   }
   if (matchedEmo === 'happy') {
     return [
-      { emo: 'happy', stateKey: 'happy', clip: 'zh_quick_happy.mp4', chunks: ['[emo:hap', 'py] 😊 ', '太开心啦！TalkAlive 把 9 态动作编排与底层口型推流解耦，浏览器即可零门槛体验，一键就能切到 GPU 25fps 实时口型。'] },
+      { emo: 'happy', stateKey: 'happy', clip: 'zh_quick_happy.mp4', chunks: ['[emo:hap', 'py] 😊 ', '太开心啦！TalkAlive 把 9 态动作编排与底层口型推流解耦，浏览器即可零门槛体验，一键就能切到 GPU 实时口型。'] },
     ];
   }
   if (matchedEmo === 'welcome') {
@@ -1045,21 +1126,15 @@ function appendByokErrorWithFallback(messageText) {
 }
 
 function updateByokUi() {
-  els.byokToggleBtn?.classList.toggle('active', byokState.enabled);
-  if (els.byokToggleLabel) {
-    els.byokToggleLabel.textContent = byokState.enabled ? t('byokToggleActive') : t('byokToggle');
+  els.consoleToggleBtn?.classList.toggle('byok-active', byokState.enabled);
+  if (els.tabByokBtn) {
+    els.tabByokBtn.textContent = byokState.enabled ? t('tabByokActive') : t('tabByok');
   }
-  els.chatInput.placeholder = byokState.enabled
-    ? t('byokChatPlaceholder').replace('{model}', byokState.model || 'LLM')
-    : t('chatPlaceholder');
-}
-
-function toggleByokDrawer(forceOpen) {
-  const willOpen = typeof forceOpen === 'boolean' ? forceOpen : els.byokDrawer.classList.contains('hidden');
-  els.byokDrawer.classList.toggle('hidden', !willOpen);
-  els.byokToggleBtn.classList.toggle('open', willOpen);
-  els.byokToggleBtn.setAttribute('aria-expanded', String(willOpen));
-  els.byokToggleCaret.textContent = willOpen ? '▴' : '▾';
+  if (els.chatInput) {
+    els.chatInput.placeholder = byokState.enabled
+      ? t('byokChatPlaceholder').replace('{model}', byokState.model || 'LLM')
+      : t('chatPlaceholder');
+  }
 }
 
 function applyByokPreset(presetKey) {
@@ -1086,7 +1161,7 @@ function enableByokMode() {
   byokState.apiKey = apiKey;
   byokState.history = [];
   updateByokUi();
-  toggleByokDrawer(false);
+  closeConsoleModal();
   appendMessage('tool', t('byokEnabledNotice').replace('{model}', model));
 }
 
@@ -1100,7 +1175,7 @@ function disableByokMode({ notify = true } = {}) {
   byokState.history = [];
   if (els.byokApiKey) els.byokApiKey.value = '';
   updateByokUi();
-  toggleByokDrawer(false);
+  closeConsoleModal();
   if (notify) {
     appendMessage('tool', t('byokDisabledNotice'));
   }
@@ -1209,7 +1284,7 @@ async function runByokTurn(userText) {
       clearStreamTimers();
       activeTurnId = null;
       controller.ended(turnId);
-      els.latencyBadge.textContent = t('ready');
+      els.latencyBadge.textContent = getStageTrackLabel();
       if (resp.status === 401 || resp.status === 403) {
         appendByokErrorWithFallback(t('byokAuthError').replace('{status}', String(resp.status)));
       } else if (resp.status === 429) {
@@ -1275,7 +1350,7 @@ async function runByokTurn(userText) {
     clearStreamTimers();
     activeTurnId = null;
     controller.ended(turnId);
-    els.latencyBadge.textContent = t('ready');
+    els.latencyBadge.textContent = getStageTrackLabel();
   } catch (err) {
     if (err?.name === 'AbortError') {
       return;
@@ -1285,7 +1360,7 @@ async function runByokTurn(userText) {
     controller.interrupt(turnId, { hard: true });
     media?.setMockAvatar(profile.idle_avatar_id, { immediate: true });
     setStatusDisplay('neutral', profile.idle_avatar_id);
-    els.latencyBadge.textContent = t('ready');
+    els.latencyBadge.textContent = getStageTrackLabel();
     appendByokErrorWithFallback(t('byokCorsError'));
   } finally {
     if (byokAbortController === abortCtrl) {
@@ -1329,18 +1404,10 @@ function triggerInterrupt() {
   stopActiveTurn({ snapToIdle: true });
   const idleId = getIdleAvatarId();
   const elapsedMs = Math.max(0.1, performance.now() - t0).toFixed(1);
-  els.latencyBadge.textContent = `${elapsedMs}ms`;
+  els.latencyBadge.textContent = `${elapsedMs}ms · ${getStageTrackLabel()}`;
   els.fsmInspector.textContent = `cur=${idleId} · interrupted (${elapsedMs}ms)`;
   setStatusDisplay('neutral', idleId);
   appendMessage('interrupt', t('interruptedMsg').replace('{ms}', elapsedMs));
-}
-
-function toggleDevDrawer() {
-  const willOpen = els.devDrawer.classList.contains('hidden');
-  els.devDrawer.classList.toggle('hidden', !willOpen);
-  els.devToggleBtn.classList.toggle('open', willOpen);
-  els.devToggleBtn.setAttribute('aria-expanded', String(willOpen));
-  els.devToggleCaret.textContent = willOpen ? '▴' : '▾';
 }
 
 function toggleSound() {
@@ -1373,7 +1440,12 @@ async function loadManifestForAvatar(avatarKey) {
     return manifestCache.get(preset.key);
   }
   const resp = await fetch(preset.manifestUrl);
-  if (!resp.ok) throw new Error(`manifest.json HTTP ${resp.status} (${preset.key})`);
+  if (!resp.ok) {
+    const err = new Error(`manifest.json HTTP ${resp.status} (${preset.key})`);
+    err.status = resp.status;
+    err.avatarKey = preset.key;
+    throw err;
+  }
   const data = await resp.json();
   manifestCache.set(preset.key, data);
   return data;
@@ -1399,7 +1471,7 @@ function createEmotionController(activeProfile) {
 }
 
 async function switchAvatar(avatarKey, { persist = true } = {}) {
-  const targetKey = avatarKey === 'male' ? 'male' : 'female';
+  const targetKey = normalizeAvatarKey(avatarKey);
   if (targetKey === currentAvatarKey && manifest && media && controller) {
     updateAvatarSwitcherUi();
     return;
@@ -1408,7 +1480,6 @@ async function switchAvatar(avatarKey, { persist = true } = {}) {
   const switchSeq = ++avatarSwitchToken;
   const prevKey = currentAvatarKey;
 
-  // Immediately interrupt any ongoing rehearsal / spoken clip / BYOK stream
   stopActiveTurn({ snapToIdle: false });
 
   try {
@@ -1431,26 +1502,33 @@ async function switchAvatar(avatarKey, { persist = true } = {}) {
     controller?.dispose();
     controller = createEmotionController(profile);
 
-    media.manifest = manifest;
-    media.assetBaseUrl = preset.assetBaseUrl;
-    media._preloadAllClips();
+    if (typeof media.setManifest === 'function') {
+      media.setManifest(manifest, preset.assetBaseUrl);
+    } else {
+      media.manifest = manifest;
+      media.assetBaseUrl = preset.assetBaseUrl;
+      media._preloadAllClips();
+    }
 
     updateAvatarSwitcherUi();
     updatePackInfo();
     renderNineStateChips();
-    renderEmotionChips();
     preloadLanguageShowcaseClips(currentLang);
 
     const idleId = getIdleAvatarId();
     media.setMockAvatar(idleId, { immediate: true });
     setStatusDisplay('neutral', idleId);
-    els.latencyBadge.textContent = t('ready');
+    els.latencyBadge.textContent = getStageTrackLabel();
     els.fsmInspector.textContent = `cur=${idleId} · next=none`;
   } catch (err) {
     if (switchSeq !== avatarSwitchToken) return;
     currentAvatarKey = prevKey;
     updateAvatarSwitcherUi();
-    appendMessage('interrupt', `${t('avatarSwitchError')}: ${err.message}`);
+    if (targetKey === '3d') {
+      appendMessage('tool', t('avatar3dUnavailable'));
+    } else {
+      appendMessage('interrupt', `${t('avatarSwitchError')}: ${err.message}`);
+    }
   }
 }
 
@@ -1458,10 +1536,21 @@ async function bootstrap() {
   applyLanguage(currentLang);
 
   const initialPreset = getCurrentAvatarPreset(currentAvatarKey);
-  const [manifestData, profileResp] = await Promise.all([
-    loadManifestForAvatar(initialPreset.key),
-    fetch(PROFILE_URL),
-  ]);
+  let manifestData;
+  let fellBackFrom3d = false;
+  const profileRespPromise = fetch(PROFILE_URL);
+  try {
+    manifestData = await loadManifestForAvatar(initialPreset.key);
+  } catch (err) {
+    if (initialPreset.key === '3d') {
+      fellBackFrom3d = true;
+      currentAvatarKey = 'female';
+      manifestData = await loadManifestForAvatar('female');
+    } else {
+      throw err;
+    }
+  }
+  const profileResp = await profileRespPromise;
   if (!profileResp.ok) throw new Error(`emotions.default.json HTTP ${profileResp.status}`);
 
   manifest = manifestData;
@@ -1470,6 +1559,7 @@ async function bootstrap() {
   baseProfile = emotionsCfg.profiles[defaultProfileName];
   profile = buildProfileForManifest(baseProfile, manifest);
 
+  const activePreset = getCurrentAvatarPreset(currentAvatarKey);
   updateAvatarSwitcherUi();
   updatePackInfo();
 
@@ -1478,7 +1568,7 @@ async function bootstrap() {
     canvasEl: els.avatarCanvas,
     manifest,
     lang: currentLang,
-    assetBaseUrl: initialPreset.assetBaseUrl,
+    assetBaseUrl: activePreset.assetBaseUrl,
     onAvatarApplied: (appliedAvatarId) => {
       const snap = controller?.snapshot();
       const pending = media?.pendingAvatarId || snap?.queuedAvatarId || 'none';
@@ -1492,21 +1582,28 @@ async function bootstrap() {
   controller = createEmotionController(profile);
 
   renderNineStateChips();
-  renderEmotionChips();
   const idleId = getIdleAvatarId();
   media.setMockAvatar(idleId, { immediate: true });
   setStatusDisplay('neutral', idleId);
-  els.latencyBadge.textContent = t('ready');
+  els.latencyBadge.textContent = getStageTrackLabel();
   preloadLanguageShowcaseClips(currentLang);
+  if (fellBackFrom3d) {
+    appendMessage('tool', t('avatar3dUnavailable'));
+  }
 
   window.__TALKALIVE_DEMO__ = {
     switchAvatar: (key) => switchAvatar(key),
+    openConsole: (tab) => openConsoleModal(tab),
+    closeConsole: () => closeConsoleModal(),
     getState: () => {
       const activeVid = media?.activeVideoEl || els.avatarVideo;
       const preset = getCurrentAvatarPreset();
       return {
         lang: currentLang,
         avatarKey: currentAvatarKey,
+        track: isStylized3dManifest(manifest, preset) ? 'stylized_3d' : 'realistic',
+        manifestFps: formatManifestFps(manifest, isStylized3dManifest(manifest, preset) ? 30 : 25),
+        stageTrackLabel: els.latencyBadge?.textContent || '',
         avatarPack: manifest?.avatar_pack || '',
         assetBaseUrl: preset.assetBaseUrl,
         showcaseBaseUrl: preset.showcaseBaseUrl,
@@ -1523,9 +1620,9 @@ async function bootstrap() {
         preloadedClips: media?._blobCache?.size || 0,
         rawStream: els.rawStreamView?.textContent || '',
         cleanStream: els.cleanStreamView?.textContent || '',
-        devDrawerOpen: !els.devDrawer.classList.contains('hidden'),
+        consoleOpen: !els.consoleModal?.classList.contains('hidden'),
+        consoleTab: activeConsoleTab,
         byokEnabled: byokState.enabled,
-        byokDrawerOpen: !els.byokDrawer.classList.contains('hidden'),
       };
     },
   };
@@ -1533,32 +1630,46 @@ async function bootstrap() {
 
 if (els.avatarFemaleBtn) els.avatarFemaleBtn.onclick = () => void switchAvatar('female');
 if (els.avatarMaleBtn) els.avatarMaleBtn.onclick = () => void switchAvatar('male');
-els.langZhBtn.onclick = () => applyLanguage('zh');
-els.langEnBtn.onclick = () => applyLanguage('en');
-els.soundToggleBtn.onclick = toggleSound;
-els.byokToggleBtn.onclick = () => toggleByokDrawer();
-els.byokApplyBtn.onclick = enableByokMode;
-els.byokDisableBtn.onclick = () => disableByokMode({ notify: true });
+if (els.avatar3dBtn) els.avatar3dBtn.onclick = () => void switchAvatar('3d');
+if (els.langToggleBtn) els.langToggleBtn.onclick = () => applyLanguage(currentLang === 'zh' ? 'en' : 'zh');
+if (els.soundToggleBtn) els.soundToggleBtn.onclick = toggleSound;
+if (els.consoleToggleBtn) els.consoleToggleBtn.onclick = toggleConsoleModal;
+if (els.consoleCloseBtn) els.consoleCloseBtn.onclick = closeConsoleModal;
+if (els.consoleModal) {
+  els.consoleModal.addEventListener('click', (e) => {
+    if (e.target === els.consoleModal) closeConsoleModal();
+  });
+}
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && els.consoleModal && !els.consoleModal.classList.contains('hidden')) {
+    closeConsoleModal();
+  }
+});
+if (els.tabByokBtn) els.tabByokBtn.onclick = () => setConsoleTab('byok');
+if (els.tabDevBtn) els.tabDevBtn.onclick = () => setConsoleTab('dev');
+if (els.byokApplyBtn) els.byokApplyBtn.onclick = enableByokMode;
+if (els.byokDisableBtn) els.byokDisableBtn.onclick = () => disableByokMode({ notify: true });
 for (const btn of document.querySelectorAll('.btn-preset')) {
   btn.onclick = () => applyByokPreset(btn.dataset.preset);
 }
-els.devToggleBtn.onclick = toggleDevDrawer;
-els.inlineRehearsalBtn.onclick = triggerRehearsal;
-els.sendBtn.onclick = () => triggerSend(els.chatInput.value);
-els.interruptBtn.onclick = triggerInterrupt;
-els.copyCmdBtn.onclick = copyDeployCmd;
-els.chatInput.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.shiftKey) {
-    e.preventDefault();
-    triggerSend(els.chatInput.value);
-  }
-});
+if (els.inlineRehearsalBtn) els.inlineRehearsalBtn.onclick = triggerRehearsal;
+if (els.sendBtn) els.sendBtn.onclick = () => triggerSend(els.chatInput.value);
+if (els.interruptBtn) els.interruptBtn.onclick = triggerInterrupt;
+if (els.copyCmdBtn) els.copyCmdBtn.onclick = copyDeployCmd;
+if (els.chatInput) {
+  els.chatInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      triggerSend(els.chatInput.value);
+    }
+  });
+}
 
 for (const btn of [els.quickHappyBtn, els.quickTimeBtn, els.quickExplainBtn]) {
-  btn.onclick = () => triggerSend(btn.dataset.prompt || '');
+  if (btn) btn.onclick = () => triggerSend(btn.dataset.prompt || '');
 }
 
 bootstrap().catch((err) => {
-  els.latencyBadge.textContent = 'error';
+  if (els.latencyBadge) els.latencyBadge.textContent = 'error';
   appendMessage('interrupt', `${t('initError')}: ${err.message}`);
 });
