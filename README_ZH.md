@@ -139,13 +139,22 @@ flowchart LR
     GPU -->|"25fps WebRTC 音视频流"| RTC
 ```
 
+### 双轨数字人方案（`realistic` vs `stylized_3d`）
+
+TalkAlive 在同一套 9 态状态机、流式标签剥离与毫秒级打断引擎上，同时提供**两条互补数字人轨道**：
+
+| 轨道（`avatar_style`） | 9 态底片形态 | 口型模式（`lip_mode`） | 运行方式与帧率 | 适用场景 |
+| :--- | :--- | :--- | :--- | :--- |
+| **真人写实轨（`realistic`）** | 9 态闭唇静音底片 → 25fps 适配器 | `closed_lips`（`lip_sync_required: true`） | NVIDIA GPU 实时修嘴（`MuseTalk 1.5` / `QuickTalk` / `Wav2Lip`）+ WebRTC | 真人主播、企业展厅导购、写实客服 |
+| **3D 卡通 / IP 轨（`stylized_3d`）** | `idle`/`thinking` 闭唇 + 7 态卡通动嘴尾段闭唇回锚 | `animated_talk`（`lip_sync_required: false`） | **免烘焙、不降帧（原生 30/60fps）、零 GPU 浏览器直出**，TTS 播完/打断瞬间回闭唇 `idle` | 品牌吉祥物、盲盒 IP 角色、零显卡终端与网页内嵌 |
+
 ---
 
 ## 🚀 60 秒零显卡快速开始
 
 ### 0. 零安装浏览器试玩 / Pinokio 一键启动 / GHCR 镜像
 
-- **浏览器在线试玩（零安装）**：直接访问 **[TalkAlive Live Demo](https://dingguoliang8-eng.github.io/TalkAlive/)**，纯静态体验 9 态动作切换、中英双语 `[emo:*]` 流式剥离与 `<50ms` 打断回待机。
+- **浏览器在线试玩（零安装）**：直接访问 **[TalkAlive Live Demo](https://dingguoliang8-eng.github.io/TalkAlive/)**，纯静态体验 9 态动作切换、中英双语 `[emo:*]` 流式剥离与 `<50ms` 打断回待机。当前在线页支持女/男主播一键切换；免烘焙 3D 卡通轨（`stylized_3d`）已在本地 `runtime`/`web` 控制台就绪（放入 `assets/demo-avatar-3d/` 后即可在顶栏切换），并将随新版重构后的在线 Demo 一并上线。
 - **Pinokio 一键安装（macOS / Windows / Linux）**：打开 [Pinokio](https://pinokio.computer/)，点击 **Discover → Download from URL** 填入 `https://github.com/dingguoliang8-eng/TalkAlive`，随后点击 **Install → Start (Zero-GPU Rehearsal)** 即可一键拉起。
 - **GHCR 预构建镜像（零显卡 Runtime）**：
   ```bash
@@ -232,7 +241,7 @@ curl http://127.0.0.1:8000/api/v1/health
 - **✅ 双闭源主推路线（实测打通）**：
   - **Google Flow / Gemini**（**官方男女双主播 Demo 同款**）：`nano3` 2K 三图融合定妆 + `Google Omni 1.2 Flash` 首尾同图 4s/9:16 静音底片（[`examples/project.google_gflow.yaml`](skills/avatar-pack/examples/project.google_gflow.yaml) / [`examples/project.google_gemini.yaml`](skills/avatar-pack/examples/project.google_gemini.yaml) / [`examples/project.local_import.yaml`](skills/avatar-pack/examples/project.local_import.yaml)）。
   - **阿里云百炼 Wan2.7 全家桶**（**国内直连原生 API**）：`wan2.7-image-pro`（异步 2K 方案 B 双图严格角色隔离防串衣裤 + 5600K 3:1 暗棚立体光）+ `wan2.7-i2v`（4s/1080P 纯中文无反激发词闭嘴模板，[`examples/project.aliyun_dashscope.yaml`](skills/avatar-pack/examples/project.aliyun_dashscope.yaml)）。
-- **🎬 内置双官方免版权 9 态样例底片包**：仓库内置**两套**官方 9 态底片包——默认女主播 [`assets/demo-avatar/`](assets/demo-avatar/manifest.json) 与男主播 [`assets/demo-avatar-male/`](assets/demo-avatar-male/manifest.json)（均对齐 24 条 MuseTalk 1.5 有声演示片与 3 动作随机讲解轮换）。
+- **🎬 内置官方免版权 9 态样例底片包与 3D 一键合成**：仓库内置**两套**官方写实 9 态底片包——默认女主播 [`assets/demo-avatar/`](assets/demo-avatar/manifest.json) 与男主播 [`assets/demo-avatar-male/`](assets/demo-avatar-male/manifest.json)（均对齐 24 条 MuseTalk 1.5 有声演示片与 3 动作随机讲解轮换）；同时配套零 GPU 合成脚本 [`scripts/build_stylized_3d_showcase.py`](scripts/build_stylized_3d_showcase.py)，可将任意 `stylized_3d` 9 态角色包一键规范化为原生 30fps 网页轻量包并直拼 24 条 Edge-TTS 中英有声片至 `assets/demo-avatar-3d/`（配置示例见 [`examples/project.aliyun_stylized_3d.yaml`](skills/avatar-pack/examples/project.aliyun_stylized_3d.yaml)）。
 - **🧩 开放模型无关基座扩展**：通过 `local_import`、`http_template` 或自定义 `VideoGenProvider` 自由接入任意商业或开源生视频模型横评，统一复用 9 态提示词、去重影首尾锁边、闭嘴/纯黑门禁与视觉审片闭环。
 
 👉 **保姆级教程（含 Agent 一句话提示词模板 + 命令行实操 + 避坑 FAQ）**：**[简体中文指南](docs/avatar-pack-guide.md)** · **[English Guide](docs/avatar-pack-guide_en.md)** · **[Skill 完整规范与模型矩阵](skills/avatar-pack/SKILL.md)**

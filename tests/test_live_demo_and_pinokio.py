@@ -216,6 +216,8 @@ def test_live_demo_dual_avatar_switcher_and_male_showcase_packaging(tmp_path: Pa
     # .gitignore whitelist for male showcase clips
     gitignore = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
     assert "!assets/demo-avatar-male/showcase/*.mp4" in gitignore
+    assert "!assets/demo-avatar-3d/*.mp4" in gitignore
+    assert "!assets/demo-avatar-3d/showcase/*.mp4" in gitignore
 
     # Verify both female and male (24 clips each with 3x explain variants) are packaged cleanly
     female_sc = sorted(p.name for p in (out_dir / "assets" / "demo-avatar" / "showcase").glob("*.mp4"))
