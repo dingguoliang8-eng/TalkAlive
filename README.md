@@ -139,13 +139,22 @@ flowchart LR
     GPU -->|"25fps WebRTC Audio + Video"| RTC
 ```
 
+### Dual-Track Avatar Pipeline (`realistic` vs `stylized_3d`)
+
+TalkAlive supports **two complementary avatar tracks** sharing the same 9-state FSM, streaming tag sanitizer, and barge-in runtime:
+
+| Track (`avatar_style`) | Base 9-State Assets | Lip-Sync Mode (`lip_mode`) | Runtime / Frame Rate | Best Fit |
+| :--- | :--- | :--- | :--- | :--- |
+| **Photorealistic (`realistic`)** | 9 closed-lip silent clips → 25fps adapter | `closed_lips` (`lip_sync_required: true`) | NVIDIA GPU real-time lip-sync (`MuseTalk 1.5` / `QuickTalk` / `Wav2Lip`) via WebRTC | Human presenters, enterprise concierge, photorealistic hosts |
+| **3D Cartoon / IP (`stylized_3d`)** | `idle`/`thinking` closed-lip + 7 states with cartoon talking mouth & closed-lip tail | `animated_talk` (`lip_sync_required: false`) | **Zero-bake, native FPS preserved (30/60fps), 0 GPU** direct browser playback with TTS start/stop snap-to-idle | Brand mascots, blind-box IP characters, zero-GPU kiosks & web embeds |
+
 ---
 
 ## 🚀 60-Second Zero-GPU Quickstart
 
 ### 0. Try in Browser (Zero Install) or 1-Click Install via Pinokio / Prebuilt Docker
 
-- **Browser Playground (Zero Install)**: Open **[TalkAlive Live Demo](https://dingguoliang8-eng.github.io/TalkAlive/)** to preview all 9 avatar states, simulated bilingual `[emo:*]` streaming tag stripping, and instant `<50ms` interrupt without installing anything.
+- **Browser Playground (Zero Install)**: Open **[TalkAlive Live Demo](https://dingguoliang8-eng.github.io/TalkAlive/)** to preview all 9 avatar states, simulated bilingual `[emo:*]` streaming tag stripping, and instant `<50ms` interrupt without installing anything. Switch between Female / Male / 3D Cartoon tracks right in the top bar (drop a `stylized_3d` pack into `assets/demo-avatar-3d/` to enable the zero-bake 3D track at native FPS with 0 GPU).
 - **Pinokio 1-Click Install (macOS / Windows / Linux)**: In [Pinokio](https://pinokio.computer/), click **Discover → Download from URL** and paste `https://github.com/dingguoliang8-eng/TalkAlive`, then click **Install → Start (Zero-GPU Rehearsal)**.
 - **Prebuilt GHCR Docker (Zero-GPU Runtime)**:
   ```bash
@@ -232,7 +241,7 @@ Want to put **your own character** into TalkAlive? **Don't hand-craft loose sing
 - **✅ Primary Closed-Source Routes (Live-Verified)**:
   - **Google Flow / Gemini** *(Official Dual Female/Male Demo Route)*: `nano3` 2K 3-Ref anchor + `Google Omni 1.2 Flash` start/end same-image locked `4s / 9:16` silent clips (`examples/project.google_gflow.yaml` / `examples/project.google_gemini.yaml` / `examples/project.local_import.yaml`).
   - **Aliyun DashScope Wan2.7 Suite** *(China-Friendly Native API)*: `wan2.7-image-pro` (async 2K Plan B 2-Ref strict role-isolation anti-bleed + 5600K 3:1 studio lighting) + `wan2.7-i2v` (`4s / 1080P` pure-Chinese positive closed-lip prompt; `examples/project.aliyun_dashscope.yaml`).
-- **🎬 Built-in Dual Official Sample Packs (Royalty-Free, 9 States)**: This repo ships **two** official 9-state packs out of the box — the default female anchor [`assets/demo-avatar/`](assets/demo-avatar/manifest.json) and the male anchor [`assets/demo-avatar-male/`](assets/demo-avatar-male/manifest.json) (both with 24 MuseTalk 1.5 lip-synced demo clips and 3-action randomized `explain` variants).
+- **🎬 Built-in Official Sample Packs (Royalty-Free, 9 States)**: This repo ships **two** official photorealistic 9-state packs out of the box — the default female anchor [`assets/demo-avatar/`](assets/demo-avatar/manifest.json) and the male anchor [`assets/demo-avatar-male/`](assets/demo-avatar-male/manifest.json) (both with 24 MuseTalk 1.5 lip-synced demo clips and 3-action randomized `explain` variants) — plus a zero-GPU synthesis script [`scripts/build_stylized_3d_showcase.py`](scripts/build_stylized_3d_showcase.py) that turns any `stylized_3d` 9-state pack into normalized native-FPS web clips and 24 Edge-TTS spoken showcase clips under `assets/demo-avatar-3d/` (see [`examples/project.aliyun_stylized_3d.yaml`](skills/avatar-pack/examples/project.aliyun_stylized_3d.yaml)).
 - **🧩 Open Model-Agnostic Foundation**: Plug in and benchmark any commercial or open-source video generation model via `local_import`, `http_template`, or a custom `VideoGenProvider` while reusing the same 9-state prompts, anti-ghosting `seamlock`, closed-lip/background QA gates, and visual-Agent review loop.
 
 👉 **Step-by-Step Guide (Agent Prompt Template + CLI + FAQ)**: **[English Guide](docs/avatar-pack-guide_en.md)** · **[简体中文指南](docs/avatar-pack-guide.md)** · **[Full Skill Spec & Model Matrix](skills/avatar-pack/SKILL.md)**

@@ -9,11 +9,11 @@
     :root {
       color-scheme: dark;
       --bg: #050a14;
-      --surface: rgba(15, 23, 42, 0.78);
-      --surface-solid: #0d1526;
-      --surface-soft: rgba(15, 23, 42, 0.45);
-      --border: rgba(148, 163, 184, 0.14);
-      --border-strong: rgba(148, 163, 184, 0.24);
+      --surface: rgba(15, 23, 42, 0.52);
+      --surface-elevated: rgba(13, 21, 38, 0.96);
+      --surface-soft: rgba(15, 23, 42, 0.36);
+      --border: rgba(148, 163, 184, 0.12);
+      --border-strong: rgba(148, 163, 184, 0.22);
       --text: #f1f5f9;
       --text-soft: #cbd5e1;
       --muted: #94a3b8;
@@ -36,12 +36,12 @@
       margin: 0;
       padding: 0;
       background:
-        radial-gradient(circle at 22% 18%, rgba(56, 189, 248, 0.09), transparent 42%),
-        radial-gradient(circle at 82% 80%, rgba(52, 211, 153, 0.06), transparent 38%),
+        radial-gradient(circle at 20% 18%, rgba(56, 189, 248, 0.08), transparent 42%),
+        radial-gradient(circle at 82% 82%, rgba(52, 211, 153, 0.06), transparent 38%),
         var(--bg);
       color: var(--text);
       font-family: var(--sans);
-      min-height: 100vh;
+      min-height: 100dvh;
     }
 
     body {
@@ -52,132 +52,44 @@
     .hidden { display: none !important; }
 
     /* Minimal Top Bar */
-    header {
+    .topbar {
+      flex-shrink: 0;
       border-bottom: 1px solid var(--border);
       background: rgba(5, 10, 20, 0.82);
-      backdrop-filter: blur(12px);
-      padding: 10px 20px;
+      backdrop-filter: blur(14px);
       position: sticky;
       top: 0;
       z-index: 20;
     }
 
-    .header-inner {
+    .topbar-inner {
       max-width: 1120px;
       margin: 0 auto;
-      display: flex;
+      padding: 10px 20px;
+      display: grid;
+      grid-template-columns: auto 1fr auto;
       align-items: center;
-      justify-content: space-between;
       gap: 12px;
-      flex-wrap: wrap;
-    }
-
-    .brand {
-      display: flex;
-      align-items: baseline;
-      gap: 10px;
-      flex-wrap: wrap;
     }
 
     .brand-title {
       font-size: 18px;
       font-weight: 750;
       letter-spacing: -0.02em;
-      background: linear-gradient(120deg, #38bdf8, #6ee7b7);
+      background: linear-gradient(120deg, #38bdf8, #34d399);
       -webkit-background-clip: text;
       -webkit-text-fill-color: transparent;
-    }
-
-    .brand-sub {
-      font-size: 13px;
-      color: var(--muted);
-    }
-
-    .nav-actions {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .btn-sound {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      border: 1px solid rgba(52, 211, 153, 0.35);
-      background: rgba(52, 211, 153, 0.12);
-      color: #6ee7b7;
-      border-radius: 9px;
-      padding: 6px 11px;
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: background 0.15s, border-color 0.15s, color 0.15s;
-    }
-
-    .btn-sound:hover {
-      background: rgba(52, 211, 153, 0.2);
-    }
-
-    .btn-sound.muted {
-      border-color: var(--border-strong);
-      background: rgba(30, 41, 59, 0.7);
-      color: var(--muted);
-    }
-
-    .btn-github {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      text-decoration: none;
-      color: var(--text);
-      background: rgba(30, 41, 59, 0.8);
-      border: 1px solid var(--border-strong);
-      border-radius: 9px;
-      padding: 6px 12px;
-      font-size: 12px;
-      font-weight: 600;
-      transition: background 0.15s, border-color 0.15s;
-    }
-
-    .btn-github:hover {
-      background: rgba(51, 65, 85, 0.9);
-      border-color: rgba(148, 163, 184, 0.45);
-    }
-
-    .lang-switcher {
-      display: inline-flex;
-      align-items: center;
-      background: rgba(30, 41, 59, 0.75);
-      border: 1px solid var(--border-strong);
-      border-radius: 9px;
-      padding: 2px;
-      gap: 2px;
-    }
-
-    .lang-btn {
-      border: 0;
-      background: transparent;
-      color: var(--muted);
-      font-size: 11px;
-      font-weight: 600;
-      padding: 4px 9px;
-      border-radius: 7px;
-      cursor: pointer;
-      transition: background 0.15s, color 0.15s;
-    }
-
-    .lang-btn.active {
-      background: var(--sky);
-      color: #04101d;
+      user-select: none;
     }
 
     .avatar-switcher {
+      justify-self: center;
       display: inline-flex;
       align-items: center;
-      background: rgba(30, 41, 59, 0.78);
-      border: 1px solid rgba(56, 189, 248, 0.32);
-      border-radius: 9px;
-      padding: 2px;
+      background: rgba(15, 23, 42, 0.82);
+      border: 1px solid var(--border-strong);
+      border-radius: 999px;
+      padding: 3px;
       gap: 2px;
     }
 
@@ -185,17 +97,17 @@
       border: 0;
       background: transparent;
       color: var(--text-soft);
-      font-size: 11.5px;
+      font-size: 12.5px;
       font-weight: 600;
-      padding: 4px 10px;
-      border-radius: 7px;
+      padding: 5px 12px;
+      border-radius: 999px;
       cursor: pointer;
-      transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+      transition: background 0.15s, color 0.15s;
       white-space: nowrap;
     }
 
     .avatar-btn:hover {
-      background: rgba(56, 189, 248, 0.14);
+      background: rgba(56, 189, 248, 0.12);
       color: var(--text);
     }
 
@@ -203,22 +115,74 @@
       background: linear-gradient(135deg, #38bdf8, #34d399);
       color: #03111c;
       font-weight: 700;
-      box-shadow: 0 2px 8px rgba(56, 189, 248, 0.25);
     }
 
-    /* Main 1-Screen Workspace */
+    .nav-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .icon-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      height: 32px;
+      padding: 0 10px;
+      border: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.72);
+      color: var(--text-soft);
+      border-radius: 9px;
+      font-size: 12px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
+      white-space: nowrap;
+    }
+
+    .icon-btn:hover {
+      background: rgba(30, 41, 59, 0.88);
+      border-color: var(--border-strong);
+      color: var(--text);
+    }
+
+    .icon-btn.sound-on {
+      border-color: rgba(52, 211, 153, 0.3);
+      color: #6ee7b7;
+    }
+
+    .icon-btn.muted {
+      color: var(--muted);
+    }
+
+    .icon-btn.byok-active {
+      border-color: rgba(52, 211, 153, 0.45);
+      color: #6ee7b7;
+    }
+
+    .icon-btn.byok-active::after {
+      content: '';
+      position: absolute;
+      top: 5px;
+      right: 5px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--emerald);
+      box-shadow: 0 0 6px rgba(52, 211, 153, 0.85);
+    }
+
+    /* Direction A: Minimalist Two-Column Workbench */
     .workspace {
       flex: 1;
+      min-height: 0;
       width: 100%;
       max-width: 1120px;
       margin: 0 auto;
-      padding: 18px 20px 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-    }
-
-    main {
+      padding: 20px 24px;
       display: grid;
       grid-template-columns: 1fr;
       gap: 18px;
@@ -226,35 +190,39 @@
     }
 
     @media (min-width: 960px) {
-      main {
-        grid-template-columns: 332px 1fr;
+      html, body {
+        height: 100dvh;
+        overflow: hidden;
+      }
+
+      .workspace {
+        grid-template-columns: minmax(340px, 388px) 1fr;
+        gap: 24px;
+        overflow: hidden;
       }
     }
 
-    /* Left: Hero Portrait Stage + Compact 6-Emotion Bar */
+    /* Left: 9:16 Immersive Avatar Stage */
     .stage-col {
       display: flex;
-      flex-direction: column;
       align-items: center;
-      gap: 10px;
+      justify-content: center;
+      min-height: 0;
     }
 
     .stage-frame {
       position: relative;
-      width: 100%;
-      max-width: 332px;
       aspect-ratio: 9 / 16;
-      max-height: 586px;
+      width: min(100%, 388px, calc((100dvh - 104px) * 9 / 16));
+      max-height: 100%;
       background: #020617;
-      border: 1px solid var(--border-strong);
-      border-radius: 20px;
+      border: 1px solid var(--border);
+      border-radius: 22px;
       overflow: hidden;
       display: flex;
       align-items: center;
       justify-content: center;
-      box-shadow:
-        0 24px 60px rgba(0, 0, 0, 0.55),
-        0 0 0 1px rgba(56, 189, 248, 0.08);
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.48);
     }
 
     .stage-frame video,
@@ -270,15 +238,15 @@
       right: 12px;
       bottom: 12px;
       z-index: 5;
-      background: rgba(5, 10, 20, 0.76);
-      backdrop-filter: blur(10px);
-      border: 1px solid rgba(148, 163, 184, 0.22);
+      background: rgba(5, 10, 20, 0.72);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.18);
       border-radius: 999px;
-      padding: 6px 12px;
+      padding: 7px 13px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
+      gap: 10px;
       font-size: 12px;
     }
 
@@ -288,6 +256,7 @@
       gap: 7px;
       font-weight: 600;
       color: var(--text);
+      white-space: nowrap;
     }
 
     .live-dot {
@@ -295,257 +264,152 @@
       height: 7px;
       border-radius: 50%;
       background: var(--emerald);
-      box-shadow: 0 0 8px rgba(52, 211, 153, 0.8);
+      box-shadow: 0 0 8px rgba(52, 211, 153, 0.85);
       flex-shrink: 0;
     }
 
     .stage-meta {
       font-family: var(--mono);
       font-size: 11px;
-      color: var(--emerald);
-    }
-
-    .emotion-dock {
-      width: 100%;
-      max-width: 332px;
-      display: grid;
-      grid-template-columns: repeat(6, 1fr);
-      gap: 5px;
-    }
-
-    .emo-pill {
-      border: 1px solid var(--border);
-      background: var(--surface);
       color: var(--text-soft);
-      border-radius: 10px;
-      padding: 7px 2px;
-      font-size: 12px;
-      font-weight: 500;
-      cursor: pointer;
-      text-align: center;
-      transition: background 0.15s, border-color 0.15s, color 0.15s, transform 0.1s;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
-    .emo-pill:hover {
-      background: var(--sky-dim);
-      border-color: rgba(56, 189, 248, 0.45);
-      color: var(--sky-bright);
-    }
-
-    .emo-pill.active {
-      background: rgba(56, 189, 248, 0.2);
-      border-color: var(--sky);
-      color: #e0f2fe;
-      font-weight: 600;
-    }
-
-    /* Right: Focused Interactive Chat Card */
+    /* Right: Breathable Minimal Chat Surface */
     .chat-panel {
       background: var(--surface);
       backdrop-filter: blur(12px);
       border: 1px solid var(--border);
-      border-radius: 20px;
+      border-radius: 22px;
       display: flex;
       flex-direction: column;
-      height: 632px;
-      min-height: 500px;
+      min-height: 0;
+      height: 100%;
       overflow: hidden;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
     }
 
-    @media (max-width: 959px) {
-      .chat-panel {
-        height: 540px;
-      }
-    }
-
-    .chat-topbar {
-      padding: 14px 16px;
+    .scenario-bar {
+      flex-shrink: 0;
+      padding: 14px 18px;
       border-bottom: 1px solid var(--border);
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-
-    .chat-heading {
-      margin: 0;
-      font-size: 15px;
-      font-weight: 650;
-      color: var(--text);
-    }
-
-    .topbar-actions {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      flex-wrap: wrap;
-    }
-
-    .btn-byok-toggle {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      border: 1px solid var(--border-strong);
-      background: rgba(30, 41, 59, 0.55);
-      color: var(--text-soft);
-      font-size: 12px;
-      font-weight: 500;
-      padding: 5px 10px;
-      border-radius: 8px;
-      cursor: pointer;
-      transition: background 0.15s, color 0.15s, border-color 0.15s;
-    }
-
-    .btn-byok-toggle:hover,
-    .btn-byok-toggle.open {
-      background: var(--sky-dim);
-      border-color: rgba(56, 189, 248, 0.45);
-      color: var(--sky-bright);
-    }
-
-    .btn-byok-toggle.active {
-      background: var(--emerald-dim);
-      border-color: rgba(52, 211, 153, 0.5);
-      color: #6ee7b7;
-      font-weight: 600;
-    }
-
-    .byok-drawer {
-      border-bottom: 1px solid var(--border);
-      background: rgba(2, 6, 23, 0.84);
-      padding: 12px 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-
-    .byok-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
       gap: 8px;
       flex-wrap: wrap;
-      font-size: 12px;
-      color: var(--text-soft);
     }
 
-    .byok-presets {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      flex-wrap: wrap;
+    .btn-hero-demo {
+      border: 0;
+      background: linear-gradient(135deg, #38bdf8, #34d399);
+      color: #03111c;
+      font-weight: 700;
+      font-size: 13px;
+      padding: 8px 15px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: filter 0.15s, transform 0.1s;
+      white-space: nowrap;
     }
 
-    .btn-preset {
-      border: 1px solid var(--border-strong);
-      background: rgba(30, 41, 59, 0.7);
+    .btn-hero-demo:hover {
+      filter: brightness(1.08);
+      transform: translateY(-1px);
+    }
+
+    .btn-scenario {
+      border: 1px solid var(--border);
+      background: rgba(30, 41, 59, 0.48);
       color: var(--text-soft);
-      font-size: 11px;
-      font-weight: 600;
-      padding: 4px 9px;
-      border-radius: 7px;
+      font-size: 12.5px;
+      font-weight: 500;
+      padding: 7px 12px;
+      border-radius: 999px;
       cursor: pointer;
       transition: background 0.15s, border-color 0.15s, color 0.15s;
+      white-space: nowrap;
     }
 
-    .btn-preset:hover {
-      background: var(--sky-dim);
-      border-color: rgba(56, 189, 248, 0.45);
-      color: var(--sky-bright);
+    .btn-scenario:hover {
+      background: rgba(51, 65, 85, 0.72);
+      border-color: var(--border-strong);
+      color: var(--text);
     }
 
-    .byok-grid {
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 8px;
-    }
-
-    @media (min-width: 640px) {
-      .byok-grid {
-        grid-template-columns: 1.4fr 1fr 1fr;
-      }
-    }
-
-    .byok-field {
+    .chat-log {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 18px;
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 12px;
+      font-size: 14px;
     }
 
-    .byok-field label {
-      font-size: 11px;
-      color: var(--muted);
-      font-weight: 600;
-    }
-
-    .byok-field input {
-      width: 100%;
-      background: rgba(15, 23, 42, 0.92);
-      border: 1px solid var(--border-strong);
-      border-radius: 8px;
-      padding: 7px 9px;
-      color: var(--text);
-      font-size: 12px;
-      font-family: var(--mono);
-      outline: none;
-    }
-
-    .byok-field input:focus {
-      border-color: var(--sky);
-    }
-
-    .byok-footer {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-
-    .byok-note {
-      font-size: 11px;
-      color: var(--muted);
-      line-height: 1.4;
-    }
-
-    .byok-actions {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      flex-shrink: 0;
-    }
-
-    .btn-byok-apply {
-      border: 0;
-      background: var(--emerald);
-      color: #03111c;
-      font-size: 12px;
-      font-weight: 700;
-      padding: 6px 12px;
-      border-radius: 8px;
-      cursor: pointer;
-    }
-
-    .btn-byok-apply:hover {
-      filter: brightness(1.08);
-    }
-
-    .btn-byok-reset {
-      border: 1px solid var(--border-strong);
-      background: rgba(30, 41, 59, 0.7);
+    .welcome-box {
+      font-size: 13.5px;
       color: var(--text-soft);
-      font-size: 12px;
-      font-weight: 600;
-      padding: 6px 10px;
-      border-radius: 8px;
-      cursor: pointer;
+      background: rgba(56, 189, 248, 0.05);
+      border: 1px solid rgba(56, 189, 248, 0.14);
+      border-radius: 14px;
+      padding: 11px 14px;
+      line-height: 1.55;
     }
 
-    .btn-byok-reset:hover {
-      background: rgba(51, 65, 85, 0.9);
+    .msg-row { display: flex; }
+    .msg-row.user { justify-content: flex-end; }
+    .msg-row.assistant, .msg-row.tool, .msg-row.interrupt { justify-content: flex-start; }
+
+    .bubble {
+      max-width: 84%;
+      border-radius: 15px;
+      padding: 9px 14px;
+      line-height: 1.55;
+      word-break: break-word;
+    }
+
+    .bubble.user {
+      background: var(--sky-dim);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      color: #e0f2fe;
+    }
+
+    .bubble.assistant {
+      background: rgba(30, 41, 59, 0.78);
+      border: 1px solid var(--border);
       color: var(--text);
+    }
+
+    .bubble.tool {
+      background: var(--amber-dim);
+      border: 1px solid rgba(251, 191, 36, 0.25);
+      color: #fde68a;
+      font-size: 12px;
+      border-radius: 10px;
+      padding: 6px 11px;
+    }
+
+    .bubble.interrupt {
+      background: var(--rose-dim);
+      border: 1px solid rgba(251, 113, 133, 0.3);
+      color: #fecdd3;
+      font-size: 12px;
+      border-radius: 10px;
+      padding: 6px 11px;
+    }
+
+    .bubble-tag {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.16);
+      color: var(--sky-bright);
+      margin-right: 7px;
+      vertical-align: 1px;
     }
 
     .btn-inline-fallback {
@@ -565,92 +429,294 @@
       background: rgba(56, 189, 248, 0.25);
     }
 
-    .btn-dev-toggle {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      border: 1px solid var(--border-strong);
-      background: rgba(30, 41, 59, 0.55);
-      color: var(--muted);
-      font-size: 12px;
-      font-weight: 500;
-      padding: 5px 10px;
-      border-radius: 8px;
-      cursor: pointer;
-      transition: background 0.15s, color 0.15s, border-color 0.15s;
-    }
-
-    .btn-dev-toggle:hover,
-    .btn-dev-toggle.open {
-      background: var(--sky-dim);
-      border-color: rgba(56, 189, 248, 0.45);
-      color: var(--sky-bright);
-    }
-
-    /* Scenario Quick-Try Bar */
-    .scenario-bar {
+    .chat-controls {
+      flex-shrink: 0;
       padding: 12px 16px;
-      border-bottom: 1px solid var(--border);
-      background: rgba(2, 6, 23, 0.35);
+      border-top: 1px solid var(--border);
+      background: rgba(2, 6, 23, 0.38);
       display: flex;
-      flex-wrap: wrap;
       align-items: center;
       gap: 8px;
     }
 
-    .btn-hero-demo {
+    .chat-input {
+      flex: 1;
+      min-width: 0;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 14px;
+      color: var(--text);
+      font-size: 13.5px;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+
+    .chat-input:focus { border-color: var(--sky); }
+
+    .btn-send {
       border: 0;
       background: linear-gradient(135deg, #38bdf8, #34d399);
       color: #03111c;
       font-weight: 700;
       font-size: 13px;
-      padding: 8px 14px;
-      border-radius: 10px;
+      padding: 10px 16px;
+      border-radius: 12px;
       cursor: pointer;
-      box-shadow: 0 4px 16px rgba(56, 189, 248, 0.25);
-      transition: filter 0.15s, transform 0.1s;
+      flex-shrink: 0;
     }
 
-    .btn-hero-demo:hover {
-      filter: brightness(1.08);
-      transform: translateY(-1px);
-    }
+    .btn-send:hover { filter: brightness(1.08); }
 
-    .btn-scenario {
-      border: 1px solid var(--border-strong);
-      background: rgba(30, 41, 59, 0.65);
-      color: var(--text-soft);
-      font-size: 12px;
-      font-weight: 500;
-      padding: 7px 11px;
-      border-radius: 10px;
+    .btn-interrupt {
+      border: 1px solid rgba(251, 113, 133, 0.35);
+      background: rgba(251, 113, 133, 0.1);
+      color: #fda4af;
+      font-weight: 600;
+      font-size: 13px;
+      padding: 10px 13px;
+      border-radius: 12px;
       cursor: pointer;
+      flex-shrink: 0;
       transition: background 0.15s, border-color 0.15s, color 0.15s;
     }
 
-    .btn-scenario:hover {
-      background: rgba(51, 65, 85, 0.85);
-      border-color: rgba(148, 163, 184, 0.45);
+    .btn-interrupt:hover {
+      background: rgba(251, 113, 133, 0.22);
+    }
+
+    .btn-interrupt.speaking {
+      background: var(--rose);
+      border-color: var(--rose);
+      color: #1f050b;
+      font-weight: 700;
+    }
+
+    /* Lightweight Console Modal / Sheet (BYOK + Dev Inspector) */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: rgba(2, 6, 23, 0.72);
+      backdrop-filter: blur(8px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .console-sheet {
+      width: 100%;
+      max-width: 680px;
+      max-height: calc(100dvh - 32px);
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-strong);
+      border-radius: 20px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65);
+    }
+
+    .console-header {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .console-title {
+      margin: 0;
+      font-size: 14.5px;
+      font-weight: 650;
       color: var(--text);
     }
 
-    /* Collapsible Developer Inspector Drawer */
-    .dev-drawer {
+    .console-close {
+      border: 1px solid var(--border);
+      background: rgba(30, 41, 59, 0.7);
+      color: var(--text-soft);
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      font-size: 14px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .console-close:hover {
+      background: rgba(51, 65, 85, 0.9);
+      color: var(--text);
+    }
+
+    .console-tabs {
+      padding: 10px 18px 0;
       border-bottom: 1px solid var(--border);
-      background: rgba(2, 6, 23, 0.78);
-      padding: 12px 16px;
+      display: flex;
+      gap: 6px;
+    }
+
+    .console-tab {
+      border: 0;
+      border-bottom: 2px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 12px 10px;
+      cursor: pointer;
+      transition: color 0.15s, border-color 0.15s;
+    }
+
+    .console-tab:hover {
+      color: var(--text);
+    }
+
+    .console-tab.active {
+      color: var(--sky-bright);
+      border-bottom-color: var(--sky);
+    }
+
+    .console-body {
+      padding: 16px 18px;
+      overflow-y: auto;
       display: flex;
       flex-direction: column;
+      gap: 14px;
+    }
+
+    .tab-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .byok-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 12.5px;
+      color: var(--text-soft);
+    }
+
+    .byok-presets {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .btn-preset {
+      border: 1px solid var(--border-strong);
+      background: rgba(30, 41, 59, 0.7);
+      color: var(--text-soft);
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 7px;
+      cursor: pointer;
+    }
+
+    .btn-preset:hover {
+      background: var(--sky-dim);
+      border-color: rgba(56, 189, 248, 0.45);
+      color: var(--sky-bright);
+    }
+
+    .byok-grid {
+      display: grid;
+      grid-template-columns: 1fr;
       gap: 10px;
+    }
+
+    @media (min-width: 600px) {
+      .byok-grid {
+        grid-template-columns: 1.35fr 1fr 1fr;
+      }
+    }
+
+    .byok-field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .byok-field label {
+      font-size: 11.5px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .byok-field input {
+      width: 100%;
+      background: rgba(15, 23, 42, 0.92);
+      border: 1px solid var(--border-strong);
+      border-radius: 9px;
+      padding: 8px 10px;
+      color: var(--text);
+      font-size: 12px;
+      font-family: var(--mono);
+      outline: none;
+    }
+
+    .byok-field input:focus { border-color: var(--sky); }
+
+    .byok-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .byok-note {
+      font-size: 11.5px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    .byok-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .btn-byok-apply {
+      border: 0;
+      background: var(--emerald);
+      color: #03111c;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 7px 14px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    .btn-byok-reset {
+      border: 1px solid var(--border-strong);
+      background: rgba(30, 41, 59, 0.7);
+      color: var(--text-soft);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 7px 12px;
+      border-radius: 8px;
+      cursor: pointer;
     }
 
     .sanitizer-grid {
       display: grid;
       grid-template-columns: 1fr;
-      gap: 8px;
+      gap: 10px;
     }
 
-    @media (min-width: 640px) {
+    @media (min-width: 600px) {
       .sanitizer-grid {
         grid-template-columns: 1fr 1fr;
       }
@@ -659,16 +725,16 @@
     .sanitizer-box {
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 8px 10px;
-      background: rgba(15, 23, 42, 0.75);
-      min-height: 52px;
+      padding: 9px 11px;
+      background: rgba(15, 23, 42, 0.72);
+      min-height: 60px;
     }
 
     .sanitizer-label {
       font-size: 11px;
       font-weight: 600;
       color: var(--muted);
-      margin-bottom: 4px;
+      margin-bottom: 5px;
       display: flex;
       justify-content: space-between;
       gap: 6px;
@@ -679,20 +745,20 @@
       font-size: 11px;
       color: #fde68a;
       word-break: break-word;
-      line-height: 1.4;
+      line-height: 1.45;
     }
 
     .sanitizer-clean {
       font-size: 12px;
       color: #a7f3d0;
       word-break: break-word;
-      line-height: 1.4;
+      line-height: 1.45;
     }
 
     .dev-clips-block {
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 8px;
     }
 
     .dev-clips-header {
@@ -701,7 +767,7 @@
       justify-content: space-between;
       gap: 8px;
       flex-wrap: wrap;
-      font-size: 11px;
+      font-size: 11.5px;
       color: var(--muted);
     }
 
@@ -714,14 +780,14 @@
     .chip-group {
       display: flex;
       flex-wrap: wrap;
-      gap: 5px;
+      gap: 6px;
     }
 
     .chip {
       font-family: var(--mono);
       font-size: 11px;
-      padding: 4px 8px;
-      border-radius: 7px;
+      padding: 5px 9px;
+      border-radius: 8px;
       background: #1e293b;
       border: 1px solid var(--border-strong);
       color: #cbd5e1;
@@ -741,171 +807,30 @@
       font-weight: 600;
     }
 
-    /* Chat Log */
-    .chat-log {
-      flex: 1;
-      overflow-y: auto;
-      padding: 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      font-size: 13.5px;
-    }
-
-    .welcome-box {
-      font-size: 13px;
-      color: var(--text-soft);
-      background: rgba(56, 189, 248, 0.06);
-      border: 1px solid rgba(56, 189, 248, 0.18);
-      border-radius: 14px;
-      padding: 12px 14px;
-      line-height: 1.6;
-    }
-
-    .msg-row { display: flex; }
-    .msg-row.user { justify-content: flex-end; }
-    .msg-row.assistant, .msg-row.tool, .msg-row.interrupt { justify-content: flex-start; }
-
-    .bubble {
-      max-width: 85%;
-      border-radius: 14px;
-      padding: 9px 13px;
-      line-height: 1.55;
-      word-break: break-word;
-    }
-
-    .bubble.user {
-      background: var(--sky-dim);
-      border: 1px solid rgba(56, 189, 248, 0.35);
-      color: #e0f2fe;
-    }
-
-    .bubble.assistant {
-      background: rgba(30, 41, 59, 0.85);
-      border: 1px solid var(--border-strong);
-      color: var(--text);
-    }
-
-    .bubble.tool {
-      background: var(--amber-dim);
-      border: 1px solid rgba(251, 191, 36, 0.3);
-      color: #fde68a;
-      font-size: 12px;
-      border-radius: 10px;
-      padding: 6px 10px;
-    }
-
-    .bubble.interrupt {
-      background: var(--rose-dim);
-      border: 1px solid rgba(251, 113, 133, 0.35);
-      color: #fecdd3;
-      font-size: 12px;
-      border-radius: 10px;
-      padding: 6px 10px;
-    }
-
-    .bubble-tag {
-      display: inline-block;
-      font-size: 11px;
-      font-weight: 600;
-      padding: 1px 7px;
-      border-radius: 999px;
-      background: rgba(56, 189, 248, 0.16);
-      color: var(--sky-bright);
-      margin-right: 7px;
-      vertical-align: 1px;
-    }
-
-    /* Input Bar */
-    .chat-controls {
-      padding: 12px 14px;
+    .console-footer {
+      padding: 10px 18px;
       border-top: 1px solid var(--border);
-      background: rgba(2, 6, 23, 0.5);
+      background: rgba(2, 6, 23, 0.45);
       display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .chat-input {
-      flex: 1;
-      background: rgba(15, 23, 42, 0.9);
-      border: 1px solid var(--border-strong);
-      border-radius: 11px;
-      padding: 10px 13px;
-      color: var(--text);
-      font-size: 13.5px;
-      outline: none;
-      transition: border-color 0.15s;
-    }
-
-    .chat-input:focus { border-color: var(--sky); }
-
-    .btn-send {
-      border: 0;
-      background: var(--sky);
-      color: #04101d;
-      font-weight: 700;
-      font-size: 13px;
-      padding: 10px 16px;
-      border-radius: 11px;
-      cursor: pointer;
-      flex-shrink: 0;
-    }
-
-    .btn-send:hover { background: var(--sky-bright); }
-
-    .btn-interrupt {
-      border: 1px solid rgba(251, 113, 133, 0.45);
-      background: var(--rose-dim);
-      color: #fda4af;
-      font-weight: 600;
-      font-size: 13px;
-      padding: 10px 13px;
-      border-radius: 11px;
-      cursor: pointer;
-      flex-shrink: 0;
-    }
-
-    .btn-interrupt:hover { background: rgba(251, 113, 133, 0.25); }
-
-    /* Compact Conversion Footer Bar */
-    .deploy-bar {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 10px 16px;
-      display: flex;
-      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      font-size: 12.5px;
-    }
-
-    .deploy-left {
-      display: flex;
-      align-items: center;
-      gap: 10px;
       flex-wrap: wrap;
-      color: var(--text-soft);
+      font-size: 11.5px;
+      color: var(--muted);
     }
 
-    .cmd-pill {
+    .cmd-inline {
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      background: rgba(2, 6, 23, 0.85);
-      border: 1px solid var(--border-strong);
-      border-radius: 9px;
-      padding: 4px 6px 4px 11px;
       font-family: var(--mono);
-      font-size: 12px;
-      color: #7dd3fc;
+      color: var(--text-soft);
     }
 
     .btn-copy {
-      border: 1px solid var(--border-strong);
-      background: rgba(30, 41, 59, 0.85);
+      border: 1px solid var(--border);
+      background: rgba(30, 41, 59, 0.72);
       color: var(--text-soft);
       font-size: 11px;
       font-weight: 600;
@@ -915,98 +840,143 @@
     }
 
     .btn-copy:hover {
-      background: rgba(51, 65, 85, 0.95);
+      background: rgba(51, 65, 85, 0.9);
       color: var(--text);
     }
 
-    .deploy-links {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
-      font-size: 12px;
+    /* Mobile (< 960px): Two-row header -> centered 9:16 stage -> horizontal quick bar -> chat */
+    @media (max-width: 959px) {
+      .topbar-inner {
+        padding: 8px 14px;
+        grid-template-columns: 1fr auto;
+        row-gap: 8px;
+      }
+
+      .avatar-switcher {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        width: 100%;
+        justify-content: space-between;
+      }
+
+      .avatar-btn {
+        flex: 1;
+        text-align: center;
+        padding: 5px 8px;
+        font-size: 12px;
+      }
+
+      .workspace {
+        padding: 12px 14px 14px;
+        gap: 12px;
+      }
+
+      .stage-frame {
+        width: min(62vw, 240px);
+        max-height: 430px;
+      }
+
+      .chat-panel {
+        min-height: 360px;
+        height: auto;
+      }
+
+      .scenario-bar {
+        padding: 10px 12px;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+      }
+
+      .scenario-bar::-webkit-scrollbar { display: none; }
+
+      .chat-log {
+        padding: 12px 14px;
+        max-height: 280px;
+      }
+
+      .chat-controls {
+        padding: 10px 12px;
+      }
     }
-
-    .deploy-links a {
-      color: var(--sky-bright);
-      text-decoration: none;
-      font-weight: 500;
-    }
-
-    .deploy-links a:hover { text-decoration: underline; }
-
-    .deploy-sep { color: var(--border-strong); }
   </style>
 </head>
 <body>
-  <header>
-    <div class="header-inner">
-      <div class="brand">
-        <span class="brand-title">TalkAlive</span>
-        <span id="brandSub" class="brand-sub">开源实时数字人引擎 · 纯浏览器零安装体验</span>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <span class="brand-title">TalkAlive</span>
+
+      <div class="avatar-switcher" role="group" aria-label="Avatar Anchor">
+        <button id="avatarFemaleBtn" type="button" class="avatar-btn active" data-avatar="female" aria-pressed="true">👩 女主播</button>
+        <button id="avatarMaleBtn" type="button" class="avatar-btn" data-avatar="male" aria-pressed="false">👨 男主播</button>
+        <button id="avatar3dBtn" type="button" class="avatar-btn" data-avatar="3d" aria-pressed="false">🤖 3D 卡通</button>
       </div>
 
       <div class="nav-actions">
-        <div class="avatar-switcher" role="group" aria-label="Avatar Anchor">
-          <button id="avatarFemaleBtn" type="button" class="avatar-btn active" data-avatar="female" aria-pressed="true">👩 女主播</button>
-          <button id="avatarMaleBtn" type="button" class="avatar-btn" data-avatar="male" aria-pressed="false">👨 男主播</button>
-        </div>
-        <button id="soundToggleBtn" type="button" class="btn-sound" aria-pressed="true">🔊 声音开</button>
-        <a class="btn-github" href="https://github.com/dingguoliang8-eng/TalkAlive" target="_blank" rel="noopener noreferrer" id="linkRepo">
-          ★ GitHub
-        </a>
-        <div class="lang-switcher" role="group" aria-label="Language">
-          <button id="langZhBtn" type="button" class="lang-btn active">中文</button>
-          <button id="langEnBtn" type="button" class="lang-btn">EN</button>
-        </div>
+        <button id="soundToggleBtn" type="button" class="icon-btn sound-on" aria-pressed="true" title="声音开关">🔊</button>
+        <button id="langToggleBtn" type="button" class="icon-btn" title="Switch Language">中/EN</button>
+        <button id="consoleToggleBtn" type="button" class="icon-btn" aria-haspopup="dialog" aria-expanded="false" title="设置与透视">⚙</button>
+        <a id="linkRepo" class="icon-btn" href="https://github.com/dingguoliang8-eng/TalkAlive" target="_blank" rel="noopener noreferrer" title="GitHub">★ GitHub</a>
       </div>
     </div>
   </header>
 
-  <div class="workspace">
-    <main>
-      <!-- Left: Portrait Avatar Stage + 6 Human-Friendly Emotion Pills -->
-      <section class="stage-col">
-        <div class="stage-frame">
-          <video id="avatarVideo" class="hidden" autoplay playsinline muted loop></video>
-          <canvas id="avatarCanvas" width="360" height="640"></canvas>
-          <div class="stage-pill">
-            <span class="stage-state">
-              <span class="live-dot"></span>
-              <span id="emoBadge">待机中</span>
-            </span>
-            <span class="stage-meta" id="latencyBadge">就绪</span>
-          </div>
+  <main class="workspace">
+    <!-- Left: 9:16 Immersive Avatar Stage -->
+    <section class="stage-col" aria-label="Avatar Stage">
+      <div class="stage-frame">
+        <video id="avatarVideo" class="hidden" autoplay playsinline muted loop></video>
+        <canvas id="avatarCanvas" width="360" height="640"></canvas>
+        <div class="stage-pill">
+          <span class="stage-state">
+            <span class="live-dot"></span>
+            <span id="emoBadge">待机中</span>
+          </span>
+          <span class="stage-meta" id="latencyBadge">MuseTalk 1.5 · 25fps</span>
         </div>
+      </div>
+    </section>
 
-        <div id="emotionChips" class="emotion-dock" aria-label="Emotion switcher"></div>
-      </section>
+    <!-- Right: Clean Conversational Workbench -->
+    <section class="chat-panel" aria-label="Interactive Chat">
+      <div class="scenario-bar">
+        <button id="inlineRehearsalBtn" type="button" class="btn-hero-demo">✨ 一键完整演示</button>
+        <button id="quickHappyBtn" type="button" class="btn-scenario" data-prompt-key="happy">😊 夸夸</button>
+        <button id="quickTimeBtn" type="button" class="btn-scenario" data-prompt-key="time">🕒 查时间</button>
+        <button id="quickExplainBtn" type="button" class="btn-scenario" data-prompt-key="explain">💡 聊原理</button>
+      </div>
 
-      <!-- Right: Clean Interactive Chat + Collapsible Developer Inspector -->
-      <section class="chat-panel">
-        <div class="chat-topbar">
-          <h2 id="chatPanelTitle" class="chat-heading">和她聊两句，看实时表情与毫秒级打断</h2>
-          <div class="topbar-actions">
-            <button id="byokToggleBtn" type="button" class="btn-byok-toggle" aria-expanded="false">
-              <span id="byokToggleLabel">🔑 BYOK 自由对话</span>
-              <span id="byokToggleCaret">▾</span>
-            </button>
-            <button id="devToggleBtn" type="button" class="btn-dev-toggle" aria-expanded="false">
-              <span id="devToggleLabel">开发者透视</span>
-              <span id="devToggleCaret">▾</span>
-            </button>
-          </div>
+      <div id="chatLog" class="chat-log">
+        <div id="welcomeNotice" class="welcome-box">
+          点上方「<strong>✨ 一键完整演示</strong>」或直接发消息，随时点「<strong>⏹ 打断</strong>」秒回待机。
         </div>
+      </div>
 
-        <div class="scenario-bar">
-          <button id="inlineRehearsalBtn" type="button" class="btn-hero-demo">✨ 一键完整演示</button>
-          <button id="quickHappyBtn" type="button" class="btn-scenario" data-prompt-key="happy">😊 夸夸我</button>
-          <button id="quickTimeBtn" type="button" class="btn-scenario" data-prompt-key="time">🕒 查一下时间</button>
-          <button id="quickExplainBtn" type="button" class="btn-scenario" data-prompt-key="explain">💡 聊聊原理</button>
-        </div>
+      <div class="chat-controls">
+        <input id="chatInput" class="chat-input" type="text" placeholder="输入想说的话，回车发送..." />
+        <button id="sendBtn" type="button" class="btn-send">发送</button>
+        <button id="interruptBtn" type="button" class="btn-interrupt">⏹ 打断</button>
+      </div>
+    </section>
+  </main>
 
-        <!-- Collapsed by default: Pure-Frontend BYOK Free Chat Settings (Memory-Only) -->
-        <div id="byokDrawer" class="byok-drawer hidden">
+  <!-- Lightweight Console Modal (BYOK + Dev Inspector & 9-State Clips) -->
+  <div id="consoleModal" class="modal-backdrop hidden" role="presentation">
+    <div class="console-sheet" role="dialog" aria-modal="true" aria-labelledby="consoleModalTitle">
+      <div class="console-header">
+        <h2 id="consoleModalTitle" class="console-title">⚙ 设置与开发者透视</h2>
+        <button id="consoleCloseBtn" type="button" class="console-close" aria-label="关闭">✕</button>
+      </div>
+
+      <div class="console-tabs" role="tablist">
+        <button id="tabByokBtn" type="button" class="console-tab active" role="tab" aria-selected="true" aria-controls="byokPanel" data-tab="byok">🔑 BYOK 自由对话</button>
+        <button id="tabDevBtn" type="button" class="console-tab" role="tab" aria-selected="false" aria-controls="devPanel" data-tab="dev">🛠 开发者透视</button>
+      </div>
+
+      <div class="console-body">
+        <!-- Tab 1: Pure-Frontend BYOK Free Chat (Memory-Only) -->
+        <div id="byokPanel" class="tab-panel" role="tabpanel" aria-labelledby="tabByokBtn">
           <div class="byok-header">
             <span id="byokDrawerTitle">纯前端 BYOK 自由对话（浏览器直连 OpenAI 兼容接口）</span>
             <div class="byok-presets" role="group" aria-label="BYOK Provider Presets">
@@ -1043,8 +1013,8 @@
           </div>
         </div>
 
-        <!-- Collapsed by default: Raw vs Sanitized Stream + 9-State Clip Switcher -->
-        <div id="devDrawer" class="dev-drawer hidden">
+        <!-- Tab 2: Developer Inspector (Raw/Clean Stream + FSM + 9-State Direct Clips) -->
+        <div id="devPanel" class="tab-panel hidden" role="tabpanel" aria-labelledby="tabDevBtn">
           <div class="sanitizer-grid">
             <div class="sanitizer-box">
               <div class="sanitizer-label">
@@ -1072,38 +1042,16 @@
             <div id="nineStateChips" class="chip-group"></div>
           </div>
         </div>
+      </div>
 
-        <div id="chatLog" class="chat-log">
-          <div id="welcomeNotice" class="welcome-box">
-            你好！我是 <strong>TalkAlive</strong> 演示数字人。点上方「<strong>✨ 一键完整演示</strong>」或直接发消息，观察我的 9 态动作无缝衔接；说话中途随时点「<strong>⏹ 打断</strong>」，体验毫秒级秒回待机。
-          </div>
-        </div>
-
-        <div class="chat-controls">
-          <input id="chatInput" class="chat-input" type="text" placeholder="输入想说的话，回车发送..." />
-          <button id="sendBtn" type="button" class="btn-send">发送</button>
-          <button id="interruptBtn" type="button" class="btn-interrupt">⏹ 打断</button>
-        </div>
-      </section>
-    </main>
-
-    <!-- Bottom Quick-Deploy Strip -->
-    <footer class="deploy-bar">
-      <div class="deploy-left">
-        <span id="deployLabel">喜欢这个效果？60 秒在自己电脑跑起来：</span>
-        <span class="cmd-pill">
+      <div class="console-footer">
+        <span id="deployLabel">本地运行：</span>
+        <span class="cmd-inline">
           <code id="deployCmd">docker compose up</code>
           <button id="copyCmdBtn" type="button" class="btn-copy">复制</button>
         </span>
       </div>
-      <div class="deploy-links">
-        <a id="linkPinokio" href="https://github.com/dingguoliang8-eng/TalkAlive#-60-second-zero-gpu-quickstart" target="_blank" rel="noopener noreferrer">Pinokio / 零显卡启动</a>
-        <span class="deploy-sep">·</span>
-        <a id="linkGpu" href="https://github.com/dingguoliang8-eng/TalkAlive#3-nvidia-gpu-production-deployment-docker-compose" target="_blank" rel="noopener noreferrer">GPU 实时口型部署</a>
-        <span class="deploy-sep">·</span>
-        <a href="https://github.com/dingguoliang8-eng/TalkAlive/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Apache-2.0</a>
-      </div>
-    </footer>
+    </div>
   </div>
 
   <script type="module" src="./live-demo.js"></script>

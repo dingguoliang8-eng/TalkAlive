@@ -15,6 +15,11 @@
     </div>
 
     <div class="flex flex-wrap items-center gap-2 text-xs">
+      <label id="avatarSelectWrap" class="hidden flex items-center gap-1.5 bg-slate-800/80 px-2.5 py-1.5 rounded-lg border border-slate-700">
+        <span id="avatarLabel" class="text-slate-400">角色</span>
+        <select id="avatarSelect" class="bg-transparent text-slate-100 focus:outline-none"></select>
+      </label>
+
       <label class="flex items-center gap-1.5 bg-slate-800/80 px-2.5 py-1.5 rounded-lg border border-slate-700">
         <span id="backendLabel" class="text-slate-400">后端</span>
         <select id="backendSelect" class="bg-transparent text-slate-100 focus:outline-none">
@@ -74,7 +79,9 @@
         <div class="absolute left-3 bottom-3 bg-slate-950/85 backdrop-blur border border-slate-700/80 rounded-xl px-3 py-1.5 text-xs font-mono flex items-center gap-2">
           <span class="text-sky-400 font-semibold" id="emoBadge">[emo: neutral]</span>
           <span class="text-slate-500">·</span>
-          <span class="text-slate-300">25fps</span>
+          <span class="text-slate-300" id="fpsBadge">25fps</span>
+          <span class="text-slate-500 hidden" id="modeBadgeSep">·</span>
+          <span class="text-violet-300 hidden" id="modeBadge"></span>
           <span class="text-slate-500">·</span>
           <span class="text-emerald-400" id="latencyBadge">0ms</span>
         </div>
@@ -181,6 +188,11 @@
         htmlLang: 'zh-CN',
         pageTitle: 'TalkAlive — 开源实时数字人引擎',
         tagline: 'Talk with Real Motion · 实时数字人引擎',
+        avatarLabel: '角色',
+        avatarOptFemale: '女主播 (realistic)',
+        avatarOptMale: '男主播 (realistic)',
+        avatarOptStylized3d: '3D 卡通 (免烘焙)',
+        modeAnimatedTalk: '免烘焙直出',
         backendLabel: '后端',
         optBackendMock: 'mock (纯 CPU)',
         optBackendMuseTalk: 'musetalk-1.5 (GPU 推荐)',
@@ -240,6 +252,11 @@
         htmlLang: 'en',
         pageTitle: 'TalkAlive — Open-Source Real-Time Digital Human Runtime',
         tagline: 'Talk with Real Motion · Digital Human Runtime',
+        avatarLabel: 'Avatar',
+        avatarOptFemale: 'Female (realistic)',
+        avatarOptMale: 'Male (realistic)',
+        avatarOptStylized3d: '3D Mascot (zero-bake)',
+        modeAnimatedTalk: 'Zero-Bake',
         backendLabel: 'Backend',
         optBackendMock: 'mock (CPU Only)',
         optBackendMuseTalk: 'musetalk-1.5 (GPU Default)',
@@ -299,6 +316,9 @@
 
     const els = {
       taglineBadge: document.getElementById('taglineBadge'),
+      avatarSelectWrap: document.getElementById('avatarSelectWrap'),
+      avatarLabel: document.getElementById('avatarLabel'),
+      avatarSelect: document.getElementById('avatarSelect'),
       backendLabel: document.getElementById('backendLabel'),
       backendSelect: document.getElementById('backendSelect'),
       optBackendMock: document.getElementById('optBackendMock'),
@@ -332,6 +352,9 @@
       avatarVideo: document.getElementById('avatarVideo'),
       avatarCanvas: document.getElementById('avatarCanvas'),
       emoBadge: document.getElementById('emoBadge'),
+      fpsBadge: document.getElementById('fpsBadge'),
+      modeBadgeSep: document.getElementById('modeBadgeSep'),
+      modeBadge: document.getElementById('modeBadge'),
       latencyBadge: document.getElementById('latencyBadge'),
       fsmTitle: document.getElementById('fsmTitle'),
       fsmInspector: document.getElementById('fsmInspector'),
@@ -364,6 +387,10 @@
 
     let sessionId = null;
     let ws = null;
+    let baseProfile = null;
+    let activeProfile = null;
+    let demoAvatars = {};
+    let currentAvatarKey = 'female';
     let controller = null;
     let media = null;
     let activeTurnId = null;
@@ -388,6 +415,9 @@
       document.documentElement.lang = dict.htmlLang;
       document.title = dict.pageTitle;
       els.taglineBadge.textContent = dict.tagline;
+      if (els.avatarLabel) els.avatarLabel.textContent = dict.avatarLabel;
+      renderAvatarOptions();
+      updateTelemetryBadges();
       els.backendLabel.textContent = dict.backendLabel;
       els.optBackendMock.textContent = dict.optBackendMock;
       els.optBackendMuseTalk.textContent = dict.optBackendMuseTalk;
@@ -707,9 +737,16 @@
           appendMessage('tool', `[Tool Done] ${meta.name} (${Math.round(meta.duration_ms || 0)}ms): ${msg.text}`);
         } else if (kind === 'completed') {
           stopVirtualPlayback();
-          controller.ended(meta.turn_id || activeTurnId);
-          if (msg.text && ttsEnabled && media.mode === 'mock') {
-            media.playTTSPreview(msg.text, ttsEnabled);
+          const finishedTurnId = meta.turn_id || activeTurnId;
+          const willPlayTts = Boolean(msg.text && ttsEnabled && media.mode === 'mock');
+          if (willPlayTts && media.isAnimatedTalk()) {
+            // Keep animated_talk speaking state while TTS plays; onended / 204 / error snaps back to idle.
+            void media.playTTSPreview(msg.text, ttsEnabled);
+          } else {
+            controller.ended(finishedTurnId);
+            if (willPlayTts) {
+              void media.playTTSPreview(msg.text, ttsEnabled);
+            }
           }
           activeBubble = null;
         } else if (kind === 'interrupted') {
@@ -766,6 +803,98 @@
       }
     }
 
+    function buildProfileForManifest(sourceProfile, targetManifest) {
+      const next = JSON.parse(JSON.stringify(sourceProfile));
+      const idleId =
+        targetManifest?.emotion_slots?.neutral?.primary ||
+        targetManifest?.states?.idle?.avatar_id ||
+        next.idle_avatar_id;
+      next.idle_avatar_id = idleId;
+      const slots = targetManifest?.emotion_slots || {};
+      const states = targetManifest?.states || {};
+      for (const [emo, cfg] of Object.entries(next.emotions || {})) {
+        const slot = slots[emo];
+        const slotVariants = Array.isArray(slot?.variants) ? slot.variants.filter(Boolean) : [];
+        const fallbackStateId =
+          slot?.primary ||
+          slotVariants[0] ||
+          states[emo]?.avatar_id ||
+          (emo === 'neutral' ? idleId : null);
+        if (!Array.isArray(cfg.variants) || !fallbackStateId) continue;
+        cfg.variants = cfg.variants.map((variant, idx) => ({
+          ...variant,
+          avatar_id: slotVariants[idx] || fallbackStateId || variant.avatar_id,
+        }));
+      }
+      return next;
+    }
+
+    function avatarOptionLabel(key, manifest) {
+      if (key === 'female') return t('avatarOptFemale');
+      if (key === 'male') return t('avatarOptMale');
+      if (key === 'stylized_3d') return t('avatarOptStylized3d');
+      return manifest?.avatar_pack || key;
+    }
+
+    function renderAvatarOptions() {
+      if (!els.avatarSelect || !els.avatarSelectWrap) return;
+      const keys = Object.keys(demoAvatars || {});
+      if (keys.length <= 1) {
+        els.avatarSelectWrap.classList.add('hidden');
+        return;
+      }
+      els.avatarSelect.innerHTML = '';
+      for (const key of keys) {
+        const opt = document.createElement('option');
+        opt.value = key;
+        opt.textContent = avatarOptionLabel(key, demoAvatars[key]);
+        els.avatarSelect.appendChild(opt);
+      }
+      if (demoAvatars[currentAvatarKey]) {
+        els.avatarSelect.value = currentAvatarKey;
+      }
+      els.avatarSelectWrap.classList.remove('hidden');
+    }
+
+    function updateTelemetryBadges() {
+      if (!media) return;
+      if (els.fpsBadge) {
+        els.fpsBadge.textContent = `${Math.round(media.fps || 25)}fps`;
+      }
+      const animated = media.isAnimatedTalk();
+      if (els.modeBadge && els.modeBadgeSep) {
+        els.modeBadge.textContent = animated ? t('modeAnimatedTalk') : '';
+        els.modeBadge.classList.toggle('hidden', !animated);
+        els.modeBadgeSep.classList.toggle('hidden', !animated);
+      }
+    }
+
+    function mountController(profileData) {
+      controller?.dispose();
+      activeProfile = profileData;
+      controller = new EmotionController(profileData, {
+        setAvatar: pushAvatarToServer,
+        onStateChange: (snap) => {
+          els.emoBadge.textContent = `[emo: ${snap.currentEmo}]`;
+          els.fsmInspector.textContent = `cur=${snap.currentAvatarId} · next=${snap.queuedAvatarId || 'none'} · heavy=${snap.lastHeavy ? 'guard' : 'ok'}`;
+        },
+      });
+      renderEmotionChips(profileData);
+    }
+
+    function selectLocalAvatar(avatarKey) {
+      const targetManifest = demoAvatars[avatarKey];
+      if (!targetManifest || !media || !baseProfile) return;
+      currentAvatarKey = avatarKey;
+      stopVirtualPlayback();
+      media.stopAudio();
+      media.setManifest(targetManifest, targetManifest.asset_base_url);
+      const nextProfile = buildProfileForManifest(baseProfile, targetManifest);
+      mountController(nextProfile);
+      media.setMockAvatar(nextProfile.idle_avatar_id, { immediate: true });
+      updateTelemetryBadges();
+    }
+
     async function bootstrap() {
       applyLanguage(currentLang);
       const st = await (await fetch('/api/v1/status')).json();
@@ -778,33 +907,41 @@
 
       asrActive = st.active.asr !== 'off';
       els.micBtn.disabled = !asrActive;
-      applyLanguage(currentLang);
+
+      demoAvatars = st.demo_avatars && typeof st.demo_avatars === 'object' ? st.demo_avatars : {};
+      currentAvatarKey = st.default_avatar || Object.keys(demoAvatars)[0] || 'female';
+      const initialManifest = demoAvatars[currentAvatarKey] || st.demo_avatar || {};
+      baseProfile = st.profile;
+      const initialProfile = buildProfileForManifest(baseProfile, initialManifest);
 
       media = new TalkAliveMediaClient({
         videoEl: els.avatarVideo,
         canvasEl: els.avatarCanvas,
-        manifest: st.demo_avatar,
+        manifest: initialManifest,
+        assetBaseUrl: initialManifest.asset_base_url || '/assets/demo-avatar',
         iceServers: st.ice_servers,
         lang: currentLang,
+        onSpeakingEnded: () => {
+          if (media?.isAnimatedTalk()) {
+            controller?.ended(activeTurnId);
+          }
+        },
       });
+
+      renderAvatarOptions();
+      updateTelemetryBadges();
+      applyLanguage(currentLang);
 
       const sessResp = await fetch('/api/v1/session', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ backend: st.active.lipsync }),
+        body: JSON.stringify({ backend: st.active.lipsync, avatar_id: initialProfile.idle_avatar_id }),
       });
       const sess = await sessResp.json();
       sessionId = sess.session_id;
 
-      controller = new EmotionController(st.profile, {
-        setAvatar: pushAvatarToServer,
-        onStateChange: (snap) => {
-          els.emoBadge.textContent = `[emo: ${snap.currentEmo}]`;
-          els.fsmInspector.textContent = `cur=${snap.currentAvatarId} · next=${snap.queuedAvatarId || 'none'} · heavy=${snap.lastHeavy ? 'guard' : 'ok'}`;
-        },
-      });
-      renderEmotionChips(st.profile);
-      media.setMockAvatar(st.profile.idle_avatar_id);
+      mountController(initialProfile);
+      media.setMockAvatar(initialProfile.idle_avatar_id);
       if (sess.webrtc_required) {
         try {
           await media.connectWebRTC(sessionId);
@@ -818,6 +955,9 @@
     }
 
     // Event bindings
+    if (els.avatarSelect) {
+      els.avatarSelect.onchange = () => selectLocalAvatar(els.avatarSelect.value);
+    }
     els.langZhBtn.onclick = () => applyLanguage('zh');
     els.langEnBtn.onclick = () => applyLanguage('en');
 

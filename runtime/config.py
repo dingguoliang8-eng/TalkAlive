@@ -34,6 +34,7 @@ class ServerConfig(BaseModel):
     host: str = "0.0.0.0"
     port: int = 8000
     cors_origins: list[str] = Field(default_factory=lambda: ["*"])
+    default_avatar: str = "female"
 
 
 class EmotionsConfig(BaseModel):
@@ -206,6 +207,8 @@ def load_config(path: str | Path | None = None) -> TalkAliveConfig:
 
     if "LIPSYNC_BACKEND" in os.environ:
         cfg.lipsync.backend = os.environ["LIPSYNC_BACKEND"].strip()
+    if "DEMO_AVATAR" in os.environ and os.environ["DEMO_AVATAR"].strip():
+        cfg.server.default_avatar = os.environ["DEMO_AVATAR"].strip()
     if "LIVETALKING_URL" in os.environ:
         cfg.lipsync.livetalking.base_url = os.environ["LIVETALKING_URL"].strip()
 

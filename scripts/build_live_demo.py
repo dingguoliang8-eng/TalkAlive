@@ -2,8 +2,9 @@
 """Build TalkAlive's zero-backend static Live Demo bundle (GitHub Pages ready).
 
 Copies docs/live-demo/, reusable web/ ES modules, config/emotions.default.json,
-assets/demo-avatar/, and assets/demo-avatar-male/ (when present, including each
-pack's optional showcase/*.mp4) into a single self-contained static directory.
+assets/demo-avatar/, assets/demo-avatar-male/, and assets/demo-avatar-3d/
+(when present, including each pack's optional showcase/*.mp4) into a single
+self-contained static directory.
 All asset references remain relative so GitHub Pages subpath hosting works.
 """
 
@@ -69,6 +70,7 @@ def build_live_demo(out_dir: Path, repo_root: Path = REPO_ROOT) -> dict[str, obj
     config_src = repo_root / "config" / "emotions.default.json"
     avatar_src = repo_root / "assets" / "demo-avatar"
     male_avatar_src = repo_root / "assets" / "demo-avatar-male"
+    avatar_3d_src = repo_root / "assets" / "demo-avatar-3d"
 
     if not (avatar_src / "manifest.json").is_file():
         raise FileNotFoundError(f"Missing avatar manifest: {avatar_src / 'manifest.json'}")
@@ -116,11 +118,13 @@ def build_live_demo(out_dir: Path, repo_root: Path = REPO_ROOT) -> dict[str, obj
     cfg_out.mkdir(parents=True, exist_ok=True)
     shutil.copy2(config_src, cfg_out / "emotions.default.json")
 
-    # 4. 9-state demo avatar packs (female default + male optional/bundled)
+    # 4. 9-state demo avatar packs (female default + male + optional stylized_3d)
     female_info = _copy_avatar_pack(avatar_src, out_dir / "assets" / "demo-avatar")
     avatars: dict[str, dict[str, object]] = {"female": female_info}
     if male_avatar_src.is_dir() and (male_avatar_src / "manifest.json").is_file():
         avatars["male"] = _copy_avatar_pack(male_avatar_src, out_dir / "assets" / "demo-avatar-male")
+    if avatar_3d_src.is_dir() and (avatar_3d_src / "manifest.json").is_file():
+        avatars["3d"] = _copy_avatar_pack(avatar_3d_src, out_dir / "assets" / "demo-avatar-3d")
 
     # 5. Disable Jekyll processing on GitHub Pages
     (out_dir / ".nojekyll").write_text("", encoding="utf-8")

@@ -147,8 +147,13 @@ def test_live_demo_byok_mode_and_memory_only_key_guard(tmp_path: Path) -> None:
     html = (out_dir / "index.html").read_text(encoding="utf-8")
     js = (out_dir / "live-demo.js").read_text(encoding="utf-8")
 
-    # Collapsed by default, 4 quick presets, password input for key
-    assert 'id="byokDrawer" class="byok-drawer hidden"' in html
+    # Console modal collapsed by default (BYOK + Dev tabs), 4 quick presets, password input for key
+    assert 'id="consoleModal" class="modal-backdrop hidden"' in html
+    assert 'id="byokPanel"' in html
+    assert 'id="devPanel"' in html
+    assert 'id="tabByokBtn"' in html and 'id="tabDevBtn"' in html
+    assert 'emotion-dock' not in html
+    assert 'deploy-bar' not in html
     for preset in ("openai", "deepseek", "openrouter", "ollama"):
         assert f'data-preset="{preset}"' in html
     assert 'id="byokApiKey" type="password"' in html
@@ -189,17 +194,23 @@ def test_live_demo_dual_avatar_switcher_and_male_showcase_packaging(tmp_path: Pa
     html = (out_dir / "index.html").read_text(encoding="utf-8")
     js = (out_dir / "live-demo.js").read_text(encoding="utf-8")
 
-    # Dual avatar UI controls in header
+    # Three-avatar UI controls in header (female | male | 3d)
     assert 'id="avatarFemaleBtn"' in html
     assert 'id="avatarMaleBtn"' in html
+    assert 'id="avatar3dBtn"' in html
     assert 'data-avatar="female"' in html
     assert 'data-avatar="male"' in html
+    assert 'data-avatar="3d"' in html
 
     # Dynamic avatar presets, URL param & storage key, zero hardcoded ASSET_BASE_URL, graceful fallback
     assert "AVATAR_STORAGE_KEY" in js
     assert "AVATAR_PRESETS" in js
     assert "./assets/demo-avatar" in js
     assert "./assets/demo-avatar-male" in js
+    assert "./assets/demo-avatar-3d" in js
+    assert "stylized3d" in js
+    assert "formatManifestFps" in js
+    assert "getStageTrackLabel" in js
     assert "zh-CN-XiaoxiaoNeural" in js and "en-US-AriaNeural" in js
     assert "zh-CN-YunxiNeural" in js and "en-US-GuyNeural" in js
     assert "get('avatar')" in js
@@ -216,6 +227,8 @@ def test_live_demo_dual_avatar_switcher_and_male_showcase_packaging(tmp_path: Pa
     # .gitignore whitelist for male showcase clips
     gitignore = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
     assert "!assets/demo-avatar-male/showcase/*.mp4" in gitignore
+    assert "!assets/demo-avatar-3d/*.mp4" in gitignore
+    assert "!assets/demo-avatar-3d/showcase/*.mp4" in gitignore
 
     # Verify both female and male (24 clips each with 3x explain variants) are packaged cleanly
     female_sc = sorted(p.name for p in (out_dir / "assets" / "demo-avatar" / "showcase").glob("*.mp4"))
@@ -271,7 +284,7 @@ def test_live_demo_dual_avatar_explain_variants_and_zero_404_references(tmp_path
             )
 
     js = (out_dir / "live-demo.js").read_text(encoding="utf-8")
-    assert js.count("explainVariants: true") == 2
+    assert js.count("explainVariants: true") == 3
     assert "explainVariants: false" not in js
     assert "EXPLAIN_VARIANT_SEQUENCES" in js
     assert "['explain_base', 'explain_left', 'explain']" in js

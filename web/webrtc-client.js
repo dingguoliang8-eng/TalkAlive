@@ -17,20 +17,45 @@ const STATE_PALETTE = {
   demo_nod: { label: 'nod · 点头认可', labelEn: 'nod · Acknowledge', accent: '#2dd4bf', glow: 'rgba(45,212,191,0.26)', mouth: 0.28, tilt: 0, handL: 0.1, handR: 0.1 },
 };
 
+function _parseFps(raw, fallback = 25) {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return raw;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed.includes('/')) {
+      const [n, d] = trimmed.split('/').map(Number);
+      if (Number.isFinite(n) && Number.isFinite(d) && n > 0 && d > 0) return n / d;
+    }
+    const parsed = Number(trimmed);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return fallback;
+}
+
 export class TalkAliveMediaClient {
-  constructor({ videoEl, canvasEl, manifest = {}, iceServers = [], lang = 'zh', assetBaseUrl = '/assets/demo-avatar', onAvatarApplied = null }) {
+  constructor({
+    videoEl,
+    canvasEl,
+    manifest = {},
+    iceServers = [],
+    lang = 'zh',
+    assetBaseUrl = '/assets/demo-avatar',
+    onAvatarApplied = null,
+    onSpeakingEnded = null,
+  }) {
     this.videoEl = videoEl;
     this.canvasEl = canvasEl;
     this.ctx = canvasEl.getContext('2d');
-    this.manifest = manifest;
+    this.manifest = manifest || {};
     this.iceServers = iceServers;
     this.lang = lang === 'en' ? 'en' : 'zh';
-    this.assetBaseUrl = String(assetBaseUrl || '/assets/demo-avatar').replace(/\/+$/, '');
+    this.assetBaseUrl = String(assetBaseUrl || this.manifest?.asset_base_url || '/assets/demo-avatar').replace(/\/+$/, '');
     this.onAvatarApplied = typeof onAvatarApplied === 'function' ? onAvatarApplied : null;
+    this.onSpeakingEnded = typeof onSpeakingEnded === 'function' ? onSpeakingEnded : null;
 
     this.mode = 'mock';
-    this.currentAvatarId = 'demo_idle';
+    this.currentAvatarId = this.getIdleAvatarId();
     this.pendingAvatarId = null;
+    this._lastSpeakingAvatarId = null;
     this._endedHandler = null;
     this._endedVideoEl = null;
     this._spokenEndedHandler = null;
@@ -38,6 +63,7 @@ export class TalkAliveMediaClient {
     this._isPlayingSpokenClip = false;
     this.soundEnabled = true;
     this._switchToken = 0;
+    this._ttsToken = 0;
     this._blobCache = new Map();
     this._blobPending = new Map();
 
@@ -47,7 +73,7 @@ export class TalkAliveMediaClient {
 
     this.speaking = false;
     this.frame = 0;
-    this.fps = 25;
+    this.fps = _parseFps(this.manifest?.fps, 25);
     this.pc = null;
     this.rafId = null;
     this.lastDraw = 0;
@@ -55,6 +81,51 @@ export class TalkAliveMediaClient {
     this.audioQueue = [];
     this.playingAudio = false;
     this._startCanvasLoop();
+    this._preloadAllClips();
+  }
+
+  isAnimatedTalk() {
+    return this.manifest?.lip_mode === 'animated_talk' || this.manifest?.lip_sync_required === false;
+  }
+
+  getIdleAvatarId() {
+    return (
+      this.manifest?.emotion_slots?.neutral?.primary ||
+      this.manifest?.states?.idle?.avatar_id ||
+      'demo_idle'
+    );
+  }
+
+  _getThinkingAvatarId() {
+    return (
+      this.manifest?.emotion_slots?.thinking?.primary ||
+      this.manifest?.states?.thinking?.avatar_id ||
+      null
+    );
+  }
+
+  _getDefaultSpeakingAvatarId() {
+    return (
+      this.manifest?.emotion_slots?.explain?.primary ||
+      this.manifest?.states?.explain_base?.avatar_id ||
+      this.manifest?.states?.explain?.avatar_id ||
+      this.getIdleAvatarId()
+    );
+  }
+
+  isAudioActive() {
+    return this.playingAudio || this.audioQueue.length > 0;
+  }
+
+  setManifest(manifest, assetBaseUrl = null) {
+    this.manifest = manifest || {};
+    if (assetBaseUrl) {
+      this.assetBaseUrl = String(assetBaseUrl).replace(/\/+$/, '');
+    } else if (this.manifest?.asset_base_url) {
+      this.assetBaseUrl = String(this.manifest.asset_base_url).replace(/\/+$/, '');
+    }
+    this.fps = _parseFps(this.manifest?.fps, 25);
+    this._lastSpeakingAvatarId = null;
     this._preloadAllClips();
   }
 
@@ -420,16 +491,34 @@ export class TalkAliveMediaClient {
       return;
     }
 
+    const idleId = this.getIdleAvatarId();
+    const thinkingId = this._getThinkingAvatarId();
+    if (avatarId && avatarId !== idleId && avatarId !== thinkingId) {
+      this._lastSpeakingAvatarId = avatarId;
+    }
+
+    let effectiveImmediate = Boolean(immediate);
+    if (this.isAnimatedTalk() && avatarId === idleId) {
+      if (!effectiveImmediate && this.isAudioActive()) {
+        // Keep talking state active while TTS audio is still playing; onended will snap to idle.
+        return;
+      }
+      if (!this.isAudioActive()) {
+        // Never leave a talking clip flapping its mouth silently until the loop ends.
+        effectiveImmediate = true;
+      }
+    }
+
     const active = this.activeVideoEl;
 
-    if (!immediate && avatarId === this.currentAvatarId) {
+    if (!effectiveImmediate && avatarId === this.currentAvatarId) {
       this._clearPendingMockSwitch();
       active.loop = true;
       return;
     }
 
     const canWaitForClipEnd =
-      !immediate &&
+      !effectiveImmediate &&
       this._videoForAvatar(avatarId) &&
       !active.classList.contains('hidden') &&
       !active.paused &&
@@ -459,21 +548,51 @@ export class TalkAliveMediaClient {
     this._applyMockAvatarNow(avatarId);
   }
 
+  _snapAnimatedTalkToIdleIfNeeded({ notify = false } = {}) {
+    if (this.mode !== 'mock' || !this.isAnimatedTalk() || this._isPlayingSpokenClip) {
+      if (notify) this.onSpeakingEnded?.();
+      return;
+    }
+    const idleId = this.getIdleAvatarId();
+    if (this.currentAvatarId !== idleId || this.pendingAvatarId !== null) {
+      this._applyMockAvatarNow(idleId);
+    }
+    if (notify) this.onSpeakingEnded?.();
+  }
+
   async playTTSPreview(text, enabled = true) {
-    if (!enabled || !text?.trim()) return;
+    if (!enabled || !text?.trim()) {
+      if (!this.isAudioActive()) {
+        this._snapAnimatedTalkToIdleIfNeeded({ notify: true });
+      }
+      return false;
+    }
+    const token = ++this._ttsToken;
     try {
       const resp = await fetch('/api/v1/tts/preview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text }),
       });
-      if (!resp.ok || resp.status === 204) return;
+      if (token !== this._ttsToken) return false;
+      if (!resp.ok || resp.status === 204) {
+        if (!this.isAudioActive()) {
+          this._snapAnimatedTalkToIdleIfNeeded({ notify: true });
+        }
+        return false;
+      }
       const blob = await resp.blob();
+      if (token !== this._ttsToken) return false;
       const url = URL.createObjectURL(blob);
       this.audioQueue.push(url);
       this._drainAudioQueue();
+      return true;
     } catch {
       // Offline or Edge-TTS unreachable: degrade gracefully to silent subtitles
+      if (token === this._ttsToken && !this.isAudioActive()) {
+        this._snapAnimatedTalkToIdleIfNeeded({ notify: true });
+      }
+      return false;
     }
   }
 
@@ -482,26 +601,35 @@ export class TalkAliveMediaClient {
     const nextUrl = this.audioQueue.shift();
     this.playingAudio = true;
     this.setSpeaking(true);
+    if (this.mode === 'mock' && this.isAnimatedTalk() && !this._isPlayingSpokenClip) {
+      const idleId = this.getIdleAvatarId();
+      if (this.currentAvatarId === idleId) {
+        const talkId = this._lastSpeakingAvatarId || this._getDefaultSpeakingAvatarId();
+        if (talkId && talkId !== idleId) {
+          this.setMockAvatar(talkId, { immediate: true });
+        }
+      }
+    }
     this.audioEl.src = nextUrl;
-    this.audioEl.onended = () => {
+    const finishItem = () => {
       URL.revokeObjectURL(nextUrl);
       this.playingAudio = false;
-      if (!this.audioQueue.length) this.setSpeaking(false);
+      if (!this.audioQueue.length) {
+        this.setSpeaking(false);
+        this._snapAnimatedTalkToIdleIfNeeded({ notify: true });
+        return;
+      }
       this._drainAudioQueue();
     };
-    this.audioEl.onerror = () => {
-      URL.revokeObjectURL(nextUrl);
-      this.playingAudio = false;
-      this.setSpeaking(false);
-      this._drainAudioQueue();
-    };
+    this.audioEl.onended = finishItem;
+    this.audioEl.onerror = finishItem;
     this.audioEl.play().catch(() => {
-      this.playingAudio = false;
-      this.setSpeaking(false);
+      finishItem();
     });
   }
 
   stopAudio() {
+    this._ttsToken += 1;
     this.audioEl.pause();
     this.audioEl.currentTime = 0;
     while (this.audioQueue.length) {
@@ -509,6 +637,7 @@ export class TalkAliveMediaClient {
     }
     this.playingAudio = false;
     this.setSpeaking(false);
+    this._snapAnimatedTalkToIdleIfNeeded({ notify: false });
   }
 
   async connectWebRTC(sessionId) {
@@ -583,7 +712,8 @@ export class TalkAliveMediaClient {
   _startCanvasLoop() {
     const step = (ts) => {
       this.rafId = requestAnimationFrame(step);
-      if (ts - this.lastDraw < 40) return; // 25fps lock
+      const frameMs = 1000 / Math.max(1, this.fps || 25);
+      if (ts - this.lastDraw < frameMs) return;
       this.lastDraw = ts;
       this.frame = (this.frame + 1) % 100;
       if (this.mode === 'mock' && !this.canvasEl.classList.contains('hidden')) {
@@ -715,7 +845,8 @@ export class TalkAliveMediaClient {
     ctx.fillRect(w - 132, 14, 118, 28);
     ctx.fillStyle = '#cbd5e1';
     ctx.font = '12px ui-monospace, SFMono-Regular, monospace';
-    ctx.fillText(`f:${String(this.frame).padStart(2, '0')}/99 · 25fps`, w - 124, 32);
+    const displayFps = Math.round(this.fps || 25);
+    ctx.fillText(`f:${String(this.frame).padStart(2, '0')}/99 · ${displayFps}fps`, w - 124, 32);
 
     // Subtle mock placeholder caption
     ctx.fillStyle = 'rgba(226,232,240,0.78)';

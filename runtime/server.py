@@ -69,6 +69,153 @@ class SessionRecord:
     active_turn_id: str | None = None
 
 
+KNOWN_AVATAR_DIRS: tuple[tuple[str, str], ...] = (
+    ("female", "demo-avatar"),
+    ("male", "demo-avatar-male"),
+    ("stylized_3d", "demo-avatar-3d"),
+)
+AVATAR_KEY_ALIASES: dict[str, str] = {
+    "female": "female",
+    "default": "female",
+    "male": "male",
+    "3d": "stylized_3d",
+    "stylized3d": "stylized_3d",
+    "stylized_3d": "stylized_3d",
+    "stylized-3d": "stylized_3d",
+}
+
+
+def _normalize_avatar_key(raw: str | None) -> str:
+    key = str(raw or "").strip().lower()
+    if not key:
+        return ""
+    return AVATAR_KEY_ALIASES.get(key, key)
+
+
+def _parse_fps(raw: Any, default: int | float = 25) -> int | float:
+    if isinstance(raw, bool) or raw is None:
+        return default
+    if isinstance(raw, (int, float)):
+        val = float(raw)
+        if val <= 0:
+            return default
+        return int(val) if val.is_integer() else round(val, 4)
+    text = str(raw).strip()
+    if "/" in text:
+        parts = text.split("/", 1)
+        try:
+            num, den = float(parts[0]), float(parts[1])
+            if num > 0 and den > 0:
+                val = num / den
+                return int(val) if val.is_integer() else round(val, 4)
+        except ValueError:
+            return default
+    try:
+        val = float(text)
+        if val > 0:
+            return int(val) if val.is_integer() else round(val, 4)
+    except ValueError:
+        pass
+    return default
+
+
+def _normalize_demo_manifest(raw: dict[str, Any], *, avatar_key: str, subdir: str) -> dict[str, Any]:
+    data = dict(raw)
+    avatar_style = str(data.get("avatar_style") or "realistic").strip().lower()
+    if avatar_style not in {"realistic", "stylized_3d"}:
+        avatar_style = "realistic"
+
+    raw_lip_mode = str(data.get("lip_mode") or "").strip().lower()
+    if raw_lip_mode in {"closed_lips", "animated_talk"}:
+        lip_mode = raw_lip_mode
+    else:
+        lip_mode = "animated_talk" if avatar_style == "stylized_3d" else "closed_lips"
+
+    raw_lip_sync = data.get("lip_sync_required")
+    if isinstance(raw_lip_sync, bool):
+        lip_sync_required = raw_lip_sync
+    else:
+        lip_sync_required = not (avatar_style == "stylized_3d" or lip_mode == "animated_talk")
+
+    raw_states = data.get("states")
+    first_state_fps: Any = None
+    if isinstance(raw_states, list):
+        char_id = str(data.get("character_id") or avatar_key).strip()
+        norm_states: dict[str, Any] = {}
+        for item in raw_states:
+            if not isinstance(item, dict):
+                continue
+            sid = str(item.get("state_id") or item.get("state") or "").strip()
+            if not sid:
+                continue
+            if first_state_fps is None and item.get("fps") is not None:
+                first_state_fps = item.get("fps")
+            video_rel = str(item.get("video") or item.get("path") or "").strip()
+            norm_states[sid] = {
+                **item,
+                "avatar_id": str(item.get("avatar_id") or f"{char_id}_{sid}"),
+                "video": video_rel,
+            }
+        data["states"] = norm_states
+    elif not isinstance(raw_states, dict):
+        data["states"] = {}
+
+    if not data.get("avatar_pack") and data.get("pack_id"):
+        data["avatar_pack"] = str(data["pack_id"])
+
+    fps_source = data.get("fps")
+    if fps_source is None and isinstance(data.get("media_spec"), dict):
+        fps_source = data["media_spec"].get("fps")
+    if fps_source is None:
+        fps_source = first_state_fps
+    data["fps"] = _parse_fps(fps_source, default=25)
+    data["avatar_style"] = avatar_style
+    data["lip_mode"] = lip_mode
+    data["lip_sync_required"] = lip_sync_required
+    data["avatar_key"] = avatar_key
+    data["asset_base_url"] = f"/assets/{subdir}"
+    return data
+
+
+def discover_demo_avatars() -> dict[str, dict[str, Any]]:
+    assets_dir = resolve_repo_path("assets")
+    if not assets_dir.is_dir():
+        return {}
+    discovered: dict[str, dict[str, Any]] = {}
+    seen_subdirs: set[str] = set()
+
+    for key, subdir in KNOWN_AVATAR_DIRS:
+        manifest_path = assets_dir / subdir / "manifest.json"
+        if manifest_path.is_file():
+            try:
+                raw = json.loads(manifest_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if isinstance(raw, dict):
+                discovered[key] = _normalize_demo_manifest(raw, avatar_key=key, subdir=subdir)
+                seen_subdirs.add(subdir)
+
+    for entry in sorted(assets_dir.iterdir(), key=lambda p: p.name):
+        if not entry.is_dir() or entry.name in seen_subdirs or not entry.name.startswith("demo-avatar-"):
+            continue
+        manifest_path = entry / "manifest.json"
+        if not manifest_path.is_file():
+            continue
+        suffix = entry.name[len("demo-avatar-") :].strip().lower()
+        key = _normalize_avatar_key(suffix)
+        if not key or key in discovered:
+            continue
+        try:
+            raw = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(raw, dict):
+            discovered[key] = _normalize_demo_manifest(raw, avatar_key=key, subdir=entry.name)
+            seen_subdirs.add(entry.name)
+
+    return discovered
+
+
 class RuntimeState:
     def __init__(self, config: TalkAliveConfig) -> None:
         self.config = config
@@ -101,11 +248,35 @@ class RuntimeState:
             tts_voice=tts_voice,
         )
 
-    def demo_manifest(self) -> dict[str, Any]:
-        manifest_path = resolve_repo_path("assets/demo-avatar/manifest.json")
-        if manifest_path.is_file():
-            return json.loads(manifest_path.read_text(encoding="utf-8"))
-        return {}
+    def demo_avatars(self) -> dict[str, dict[str, Any]]:
+        return discover_demo_avatars()
+
+    def default_avatar_key(self, avatars: dict[str, dict[str, Any]] | None = None) -> str:
+        catalog = avatars if avatars is not None else self.demo_avatars()
+        preferred = _normalize_avatar_key(self.config.server.default_avatar) or "female"
+        if preferred in catalog:
+            return preferred
+        if "female" in catalog:
+            return "female"
+        return next(iter(catalog), preferred)
+
+    def demo_manifest(self, avatar: str | None = None) -> dict[str, Any]:
+        catalog = self.demo_avatars()
+        if avatar is not None and str(avatar).strip():
+            key = _normalize_avatar_key(avatar)
+            return catalog.get(key, {})
+        default_key = self.default_avatar_key(catalog)
+        return catalog.get(default_key, {})
+
+    def valid_avatar_ids(self) -> set[str]:
+        ids = set(self.profile.avatar_ids)
+        for manifest in self.demo_avatars().values():
+            states = manifest.get("states")
+            if isinstance(states, dict):
+                for entry in states.values():
+                    if isinstance(entry, dict) and entry.get("avatar_id"):
+                        ids.add(str(entry["avatar_id"]))
+        return ids
 
     async def aclose(self) -> None:
         for rec in list(self.sessions.values()):
@@ -271,12 +442,19 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
         }
 
     @app.get("/api/v1/status")
-    def status() -> dict[str, Any]:
+    def status(avatar: str | None = None) -> dict[str, Any]:
         active_tts = state.config.active_tts_provider
         tts_voice = (
             state.config.tts.edge_tts.voice
             if active_tts == "edge_tts"
             else (state.config.tts.openai_tts.voice if active_tts == "openai_tts" else "")
+        )
+        avatars = state.demo_avatars()
+        default_key = state.default_avatar_key(avatars)
+        selected_manifest = (
+            avatars.get(_normalize_avatar_key(avatar), {})
+            if avatar is not None and str(avatar).strip()
+            else avatars.get(default_key, {})
         )
         return {
             "version": __version__,
@@ -300,9 +478,25 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
             },
             "providers": state.registries.summary(),
             "profile": state.profile.to_client_payload(),
-            "demo_avatar": state.demo_manifest(),
+            "demo_avatar": selected_manifest,
+            "demo_avatars": avatars,
+            "available_avatars": list(avatars.keys()),
+            "default_avatar": default_key,
             "ice_servers": state.config.lipsync.livetalking.ice_servers,
         }
+
+    @app.get("/api/v1/avatars")
+    def list_avatars() -> dict[str, Any]:
+        avatars = state.demo_avatars()
+        return {
+            "default": state.default_avatar_key(avatars),
+            "available": list(avatars.keys()),
+            "avatars": avatars,
+        }
+
+    @app.get("/api/v1/avatars/{avatar_key}/manifest")
+    def get_avatar_manifest(avatar_key: str) -> dict[str, Any]:
+        return state.demo_manifest(avatar_key)
 
     @app.get("/api/v1/emotions")
     def emotions() -> dict[str, Any]:
@@ -331,7 +525,7 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
     async def create_session(body: SessionCreateRequest | None = None) -> dict[str, Any]:
         requested_backend = (body.backend if body and body.backend else state.config.lipsync.backend).strip()
         avatar_id = (body.avatar_id if body and body.avatar_id else state.profile.idle_avatar_id)
-        if avatar_id not in state.profile.avatar_ids:
+        if avatar_id not in state.valid_avatar_ids():
             raise HTTPException(422, f"Unknown avatar_id: {avatar_id}")
 
         # Mock sessions open immediately; LiveTalking sessions wait for SDP /offer negotiation.
@@ -421,7 +615,7 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
     @app.post("/api/v1/session/{session_id}/avatar")
     async def switch_avatar(session_id: str, body: AvatarSwitchRequest) -> dict[str, Any]:
         rec = _get_session(session_id)
-        if body.avatar_id not in state.profile.avatar_ids:
+        if body.avatar_id not in state.valid_avatar_ids():
             raise HTTPException(422, f"Avatar '{body.avatar_id}' is not part of active emotion profile")
         degraded = await _set_avatar_with_recovery(
             rec, body.avatar_id, immediate=body.immediate, seq=body.seq
@@ -601,7 +795,7 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
                     )
                 elif msg_type == "set_avatar":
                     avatar_id = str(msg.get("avatar_id") or "")
-                    if avatar_id in state.profile.avatar_ids:
+                    if avatar_id in state.valid_avatar_ids():
                         immediate = bool(msg.get("immediate", False))
                         degraded = await _set_avatar_with_recovery(
                             rec, avatar_id, immediate=immediate, seq=msg.get("seq")
