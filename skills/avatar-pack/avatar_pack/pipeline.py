@@ -20,9 +20,11 @@ from .media import (
     check_video_background_stability,
     check_video_mouth_closure,
     check_video_tail_convergence,
+    normalize_fps_value,
     normalize_video,
     sha256_file,
     strip_audio_inplace,
+    video_info,
 )
 from .precheck import precheck_anchor, precheck_photo, precheck_source_photo
 from .presets import PRESET_REGISTRY
@@ -158,7 +160,11 @@ class Pipeline:
     def precheck(self, *, skip_cv: bool = False) -> dict[str, Any]:
         if self.spec.source_photo is None:
             return {"status": "SKIPPED", "reason": "source_photo not specified"}
-        return precheck_photo(self.spec.source_photo, skip_cv=skip_cv)
+        return precheck_photo(
+            self.spec.source_photo,
+            skip_cv=skip_cv,
+            avatar_style=self.spec.avatar_style,
+        )
 
     @property
     def anchor_confirmation_path(self) -> Path:
@@ -234,6 +240,7 @@ class Pipeline:
             use_relight_backdrop=self.spec.use_relight_backdrop,
             width=self.spec.width,
             height=self.spec.height,
+            avatar_style=self.spec.avatar_style,
         )
 
     def stage_anchor(
@@ -306,7 +313,11 @@ class Pipeline:
             src_path = Path(src)
             if not src_path.is_file():
                 raise InputError(f"uploaded anchor image not found: {src_path}")
-            source_precheck = precheck_photo(src_path, skip_cv=skip_cv)
+            source_precheck = precheck_photo(
+                src_path,
+                skip_cv=skip_cv,
+                avatar_style=self.spec.avatar_style,
+            )
             if source_precheck.get("status") == "FAIL":
                 raise QAFailure("uploaded anchor image failed precheck", details=source_precheck)
             if force or not anchor_out.is_file():
@@ -358,7 +369,11 @@ class Pipeline:
                     refs.append(relight_bg)
 
             if self.spec.uses_dashscope_anchor:
-                source_precheck = precheck_source_photo(refs[0], skip_cv=skip_cv)
+                source_precheck = precheck_source_photo(
+                    refs[0],
+                    skip_cv=skip_cv,
+                    avatar_style=self.spec.avatar_style,
+                )
                 if source_precheck["status"] == "FAIL":
                     raise QAFailure("Source photo failed precheck. Replace it before submitting.", details=source_precheck)
             if force or not anchor_out.is_file():
@@ -375,6 +390,7 @@ class Pipeline:
                     "framing": self.spec.framing,
                     "background_preset": plan["background_preset"],
                     "use_standard_template": bool(plan.get("use_standard_template")),
+                    "avatar_style": self.spec.avatar_style,
                     "force": force,
                 }
                 if self.spec.uses_dashscope_anchor:
@@ -409,6 +425,7 @@ class Pipeline:
             skip_cv=skip_cv,
             expected_width=self.spec.width,
             expected_height=self.spec.height,
+            avatar_style=self.spec.avatar_style,
         )
         if anchor_precheck.get("status") == "FAIL":
             raise QAFailure("anchor image failed precheck", details=anchor_precheck)
@@ -689,7 +706,11 @@ class Pipeline:
                     background_preset=bg_preset,
                     has_custom_background=has_custom_bg,
                 )
-                mouth_check = check_video_mouth_closure(out_path)
+                mouth_check = check_video_mouth_closure(
+                    out_path,
+                    avatar_style=self.spec.avatar_style,
+                    lip_mode=self.spec.effective_lip_mode,
+                )
                 tail_check = check_video_tail_convergence(out_path)
                 background_checks[state] = bg_check
                 mouth_closure_checks[state] = mouth_check
@@ -725,6 +746,8 @@ class Pipeline:
                 provider_kind=vid_provider.name,
                 background_preset=bg_preset,
                 has_custom_background=has_custom_bg,
+                avatar_style=self.spec.avatar_style,
+                lip_mode=self.spec.lip_mode,
             )
             res = vid_provider.generate_video(
                 pos_prompt,
@@ -750,7 +773,11 @@ class Pipeline:
                 background_preset=bg_preset,
                 has_custom_background=has_custom_bg,
             )
-            mouth_check = check_video_mouth_closure(out_path)
+            mouth_check = check_video_mouth_closure(
+                out_path,
+                avatar_style=self.spec.avatar_style,
+                lip_mode=self.spec.effective_lip_mode,
+            )
             tail_check = check_video_tail_convergence(out_path)
             background_checks[state] = bg_check
             mouth_closure_checks[state] = mouth_check
@@ -828,11 +855,13 @@ class Pipeline:
         adapter_frames: int | None = None,
         blend_frames: int = DEFAULT_BLEND_FRAMES,
         preset: str = "medium",
+        skip_adapter: bool | None = None,
     ) -> dict[str, Any]:
         self.ensure_dirs()
         self._stage_raw_inputs_if_local()
 
         char_id = self.spec.character_id
+        master_fps = self.spec.fps
         master_frames = self.spec.frames
         target_engine = engine or self.spec.bake.engine
         target_width = width if width is not None else self.spec.width
@@ -840,6 +869,21 @@ class Pipeline:
         target_adapter_frames = (
             adapter_frames if adapter_frames is not None else self.spec.resolved_adapter_frames
         )
+        should_skip_adapter = (
+            skip_adapter if skip_adapter is not None else (not self.spec.lip_sync_required)
+        )
+
+        raw_idle = self._find_raw_clip("idle") if self.spec.provider.use_imported_idle else None
+        resolved_master_fps: int | float
+        if master_fps is not None:
+            resolved_master_fps = master_fps
+        else:
+            probe_src = raw_idle or self._find_raw_clip(ACTION_STATES[0])
+            if probe_src is not None:
+                pinfo = video_info(probe_src)
+                resolved_master_fps = normalize_fps_value(pinfo.fps_num, pinfo.fps_den, default=24)
+            else:
+                resolved_master_fps = 30 if self.spec.avatar_style == "stylized_3d" else 24
 
         # 1. Normalize 8 action clips (plus real dynamic idle when provided)
         for state in ACTION_STATES:
@@ -850,13 +894,12 @@ class Pipeline:
                 raw_clip,
                 self.normalized_dir / f"{state}.mp4",
                 frames=master_frames,
-                fps=24,
+                fps=resolved_master_fps,
                 width=target_width,
                 height=target_height,
                 preset=preset,
             )
 
-        raw_idle = self._find_raw_clip("idle") if self.spec.provider.use_imported_idle else None
         use_dynamic_idle = raw_idle is not None
         idle_source = "raw_dynamic" if use_dynamic_idle else "synth_idle_fallback"
         build_warnings: list[str] = [] if use_dynamic_idle else [SYNTH_IDLE_FALLBACK_WARNING]
@@ -865,7 +908,7 @@ class Pipeline:
                 raw_idle,
                 self.normalized_dir / "idle.mp4",
                 frames=master_frames,
-                fps=24,
+                fps=resolved_master_fps,
                 width=target_width,
                 height=target_height,
                 preset=preset,
@@ -939,14 +982,22 @@ class Pipeline:
                 idle_out,
                 blend_frames=blend_frames,
                 preset=preset,
-                fps=24,
+                fps=resolved_master_fps,
             )
         else:
+            synth_frames = master_frames
+            if synth_frames is None:
+                first_norm = self.normalized_dir / f"{ACTION_STATES[0]}.mp4"
+                if first_norm.is_file():
+                    synth_frames = max(2, video_info(first_norm).nb_frames)
+                else:
+                    dur = max(1, int(self.spec.effective_video_provider_config.duration or 4))
+                    synth_frames = max(2, int(round(dur * float(resolved_master_fps))))
             synth_idle(
                 common_anchor,
                 idle_out,
-                frames=master_frames,
-                fps=24,
+                frames=synth_frames,
+                fps=resolved_master_fps,
                 preset=preset,
                 skip_face_check=True,
             )
@@ -959,7 +1010,7 @@ class Pipeline:
                 self.clips_dir / f"{char_id}_{state}.mp4",
                 blend_frames=blend_frames,
                 preset=preset,
-                fps=24,
+                fps=resolved_master_fps,
             )
 
         # 5. Deterministic ffprobe spec + lossless splice keyframe verification
@@ -970,32 +1021,44 @@ class Pipeline:
             frames=master_frames,
             width=target_width,
             height=target_height,
+            fps=resolved_master_fps,
             make_demo=make_demo,
             idle_source=idle_source,
             warnings=build_warnings,
+            avatar_style=self.spec.avatar_style,
+            lip_mode=self.spec.effective_lip_mode,
+            prefer_manifest_counts=False,
         )
 
-        # 6. Export & verify 25fps LiveTalking adapter (auto-computed integer frames, e.g. 96->100, 73->76)
-        adapter_manifest = export_adapter(
-            self.pack_dir,
-            self.adapter_dir,
-            avatar_id=char_id,
-            worker_model=target_engine,
-            anchor_path=common_anchor,
-            prefix=char_id,
-            frames_count=target_adapter_frames,
-            preset=preset,
-        )
-        adapter_verify = verify_adapter(
-            self.pack_dir,
-            avatar_id=char_id,
-            engine=target_engine,
-            anchor_path=common_anchor,
-            frames=target_adapter_frames,
-            width=target_width,
-            height=target_height,
-            preset=preset,
-        )
+        # 6. Export & verify 25fps LiveTalking adapter (skipped by default when lip_sync_required is False)
+        if should_skip_adapter:
+            adapter_manifest = None
+            adapter_verify = None
+            adapter_ok = True
+            adapter_status = "SKIPPED"
+        else:
+            adapter_manifest = export_adapter(
+                self.pack_dir,
+                self.adapter_dir,
+                avatar_id=char_id,
+                worker_model=target_engine,
+                anchor_path=common_anchor,
+                prefix=char_id,
+                frames_count=target_adapter_frames,
+                preset=preset,
+            )
+            adapter_verify = verify_adapter(
+                self.pack_dir,
+                avatar_id=char_id,
+                engine=target_engine,
+                anchor_path=common_anchor,
+                frames=target_adapter_frames,
+                width=target_width,
+                height=target_height,
+                preset=preset,
+            )
+            adapter_ok = adapter_verify.get("status") == "PASS"
+            adapter_status = adapter_verify.get("status")
 
         # 7. Write authoritative manifest.json
         manifest = build_manifest(
@@ -1008,13 +1071,21 @@ class Pipeline:
             idle_source="raw_dynamic_idle" if use_dynamic_idle else "procedural_idle",
             seam_lock_frames=blend_frames,
             anchor_method=anchor_method,
+            avatar_style=self.spec.avatar_style,
+            lip_mode=self.spec.effective_lip_mode,
+            lip_sync_required=self.spec.lip_sync_required,
         )
 
         result = {
             "status": "PASS"
-            if qa_report.get("status") == "PASS" and adapter_verify.get("status") == "PASS"
+            if qa_report.get("status") == "PASS" and adapter_ok
             else "FAIL",
             "pack_dir": str(self.pack_dir),
+            "avatar_style": self.spec.avatar_style,
+            "lip_mode": self.spec.effective_lip_mode,
+            "lip_sync_required": self.spec.lip_sync_required,
+            "fps": resolved_master_fps,
+            "frames": master_frames,
             "idle_source": idle_source,
             "warnings": build_warnings,
             "anchor": anchor_report,
@@ -1024,16 +1095,17 @@ class Pipeline:
             "splice_preview": qa_report.get("splice_preview"),
             "visual_review_targets": qa_report.get("visual_review_targets"),
             "manifest": str(self.pack_dir / "manifest.json"),
-            "adapter": str(self.adapter_dir),
-            "adapter_verify": adapter_verify.get("status"),
-            "adapter_report": str(self.qa_dir / "adapter_report.json"),
+            "adapter": str(self.adapter_dir) if not should_skip_adapter else None,
+            "adapter_skipped": should_skip_adapter,
+            "adapter_verify": adapter_status,
+            "adapter_report": str(self.qa_dir / "adapter_report.json") if not should_skip_adapter else None,
             "qa_summary": qa_report.get("summary"),
             "manifest_summary": manifest.get("qa_summary"),
         }
         self._save_state("build_report", result)
         if qa_report.get("status") != "PASS":
             raise QAFailure("pack spec verification failed", details=qa_report)
-        if adapter_verify.get("status") != "PASS":
+        if not adapter_ok:
             raise QAFailure("25fps adapter verification failed", details=adapter_verify)
         return result
 
@@ -1057,12 +1129,36 @@ class Pipeline:
             raise InputError(f"unknown states: {unknown}")
 
         char_id = self.spec.character_id
+        master_fps = self.spec.fps
         target_width = width if width is not None else self.spec.width
         target_height = height if height is not None else self.spec.height
         target_adapter_frames = (
             adapter_frames if adapter_frames is not None else self.spec.resolved_adapter_frames
         )
+        should_skip_adapter = not self.spec.lip_sync_required
         self._stage_raw_inputs_if_local()
+
+        resolved_master_fps: int | float
+        if master_fps is not None:
+            resolved_master_fps = master_fps
+        else:
+            probe_src = None
+            for st in STATE_ORDER:
+                existing = self.clips_dir / f"{char_id}_{st}.mp4"
+                if existing.is_file():
+                    probe_src = existing
+                    break
+            if probe_src is None:
+                for st in only_states:
+                    probe_src = self._find_raw_clip(st)
+                    if probe_src is not None:
+                        break
+            if probe_src is not None:
+                pinfo = video_info(probe_src)
+                resolved_master_fps = normalize_fps_value(pinfo.fps_num, pinfo.fps_den, default=24)
+            else:
+                resolved_master_fps = 30 if self.spec.avatar_style == "stylized_3d" else 24
+
         for state in only_states:
             raw_clip = (
                 self._find_raw_clip(state)
@@ -1070,11 +1166,19 @@ class Pipeline:
                 else None
             )
             if state == "idle" and raw_clip is None:
+                synth_frames = self.spec.frames
+                if synth_frames is None:
+                    existing_idle = self.clips_dir / f"{char_id}_idle.mp4"
+                    if existing_idle.is_file():
+                        synth_frames = max(2, video_info(existing_idle).nb_frames)
+                    else:
+                        dur = max(1, int(self.spec.effective_video_provider_config.duration or 4))
+                        synth_frames = max(2, int(round(dur * float(resolved_master_fps))))
                 synth_idle(
                     common_anchor,
                     self.clips_dir / f"{char_id}_idle.mp4",
-                    frames=self.spec.frames,
-                    fps=24,
+                    frames=synth_frames,
+                    fps=resolved_master_fps,
                     preset=preset,
                     skip_face_check=True,
                 )
@@ -1088,7 +1192,7 @@ class Pipeline:
                     raw_clip,
                     norm,
                     frames=self.spec.frames,
-                    fps=24,
+                    fps=resolved_master_fps,
                     width=target_width,
                     height=target_height,
                     preset=preset,
@@ -1099,7 +1203,7 @@ class Pipeline:
                     self.clips_dir / f"{char_id}_{state}.mp4",
                     blend_frames=blend_frames,
                     preset=preset,
-                    fps=24,
+                    fps=resolved_master_fps,
                 )
 
         target_engine = engine or self.spec.bake.engine
@@ -1115,29 +1219,41 @@ class Pipeline:
             frames=self.spec.frames,
             width=target_width,
             height=target_height,
+            fps=resolved_master_fps,
             idle_source=idle_source,
             warnings=rebuild_warnings,
+            avatar_style=self.spec.avatar_style,
+            lip_mode=self.spec.effective_lip_mode,
+            prefer_manifest_counts=False,
         )
-        adapter_manifest = export_adapter(
-            self.pack_dir,
-            self.adapter_dir,
-            avatar_id=char_id,
-            worker_model=target_engine,
-            anchor_path=common_anchor,
-            prefix=char_id,
-            frames_count=target_adapter_frames,
-            preset=preset,
-        )
-        adapter_verify = verify_adapter(
-            self.pack_dir,
-            avatar_id=char_id,
-            engine=target_engine,
-            anchor_path=common_anchor,
-            frames=target_adapter_frames,
-            width=target_width,
-            height=target_height,
-            preset=preset,
-        )
+        if should_skip_adapter:
+            adapter_manifest = None
+            adapter_verify = None
+            adapter_ok = True
+            adapter_status = "SKIPPED"
+        else:
+            adapter_manifest = export_adapter(
+                self.pack_dir,
+                self.adapter_dir,
+                avatar_id=char_id,
+                worker_model=target_engine,
+                anchor_path=common_anchor,
+                prefix=char_id,
+                frames_count=target_adapter_frames,
+                preset=preset,
+            )
+            adapter_verify = verify_adapter(
+                self.pack_dir,
+                avatar_id=char_id,
+                engine=target_engine,
+                anchor_path=common_anchor,
+                frames=target_adapter_frames,
+                width=target_width,
+                height=target_height,
+                preset=preset,
+            )
+            adapter_ok = adapter_verify.get("status") == "PASS"
+            adapter_status = adapter_verify["status"]
         build_manifest(
             self.pack_dir,
             character_id=char_id,
@@ -1148,8 +1264,11 @@ class Pipeline:
             idle_source="raw_dynamic_idle" if use_dynamic_idle else "procedural_idle",
             seam_lock_frames=blend_frames,
             anchor_method="reused",
+            avatar_style=self.spec.avatar_style,
+            lip_mode=self.spec.effective_lip_mode,
+            lip_sync_required=self.spec.lip_sync_required,
         )
-        if qa_report.get("status") != "PASS" or adapter_verify.get("status") != "PASS":
+        if qa_report.get("status") != "PASS" or not adapter_ok:
             raise QAFailure("rebuild QA failed", details={"qa": qa_report, "adapter": adapter_verify})
         return {
             "status": "PASS",
@@ -1158,7 +1277,7 @@ class Pipeline:
             "warnings": rebuild_warnings,
             "qa_status": qa_report["status"],
             "splice_preview": qa_report.get("splice_preview"),
-            "adapter_verify": adapter_verify["status"],
+            "adapter_verify": adapter_status,
         }
 
     def doctor(self) -> dict[str, Any]:

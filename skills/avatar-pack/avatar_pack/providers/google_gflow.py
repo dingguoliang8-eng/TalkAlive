@@ -351,8 +351,9 @@ class GoogleGFlowProvider:
         height = int(kwargs.get("height", self.height))
         bg_preset = str(kwargs.get("background_preset") or "")
         framing = str(kwargs.get("framing") or "")
+        avatar_style = str(kwargs.get("avatar_style") or "realistic")
         postprocess_meta: dict[str, Any] | None = None
-        if kwargs.get("use_standard_template") and (
+        if (kwargs.get("use_standard_template") or avatar_style == "stylized_3d") and (
             bg_preset in {"hologram_pure_black", "hologram_dark"}
             or (bg_preset == "studio_white" and framing == "full_body")
         ):
@@ -365,6 +366,7 @@ class GoogleGFlowProvider:
                 background_preset=bg_preset,
                 width=width,
                 height=height,
+                avatar_style=avatar_style,
             )
         else:
             _normalize_image_lanczos(out_file, width, height)

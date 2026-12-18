@@ -642,6 +642,7 @@ def test_example_golden_presets_load_cleanly():
     expected_names = {
         "project.aliyun_anchor.yaml",
         "project.aliyun_dashscope.yaml",
+        "project.aliyun_stylized_3d.yaml",
         "project.google_gemini.yaml",
         "project.google_gflow.yaml",
         "project.http_template.yaml",
@@ -655,11 +656,12 @@ def test_example_golden_presets_load_cleanly():
     for name, spec in loaded.items():
         expected_framing = (
             "full_body"
-            if name in {"project.aliyun_anchor.yaml", "project.google_gflow.yaml"}
+            if name in {"project.aliyun_anchor.yaml", "project.aliyun_stylized_3d.yaml", "project.google_gflow.yaml"}
             else "half_body"
         )
         assert spec.framing == expected_framing, name
-        assert spec.fps == 24, name
+        expected_fps = 30 if spec.avatar_style == "stylized_3d" else 24
+        assert spec.fps == expected_fps, name
         assert spec.provider.use_imported_idle is True, name
 
     ali_anchor = loaded["project.aliyun_anchor.yaml"]

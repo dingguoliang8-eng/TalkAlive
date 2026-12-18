@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import re
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -432,6 +433,7 @@ class AliyunDashScopeProvider:
                 resumed_task_id=resumed_task_id,
                 framing=str(kwargs.get("framing") or "full_body"),
                 background_preset=str(kwargs.get("background_preset") or ""),
+                avatar_style=str(kwargs.get("avatar_style") or "realistic"),
             )
         )
 
@@ -450,6 +452,7 @@ class AliyunDashScopeProvider:
         resumed_task_id: str | None = None,
         framing: str = "full_body",
         background_preset: str = "",
+        avatar_style: str = "realistic",
     ) -> dict[str, Any]:
         target_path = out_file.with_name("anchor_master.png") if keep_master else out_file
         deadline = asyncio.get_running_loop().time() + self.timeout_seconds
@@ -563,6 +566,7 @@ class AliyunDashScopeProvider:
                     background_preset=background_preset,
                     width=width,
                     height=height,
+                    avatar_style=avatar_style,
                 )
                 extra["postprocess"] = pp_meta
             else:
@@ -582,6 +586,22 @@ class AliyunDashScopeProvider:
                     )
                     if k in usage
                 }
+        elif avatar_style == "stylized_3d" and (
+            background_preset in {"hologram_pure_black", "hologram_dark"}
+            or (background_preset == "studio_white" and framing == "full_body")
+        ):
+            master_path = out_file.with_name("anchor_master.png")
+            shutil.copy2(out_file, master_path)
+            pp_meta = postprocess_hologram_anchor(
+                master_path,
+                out_file,
+                framing=framing,
+                background_preset=background_preset,
+                width=width,
+                height=height,
+                avatar_style=avatar_style,
+            )
+            extra["postprocess"] = pp_meta
         else:
             _normalize_image_file_lanczos(out_file, width, height)
         return {

@@ -1,0 +1,40 @@
+# TalkAlive avatar-pack — Aliyun DashScope 3D 卡通 / 潮玩 IP 模式（开箱配置）
+# Dual-mode `stylized_3d`:
+#   - 档 A 双轴安全框精裁（全身 H≤76%、W≤68%、脚底留白 8%、左右各 ≥16%、头顶 ≥16%）
+#   - 原生 30fps 零抽帧直出锁边（4s = 120 帧，不降采样到 24fps）
+#   - 静默态（idle / thinking）闭唇微笑 + 发声态（其余 7 态）中段自然卡通动嘴（3.20s–3.40s 闭唇回锚）
+#   - Step 0 自动禁用 7.5 头身真人 standard_template.jpg，走 1-Ref [source_photo]（有 background_image 则 2-Ref）
+#   - 完整保留角色全部配饰与图案（护目镜、手环、手套、服装印字等）
+#   - 自动跳过真人 Haar 闭嘴硬拦截，build 默认跳过 25fps 修嘴适配器（如需仍可显式加 --with-adapter 或 export-adapter）
+#
+# Auth: export DASHSCOPE_API_KEY="sk-..."
+
+schema_version: "1.0"
+character_id: "mascot_3d"
+avatar_style: "stylized_3d"               # realistic (默认真人写实) | stylized_3d (3D 卡通 / 潮玩 IP)
+lip_mode: "auto"                          # auto (stylized_3d -> animated_talk) | animated_talk | closed_lips
+preset: "aliyun_dashscope"
+anchor_mode: "generate"
+source_photo: "./source_character.png"
+# background_image: "./custom_bg.png"     # 可选自定义静态背景（自动切 2-Ref）
+output_root: "./dist"
+framing: "full_body"                      # full_body (档 A 双轴安全框) | half_body (W≤72%, 顶≥12%)
+background_preset: "hologram_pure_black"  # hologram_pure_black | hologram_dark | studio_light | studio_white
+review: true
+max_cost_usd: 8.0
+# 未显式指定 fps / frames 时，stylized_3d 自动默认 fps=30、frames=duration*30（4s -> 120 帧）
+# fps: 30
+# frames: 120
+
+provider:
+  kind: "aliyun_dashscope"
+  region: "cn"
+  api_key_env: "DASHSCOPE_API_KEY"
+  image_model: "wan2.7-image-pro"         # Step 0 定妆锚点（异步 2K）
+  video_model: "wan2.7-i2v"               # Step 1 九态视频（4s 1080P 原生 30fps）
+  resolution: "1080P"
+  duration: 4
+
+bake:
+  engine: "musetalk"
+  worker_root: "../../backends/livetalking"

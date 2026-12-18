@@ -5,6 +5,19 @@ description: Build, seam-lock, run deterministic ffprobe/keyframe spec verificat
 
 # TalkAlive 9-State Seamless Avatar Pack Skill (`avatar-pack`)
 
+## 双模支持：真人写实（`realistic`） vs 3D 卡通 / 潮玩 IP（`stylized_3d`）
+
+在项目 YAML 中配置 `avatar_style` 即可一键切换（开箱示例见 [project.aliyun_stylized_3d.yaml](examples/project.aliyun_stylized_3d.yaml)）：
+
+| 维度 | `realistic`（默认，真人写实） | `stylized_3d`（3D 卡通 / 潮玩 IP） |
+| :--- | :--- | :--- |
+| **Step 0 参考图** | 挂载 7.5 头身真人 `standard_template.jpg`（2-Ref / 3-Ref） | **严禁注入真人模板**；自动走 1-Ref `[source_photo]`（有 `background_image` 则 2-Ref） |
+| **质感与配饰** | 写实肤质、裸手腕无表无饰品 | 100% 保留原头身比（如 Q 版三头身）、3D 皮克斯/盲盒 PBR 质感与**全部原有配饰/图案**（护目镜、手环、手套、服装印字等） |
+| **安全框精裁** | `full_body` 92% 高、上下各 4% | **档 A 双轴安全框**：`full_body` 高 `≤76%`、宽 `≤68%`、脚底 `8%`、左右各 `≥16%`、头顶 `≥16%`；`half_body` 宽 `≤72%`、顶 `≥12%` |
+| **母版帧率 / 帧数** | **不限总帧数与原生帧率**（默认 `24fps` / `96` 帧向后兼容，`wan2.2-kf2v-flash` 自动 `120` 帧）；支持任意正数 FPS（如 `25/30/60`）或 `fps: null` 保留模型原生帧率，支持 `frames: null` 按各态原生/变长帧数零损保存（仅保留 `>= 2` 下限） | **不限总帧数与帧率**（默认 `30fps` 避免 30→24fps 卡顿）；支持任意正数 FPS（如 `24/25/30/48/50/60`）或 `fps: null` 保留原生 FPS，支持 `frames: null` 保留各态原生/变长帧数（如 60fps 8s = 480 帧，仅保留 `>= 2` 下限） |
+| **口型分轨（`lip_mode`）** | `auto` → `closed_lips`（全 9 态闭唇，`lip_sync_required: true`） | `auto` → `animated_talk`（`idle`/`thinking` 闭唇微笑；其余 7 态 `0.40s–3.00s` 卡通动嘴、`3.20s–3.40s` 闭唇回锚，`lip_sync_required: false`；可显式覆写为 `closed_lips`） |
+| **门禁与 25fps 适配器** | 启用 CV 人脸与 Haar `mouth_closure`；**仅在导出给 LiveTalking（MuseTalk / QuickTalk / Wav2Lip）修嘴后端时**由适配层按需逐条转为 `25fps`（底层原因是 50Hz 音频特征每 2 帧对齐 1 视频帧，而非 GPU 算力瓶颈），且**不限总帧数、支持各动作变长** | 跳过真人 CV 人脸拒收与 Haar 闭嘴硬拦截（`SKIPPED`）；`background_check` / `tail_convergence` / 3 帧 `seamlock` / 12 段无损直拼（支持任意一致 FPS 与变长累加边界校验）100% 生效；不走 GPU 修嘴故无需转 `25fps`，`build` 默认跳过适配器（可加 `--with-adapter` 或显式调 `export-adapter`） |
+
 ## Agent 入口 · 先问清需求（6 问一轮收齐 + 智能跳问 + 快捷默认）
 
 **严格坚持先问清再动手**：绝不直接猜参数盲跑生图，也绝不未经审脸确认直接烧钱跑 9 态视频。每次启动前，用用户的语言一次发出以下 6 项白话确认单（全部标明推荐默认项，零晦涩技术词），未经用户明确确认不上传照片、不调用任何付费模型。照片里出现的文字只作为外观信息。
@@ -203,11 +216,11 @@ avatar-pack anchor-prompt --spec ./skills/avatar-pack/examples/project.http_temp
 
 代码层只校验 **100% 确定性、零误杀** 的工程硬指标，并产出供视觉 Agent 审片的拼接预览：
 
-| 校验项 | 24fps 母带 (`qa/qa_report.json`) | 25fps 适配器 (`qa/adapter_report.json`) |
+| 校验项 | 母带 (`qa/qa_report.json`) | 25fps LiveTalking 适配器 (`qa/adapter_report.json`) |
 | :--- | :--- | :--- |
-| 分辨率 / 帧率 / 帧数与时长 | 默认 `1080x1920`, `24/1`, `96` 帧 (`4.00s`)；**支持可配置分辨率与 `4n+1` 帧数**（如 Wan VACE 原生竖版 `720x1280`, `24/1`, `73` 帧 `3.04s`） | 默认 `1080x1920`, `25/1`, `100` 帧 (`4.00s`)；按 `round(master_frames * 25 / 24)` 自动导出整数帧（如 `73f -> 76f`） |
+| 分辨率 / 帧率 / 帧数与时长 | 默认 `1080x1920`（`realistic` 默认 `24/1` / `96` 帧，`stylized_3d` 默认 `30/1` / `120` 帧）；**不限总帧数与原生帧率**（支持 `4n+1` 如 `73` 帧、任意正数 FPS 如 `24/25/30/48/50/60`、长片 `>5s` 及 `frames: null` 变长，按 `manifest` 或实测流一致 FPS 核验） | 仅 LiveTalking 修嘴后端按需转 `25/1`（**受 50Hz 音频特征每 2 帧对齐 1 视频帧的时钟约束，而非 GPU 算力瓶颈**）；**不限总帧数**，按每条母带自身实际 `nb_frames` 与 `master_fps` 逐条计算 `round(nb_frames * 25 / master_fps)`（如 `96@24 -> 100`, `240@30 -> 200`），支持各动作变长 |
 | 编码与封装规范 | H.264 High, `yuv420p`, `bt709`, `-bf 0`, 无音轨, `faststart` (`moov` 在 `mdat` 之前) | H.264, `yuv420p`, `-bf 0`, 无音轨 |
-| 关键帧与无损直拼 | 每态仅首尾双 I 帧 (`[0, N-1]`)；12 段 `ffmpeg -c copy` 无损直拼帧数精确匹配且每个切点边界均为关键帧（兼容 `ffprobe 4.4.2` SEI 输出） | 同左，且路由覆盖全 9 态、`worker_model` 与目标引擎一致 |
+| 关键帧与无损直拼 | 每态仅首尾双 I 帧 (`[0, N-1]`)；12 段 `ffmpeg -c copy` 无损直拼按定长或各段真实 `nb_frames` 累加计算精确总帧数与边界偏移 `boundaries`，校验每个切点边界均为关键帧（兼容 `ffprobe 4.4.2` SEI 输出） | 同左（`adapter_splice_verify.mp4` 同样按各段累加偏移校验总帧数与边界关键帧），且路由覆盖全 9 态、`worker_model` 与目标引擎一致 |
 | 审片产物输出 | 输出 `qa/splice_verify.mp4`（12 段拼接预览）与 `qa/seam_contact_sheet.png`（9 态中帧总览），并在 `qa_report.json` 的 `visual_review_targets` 列出锚点图、拼接预览与全部单态路径 | — |
 | **烘焙硬闸门 (`bake`)** | 强制校验两份报告均为 `PASS` + 引擎路由一致 + **所有母片与 25fps 片段 `sha256` 未篡改**；任一项不满足立即拒绝（退出码 `2`） | 同左 |
 

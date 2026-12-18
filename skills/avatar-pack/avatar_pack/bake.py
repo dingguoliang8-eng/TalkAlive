@@ -129,12 +129,18 @@ def validate_bake_gates(
         clips_25fps[state] = clip_25
         clip_hashes[state] = actual_adapter_sha
 
-    expected_frames = int((adapter.get("media_spec") or {}).get("frame_count") or 100)
+    raw_media_frames = (adapter.get("media_spec") or {}).get("frame_count")
+    default_expected = int(raw_media_frames) if isinstance(raw_media_frames, int) and raw_media_frames >= 2 else 100
+    state_expected_frames = {
+        s: int(((adapter.get("states") or {}).get(s) or {}).get("frame_count") or default_expected)
+        for s in selected
+    }
     return {
         "qa_report": str(qa_path),
         "adapter_report": str(adapter_path),
         "selected_states": selected,
-        "expected_frames": expected_frames,
+        "expected_frames": raw_media_frames if isinstance(raw_media_frames, int) else None,
+        "state_expected_frames": state_expected_frames,
         "clips_25fps": {k: str(v) for k, v in clips_25fps.items()},
         "clip_hashes": clip_hashes,
         "fragment_sha256": actual_frag_sha,
@@ -281,6 +287,7 @@ def bake_pack(
     gate = validate_bake_gates(pack_dir, avatar_id=avatar_id, engine=engine, states=states)
     selected = gate["selected_states"]
     expected_frames = gate["expected_frames"]
+    state_expected_frames = gate["state_expected_frames"]
 
     if engine == "quicktalk":
         qt_enabled = os.environ.get("ENABLE_QUICKTALK", "0").strip().lower() in (
@@ -308,7 +315,7 @@ def bake_pack(
             output_dir=resolved_output_dir,
             models_dir=resolved_models_dir,
             gpu=gpu,
-            expected_frames=expected_frames,
+            expected_frames=state_expected_frames[state],
             wav2lip_size=wav2lip_size,
         )
         commands.append(
@@ -409,7 +416,7 @@ def bake_pack(
         checks = verify_baked_avatar(
             resolved_output_dir / target_id,
             engine=engine,
-            expected_frames=expected_frames,
+            expected_frames=state_expected_frames[state],
         )
         entry["qc"] = checks
         qc_summary[target_id] = checks

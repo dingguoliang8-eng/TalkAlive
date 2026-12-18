@@ -95,7 +95,12 @@ def _raised_hand_side(hands: list[HandInfo], width: int, height: int) -> str | N
     return "center"
 
 
-def precheck_source_photo(path: str | Path, *, skip_cv: bool = False) -> dict:
+def precheck_source_photo(
+    path: str | Path,
+    *,
+    skip_cv: bool = False,
+    avatar_style: str = "realistic",
+) -> dict:
     """Mechanical Step 0.0 intake aid for raw source photos (non-9:16 allowed; rejects blur/low-res/bad exposure/multi-face)."""
     path = Path(path)
     image = cv2.imread(str(path))
@@ -111,6 +116,7 @@ def precheck_source_photo(path: str | Path, *, skip_cv: bool = False) -> dict:
     reasons: list[str] = []
     suggestions: list[str] = []
     metrics: dict[str, Any] = {
+        "avatar_style": avatar_style,
         "width": width,
         "height": height,
         "short_side": short_side,
@@ -165,7 +171,18 @@ def precheck_source_photo(path: str | Path, *, skip_cv: bool = False) -> dict:
     checks.append(_check("exposure", exp_status, mean_luma, "25..240", exp_msg))
 
     # 4. Optional CV face detection & single-face verification
-    if skip_cv or not is_mediapipe_available():
+    if avatar_style == "stylized_3d":
+        checks.append(
+            _check(
+                "cv_face_check",
+                "PASS",
+                "skipped_stylized_3d",
+                "visual_agent_review",
+                "stylized_3d mode: skipped human CV face detection to avoid rejecting non-human/cartoon IP; "
+                "visual Agent must verify character clarity, framing, proportions, and consistency before Step 0.",
+            )
+        )
+    elif skip_cv or not is_mediapipe_available():
         checks.append(
             _check(
                 "cv_face_check",
@@ -209,20 +226,32 @@ def precheck_source_photo(path: str | Path, *, skip_cv: bool = False) -> dict:
 
     status = _status(checks)
     verdict = "reject" if status == "FAIL" else "pass_for_step0"
+    review_note = (
+        "stylized_3d mode: human CV face rejection is disabled; the visual Agent must confirm "
+        "3D cartoon/IP character clarity, unobstructed silhouette, and accessory consistency before Step 0."
+        if avatar_style == "stylized_3d"
+        else SOURCE_VISUAL_REVIEW_NOTE
+    )
     return {
         "status": status,
         "mode": "source",
+        "avatar_style": avatar_style,
         "verdict": verdict,
         "reasons": reasons,
         "checks": checks,
         "metrics": metrics,
         "suggestions": suggestions,
         "agent_visual_review_required": True,
-        "agent_visual_review_note": SOURCE_VISUAL_REVIEW_NOTE,
+        "agent_visual_review_note": review_note,
     }
 
 
-def precheck_photo(path: str | Path, *, skip_cv: bool = False) -> dict:
+def precheck_photo(
+    path: str | Path,
+    *,
+    skip_cv: bool = False,
+    avatar_style: str = "realistic",
+) -> dict:
     path = Path(path)
     image = cv2.imread(str(path))
     if image is None:
@@ -233,6 +262,7 @@ def precheck_photo(path: str | Path, *, skip_cv: bool = False) -> dict:
     aspect_ratio = round(width / max(height, 1), 4)
     is_portrait = height > width
     metrics: dict[str, Any] = {
+        "avatar_style": avatar_style,
         "width": width,
         "height": height,
         "aspect_ratio": aspect_ratio,
@@ -308,6 +338,18 @@ def precheck_photo(path: str | Path, *, skip_cv: bool = False) -> dict:
     )
     suggestions.append(FRAMING_SELF_CHECK_REMINDER)
 
+    if avatar_style == "stylized_3d":
+        checks.append(
+            _check(
+                "cv_face_check",
+                "PASS",
+                "skipped_stylized_3d",
+                "visual_agent_review",
+                "stylized_3d mode: skipped human CV face/landmark check; visual Agent verifies character clarity and consistency.",
+            )
+        )
+        return {"status": _status(checks), "avatar_style": avatar_style, "checks": checks, "metrics": metrics, "suggestions": suggestions}
+
     if skip_cv or not is_mediapipe_available():
         checks.append(
             _check(
@@ -382,6 +424,7 @@ def precheck_anchor(
     skip_cv: bool = False,
     expected_width: int = 1080,
     expected_height: int = 1920,
+    avatar_style: str = "realistic",
 ) -> dict:
     path = Path(path)
     image = cv2.imread(str(path))
@@ -397,8 +440,8 @@ def precheck_anchor(
         )
     ]
     metrics: dict[str, Any] = {"width": width, "height": height, "path": str(path)}
-    if skip_cv or not is_mediapipe_available():
-        return {"status": _status(checks), "checks": checks, "metrics": metrics, "suggestions": []}
+    if avatar_style == "stylized_3d" or skip_cv or not is_mediapipe_available():
+        return {"status": _status(checks), "avatar_style": avatar_style, "checks": checks, "metrics": metrics, "suggestions": []}
 
     faces = detect_faces(image)
     checks.append(_check("single_face", "PASS" if len(faces) == 1 else "FAIL", len(faces), 1))

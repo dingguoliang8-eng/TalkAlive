@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass
+from fractions import Fraction
 from pathlib import Path
 
 import cv2
@@ -329,18 +331,98 @@ def read_first_frame(path: str | Path) -> np.ndarray | None:
 DEFAULT_CRF = 8
 
 
+_NTSC_FPS_RATIOS = (
+    (24000 / 1001, "24000/1001"),
+    (30000 / 1001, "30000/1001"),
+    (60000 / 1001, "60000/1001"),
+    (120000 / 1001, "120000/1001"),
+)
+
+
+def normalize_fps_value(fps_num: int, fps_den: int, default: int | float = 24) -> int | float:
+    """Convert an ffprobe rational frame rate to an exact int when integral, else float."""
+    if fps_num <= 0 or fps_den <= 0:
+        return default
+    if fps_num % fps_den == 0:
+        return fps_num // fps_den
+    return fps_num / fps_den
+
+
+def parse_fps_value(raw: object) -> int | float | None:
+    """Parse an int, float, or 'num/den' string into a normalized positive fps value."""
+    if isinstance(raw, bool) or raw is None:
+        return None
+    if isinstance(raw, int):
+        return raw if raw > 0 else None
+    if isinstance(raw, float):
+        if not math.isfinite(raw) or raw <= 0:
+            return None
+        return int(raw) if raw.is_integer() else raw
+    if isinstance(raw, str) and raw.strip():
+        text = raw.strip()
+        if "/" in text:
+            num_s, _, den_s = text.partition("/")
+            try:
+                num, den = int(num_s), int(den_s or 1)
+                if num > 0 and den > 0:
+                    return normalize_fps_value(num, den)
+            except ValueError:
+                return None
+        else:
+            try:
+                val = float(text)
+                if math.isfinite(val) and val > 0:
+                    return int(val) if val.is_integer() else val
+            except ValueError:
+                return None
+    return None
+
+
+def format_fps_arg(fps: int | float) -> str:
+    """Format a positive fps value for ffmpeg CLI arguments (-r / fps=)."""
+    if isinstance(fps, int) or (isinstance(fps, float) and fps.is_integer()):
+        return str(int(fps))
+    val = float(fps)
+    for target, ratio in _NTSC_FPS_RATIOS:
+        if abs(val - target) <= 0.01:
+            return ratio
+    return f"{val:.6g}"
+
+
+def format_fps_ratio(fps: int | float) -> str:
+    """Format a positive fps value as a rational 'num/den' string for manifests/reports."""
+    if isinstance(fps, int) or (isinstance(fps, float) and fps.is_integer()):
+        return f"{int(fps)}/1"
+    val = float(fps)
+    for target, ratio in _NTSC_FPS_RATIOS:
+        if abs(val - target) <= 0.01:
+            return ratio
+    frac = Fraction(val).limit_denominator(1001)
+    return f"{frac.numerator}/{frac.denominator}"
+
+
+def fps_matches(info_num: int, info_den: int, expected_fps: int | float, *, tol: float = 0.05) -> bool:
+    """Check whether an ffprobe rational fps matches expected_fps (supports arbitrary int & float fps)."""
+    if info_num <= 0 or info_den <= 0 or float(expected_fps) <= 0:
+        return False
+    if isinstance(expected_fps, int) or (isinstance(expected_fps, float) and expected_fps.is_integer()):
+        return info_num == int(expected_fps) * info_den
+    return abs((info_num / info_den) - float(expected_fps)) <= tol
+
+
 def encoding_args(
     frames: int,
     *,
-    fps: int = 24,
+    fps: int | float = 24,
     preset: str = "medium",
     crf: int = DEFAULT_CRF,
 ) -> list[str]:
     """H.264 High, yuv420p, bt709, zero B-frames, closed GOP with forced first & last I-frames."""
     last = max(0, frames - 1)
+    fps_str = format_fps_arg(fps)
     return [
         "-r",
-        str(fps),
+        fps_str,
         "-c:v",
         "libx264",
         "-profile:v",
@@ -381,7 +463,7 @@ def write_frames(
     frames: list[np.ndarray],
     out: str | Path,
     *,
-    fps: int = 24,
+    fps: int | float = 24,
     preset: str = "medium",
     crf: int = DEFAULT_CRF,
 ) -> Path:
@@ -394,6 +476,7 @@ def write_frames(
         if frame.shape[:2] != (height, width):
             raise RuntimeFailure("all frames must share the same dimensions")
     ffmpeg = _require("ffmpeg")
+    fps_str = format_fps_arg(fps)
     cmd = [
         ffmpeg,
         "-y",
@@ -406,7 +489,7 @@ def write_frames(
         "-s",
         f"{width}x{height}",
         "-r",
-        str(fps),
+        fps_str,
         "-i",
         "-",
         "-vf",
@@ -435,8 +518,8 @@ def normalize_video(
     src: str | Path,
     out: str | Path,
     *,
-    frames: int,
-    fps: int = 24,
+    frames: int | None = None,
+    fps: int | float | None = None,
     width: int = 1080,
     height: int = 1920,
     trim_start: int = 0,
@@ -447,12 +530,27 @@ def normalize_video(
     src, out = Path(src), Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     ffmpeg = _require("ffmpeg")
+    src_info = video_info(src)
+    native_fps = normalize_fps_value(src_info.fps_num, src_info.fps_den, default=24)
+    target_fps: int | float = fps if fps is not None else native_fps
+    need_fps_filter = fps is not None and not fps_matches(src_info.fps_num, src_info.fps_den, target_fps)
+
+    src_eff = (min(src_info.nb_frames, trim_end) if trim_end else src_info.nb_frames) - trim_start
+    if frames is not None:
+        target_frames = frames
+    elif need_fps_filter and src_info.fps > 0:
+        target_frames = max(2, int(round(max(2, src_eff) * float(target_fps) / src_info.fps)))
+    else:
+        target_frames = max(2, src_eff)
+
     filters = []
     if trim_start or trim_end:
         end = f":end_frame={trim_end}" if trim_end else ""
         filters.append(f"trim=start_frame={trim_start}{end},setpts=PTS-STARTPTS")
-    filters.append("tpad=stop_mode=clone:stop_duration=1.0")
-    filters.append(f"fps={fps}")
+    if frames is not None or need_fps_filter:
+        filters.append("tpad=stop_mode=clone:stop_duration=1.0")
+    if need_fps_filter:
+        filters.append(f"fps={format_fps_arg(target_fps)}")
     filters.append(
         f"scale={width}:{height}:force_original_aspect_ratio=decrease:"
         f"flags=lanczos+{_SWSCALE_ACCURATE_FLAGS}:out_color_matrix=bt709:out_range=tv,"
@@ -467,17 +565,19 @@ def normalize_video(
         str(src),
         "-vf",
         ",".join(filters),
-        *encoding_args(frames, fps=fps, preset=preset, crf=crf),
-        "-frames:v",
-        str(frames),
-        str(out),
+        *encoding_args(target_frames, fps=target_fps, preset=preset, crf=crf),
     ]
+    if frames is not None or need_fps_filter:
+        cmd.extend(["-frames:v", str(target_frames)])
+    cmd.append(str(out))
     proc = run(cmd)
     if proc.returncode != 0 or not out.is_file():
         raise RuntimeFailure(f"normalize failed for {src}: {proc.stderr.strip()[:1200]}")
     info = video_info(out)
-    if info.nb_frames != frames:
+    if frames is not None and info.nb_frames != frames:
         raise RuntimeFailure(f"normalize produced {info.nb_frames} frames, expected {frames}: {out}")
+    if info.nb_frames < 2:
+        raise RuntimeFailure(f"normalize produced fewer than 2 frames ({info.nb_frames}): {out}")
     return out
 
 
@@ -723,13 +823,33 @@ def check_video_mouth_closure(
     extreme_max_bright_teeth_ratio: float = 0.16,
     warn_max_bright_teeth_ratio: float = 0.07,
     teeth_min_face_corr: float = 0.72,
+    avatar_style: str = "realistic",
+    lip_mode: str = "auto",
 ) -> dict:
     """Deterministic closed-lips QA gate using OpenCV upper-face template tracking, oral-cavity delta,
     and center-lip-band bright-teeth detection.
 
     Runs reliably without `mediapipe.solutions` (e.g. MediaPipe 1.2.3+) and without network/LLM calls.
-    Returns `status="SKIPPED"` cleanly for unreadable/mock fixtures or synthetic images without a face.
+    Returns `status="SKIPPED"` cleanly for unreadable/mock fixtures, synthetic images without a face,
+    or `stylized_3d` / `animated_talk` clips where human Haar closed-lip gating does not apply.
     """
+    effective_lip_mode = (
+        ("animated_talk" if avatar_style == "stylized_3d" else "closed_lips")
+        if lip_mode == "auto"
+        else lip_mode
+    )
+    if avatar_style == "stylized_3d" or effective_lip_mode == "animated_talk":
+        reason = (
+            "stylized_3d_animated_talk"
+            if effective_lip_mode == "animated_talk"
+            else "stylized_3d_non_human_face"
+        )
+        return {
+            "status": "SKIPPED",
+            "reason": reason,
+            "avatar_style": avatar_style,
+            "lip_mode": effective_lip_mode,
+        }
     decoded = frames if frames is not None else _load_video_frames_cv2(video_path)
     total = len(decoded)
     if total < 4:

@@ -10,7 +10,11 @@ from .media import (
     check_video_mouth_closure,
     check_video_tail_convergence,
     concat_copy,
+    format_fps_ratio,
+    fps_matches,
     keyframe_indices,
+    normalize_fps_value,
+    parse_fps_value,
     read_frames,
     sha256_file,
     video_info,
@@ -54,16 +58,38 @@ def _has_faststart(path: Path) -> bool:
         return False
 
 
+def compute_splice_boundaries(segment_frames: list[int]) -> list[int]:
+    """Return cumulative frame offsets for the start of each concatenated segment."""
+    boundaries: list[int] = []
+    acc = 0
+    for count in segment_frames:
+        boundaries.append(acc)
+        acc += count
+    return boundaries
+
+
 def splice_boundaries_are_keyframes(
-    keyframes: list[int], frames: int, segment_count: int
+    keyframes: list[int],
+    frames: int | None = None,
+    segment_count: int | None = None,
+    *,
+    segment_frames: list[int] | None = None,
 ) -> bool:
     """True when every concatenated segment starts on a keyframe.
+
+    Supports both fixed-length segments ``(frames, segment_count)`` and explicit
+    variable-length per-segment frame counts ``segment_frames``.
 
     ffmpeg versions differ on whether an already-keyframed final source frame is
     re-marked after `-c copy` concat. The lossless-concat invariant is that each
     segment boundary is seekable, not a fixed number of keyframes per segment.
     """
-    if frames <= 0 or segment_count <= 0:
+    if segment_frames is not None:
+        if not segment_frames or any(n <= 0 for n in segment_frames):
+            return False
+        boundaries = set(compute_splice_boundaries(segment_frames))
+        return boundaries.issubset(set(keyframes))
+    if frames is None or segment_count is None or frames <= 0 or segment_count <= 0:
         return False
     boundaries = {index * frames for index in range(segment_count)}
     return boundaries.issubset(set(keyframes))
@@ -87,14 +113,15 @@ def _codec_checks(
     *,
     width: int = 1080,
     height: int = 1920,
-    fps: int = 24,
+    fps: int | float = 24,
 ) -> dict[str, bool]:
     expected_duration = frames / float(fps)
+    duration_tol = max(0.15, 2.0 / float(fps))
     return {
         "resolution": [info.width, info.height] == [width, height],
-        "fps": (info.fps_num, info.fps_den) == (fps, 1),
-        "frame_count": info.nb_frames == frames,
-        "duration": abs(info.duration - expected_duration) <= 0.15,
+        "fps": fps_matches(info.fps_num, info.fps_den, fps),
+        "frame_count": info.nb_frames == frames and info.nb_frames >= 2,
+        "duration": abs(info.duration - expected_duration) <= duration_tol,
         "audio_absent": info.audio_streams == 0,
         "codec_h264": info.codec == "h264",
         "profile_high": info.profile.lower().startswith("high"),
@@ -113,11 +140,14 @@ def verify_pack(
     frames: int | None = None,
     width: int | None = None,
     height: int | None = None,
-    fps: int = 24,
+    fps: int | float | None = None,
     make_demo: bool = True,
     idle_source: str | None = None,
     warnings: list[str] | None = None,
     check_mouth_closure: bool = True,
+    avatar_style: str | None = None,
+    lip_mode: str | None = None,
+    prefer_manifest_counts: bool = True,
 ) -> dict[str, Any]:
     """Run deterministic ffprobe spec checks and 12-segment lossless concat keyframe verification.
 
@@ -158,8 +188,54 @@ def verify_pack(
     if idle_source == "synth_idle_fallback" and SYNTH_IDLE_FALLBACK_WARNING not in report_warnings:
         report_warnings.append(SYNTH_IDLE_FALLBACK_WARNING)
 
-    if frames is None:
-        frames = int(manifest_media.get("frame_count") or 96)
+    clips: dict[str, Path] = {state: _find_clip(pack_dir, state, prefix) for state in STATE_ORDER}
+    infos = {state: video_info(clips[state]) for state in STATE_ORDER}
+
+    if fps is not None:
+        parsed_explicit = parse_fps_value(fps)
+        if parsed_explicit is None:
+            raise InputError(f"invalid fps: {fps!r} (must be a finite positive number)")
+        resolved_fps: int | float = parsed_explicit
+    else:
+        parsed_fps = parse_fps_value(manifest_media.get("fps"))
+        if parsed_fps is not None:
+            resolved_fps = parsed_fps
+        else:
+            first_info = infos[STATE_ORDER[0]]
+            resolved_fps = normalize_fps_value(first_info.fps_num, first_info.fps_den, default=24)
+
+    expected_per_state: dict[str, int]
+    if frames is not None:
+        expected_per_state = {state: int(frames) for state in STATE_ORDER}
+    elif prefer_manifest_counts:
+        manifest_counts: dict[str, int] = {}
+        if isinstance(manifest_data.get("states"), list):
+            for item in manifest_data["states"]:
+                if isinstance(item, dict) and item.get("state_id") in STATE_ORDER:
+                    raw_cnt = item.get("nb_frames")
+                    if raw_cnt is None:
+                        raw_cnt = item.get("frame_count")
+                    if isinstance(raw_cnt, int) and not isinstance(raw_cnt, bool) and raw_cnt >= 2:
+                        manifest_counts[item["state_id"]] = raw_cnt
+        if len(manifest_counts) == len(STATE_ORDER):
+            expected_per_state = manifest_counts
+        else:
+            mf = manifest_media.get("frame_count")
+            if isinstance(mf, int) and not isinstance(mf, bool) and mf >= 2:
+                expected_per_state = {state: mf for state in STATE_ORDER}
+            else:
+                expected_per_state = {state: max(2, infos[state].nb_frames) for state in STATE_ORDER}
+    else:
+        expected_per_state = {state: max(2, infos[state].nb_frames) for state in STATE_ORDER}
+
+    unique_expected = set(expected_per_state.values())
+    media_frame_count: int | None = next(iter(unique_expected)) if len(unique_expected) == 1 else None
+    is_variable_length = len(unique_expected) > 1
+
+    if avatar_style is None:
+        avatar_style = str(manifest_data.get("avatar_style") or "realistic")
+    if lip_mode is None:
+        lip_mode = str(manifest_data.get("lip_mode") or "auto")
     if width is None or height is None:
         mw = manifest_media.get("width")
         mh = manifest_media.get("height")
@@ -168,24 +244,28 @@ def verify_pack(
         if height is None:
             height = int(mh) if mh else 1920
 
-    clips: dict[str, Path] = {}
     per_state: dict[str, dict[str, Any]] = {}
     failed_states: list[str] = []
     mouth_failed_states: list[str] = []
     items = []
 
     for state in STATE_ORDER:
-        clip = _find_clip(pack_dir, state, prefix)
-        clips[state] = clip
-        info = video_info(clip)
+        clip = clips[state]
+        info = infos[state]
+        exp_n = expected_per_state[state]
         kf = keyframe_indices(clip)
-        codec = _codec_checks(info, clip, frames, width=width, height=height, fps=fps)
-        codec["first_and_last_keyframe"] = kf == [0, frames - 1]
+        codec = _codec_checks(info, clip, exp_n, width=width, height=height, fps=resolved_fps)
+        codec["first_and_last_keyframe"] = kf == [0, exp_n - 1]
         decoded = read_frames(clip)
         if decoded:
-            items.append((state, decoded[min(len(decoded) - 1, frames // 2)]))
+            items.append((state, decoded[min(len(decoded) - 1, exp_n // 2)]))
         mouth_check = (
-            check_video_mouth_closure(clip, frames=decoded)
+            check_video_mouth_closure(
+                clip,
+                frames=decoded,
+                avatar_style=avatar_style,
+                lip_mode=lip_mode,
+            )
             if check_mouth_closure
             else {"status": "SKIPPED", "reason": "disabled"}
         )
@@ -200,6 +280,8 @@ def verify_pack(
             "path": str(clip),
             "sha256": sha256_file(clip),
             "frame_count": info.nb_frames,
+            "nb_frames": info.nb_frames,
+            "fps": f"{info.fps_num}/{info.fps_den}",
             "duration": round(info.duration, 4),
             "keyframes": kf,
             "codec": codec,
@@ -210,23 +292,28 @@ def verify_pack(
 
     splice_path = qa_dir / "splice_verify.mp4"
     sequence = [clips[s] for s in SPLICE_SEQUENCE]
+    segment_frames = [expected_per_state[s] for s in SPLICE_SEQUENCE]
+    expected_total_frames = sum(segment_frames)
+    expected_boundaries = compute_splice_boundaries(segment_frames)
     try:
         concat_copy(sequence, splice_path)
         splice_info = video_info(splice_path)
         splice_keyframes = keyframe_indices(splice_path)
         boundary_keyframes_ok = splice_boundaries_are_keyframes(
-            splice_keyframes, frames, len(SPLICE_SEQUENCE)
+            splice_keyframes, segment_frames=segment_frames
         )
         lossless_concat_ok = (
-            splice_info.nb_frames == len(SPLICE_SEQUENCE) * frames and boundary_keyframes_ok
+            splice_info.nb_frames == expected_total_frames and boundary_keyframes_ok
         )
         splice_report: dict[str, Any] = {
             "path": str(splice_path),
             "frame_count": splice_info.nb_frames,
-            "expected_frames": len(SPLICE_SEQUENCE) * frames,
+            "expected_frames": expected_total_frames,
             "duration": round(splice_info.duration, 4),
             "keyframes": len(splice_keyframes),
             "keyframe_indices": splice_keyframes,
+            "expected_boundaries": expected_boundaries,
+            "segment_frames": segment_frames,
             "boundary_keyframes_ok": boundary_keyframes_ok,
             "lossless_concat_ok": lossless_concat_ok,
         }
@@ -251,8 +338,10 @@ def verify_pack(
         "media_spec": {
             "width": width,
             "height": height,
-            "fps": f"{fps}/1",
-            "frame_count": frames,
+            "fps": format_fps_ratio(resolved_fps),
+            "frame_count": media_frame_count,
+            "variable_length": is_variable_length,
+            "state_frame_counts": dict(expected_per_state),
             "codec": "h264",
             "profile": "high",
             "pix_fmt": "yuv420p",

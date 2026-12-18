@@ -81,19 +81,20 @@ def main() -> None:
 @click.option("--mode", type=click.Choice(["source", "photo", "anchor", "state"]), default="photo")
 @click.option("--state", default="idle", help="state id for --mode state")
 @click.option("--skip-cv", is_flag=True, help="skip optional MediaPipe face/hand checks")
+@click.option("--avatar-style", type=click.Choice(["realistic", "stylized_3d"]), default="realistic", help="avatar style (realistic | stylized_3d)")
 @click.option("--json", "as_json", is_flag=True, help="emit machine-readable JSON (default output is already JSON)")
-def precheck(image: str, mode: str, state: str, skip_cv: bool, as_json: bool) -> None:
+def precheck(image: str, mode: str, state: str, skip_cv: bool, avatar_style: str, as_json: bool) -> None:
     """Precheck a raw source photo (--mode source), 9:16 portrait photo, anchor image, or state keyframe."""
     _ = as_json
 
     @_guard
     def _run():
         if mode == "source":
-            report = precheck_source_photo(image, skip_cv=skip_cv)
+            report = precheck_source_photo(image, skip_cv=skip_cv, avatar_style=avatar_style)
         elif mode == "photo":
-            report = precheck_photo(image, skip_cv=skip_cv)
+            report = precheck_photo(image, skip_cv=skip_cv, avatar_style=avatar_style)
         elif mode == "anchor":
-            report = precheck_anchor(image, skip_cv=skip_cv)
+            report = precheck_anchor(image, skip_cv=skip_cv, avatar_style=avatar_style)
         else:
             report = precheck_state_image(image, state, skip_cv=skip_cv)
         _emit(report, 2 if report.get("status") == "FAIL" else 0)
@@ -123,6 +124,12 @@ def precheck(image: str, mode: str, state: str, skip_cv: bool, as_json: bool) ->
     default=None,
     help="mount built-in royalty-free scene standard_template.jpg as Image 2 for full_body generation",
 )
+@click.option(
+    "--avatar-style",
+    type=click.Choice(["realistic", "stylized_3d"]),
+    default=None,
+    help="avatar style (realistic | stylized_3d; defaults to spec or realistic)",
+)
 @click.option("--json", "as_json", is_flag=True, help="emit machine-readable JSON")
 def anchor_prompt_cmd(
     spec_path: str | None,
@@ -136,6 +143,7 @@ def anchor_prompt_cmd(
     scene_preset: str | None,
     anchor_pose: str | None,
     use_standard_template: bool | None,
+    avatar_style: str | None,
     as_json: bool,
 ) -> None:
     """Emit deterministic Step 0 anchor-preparation routing, reference order, and fixed prompts."""
@@ -194,6 +202,7 @@ def anchor_prompt_cmd(
             use_relight_backdrop=use_relight,
             width=width,
             height=height,
+            avatar_style=(avatar_style or (spec.avatar_style if spec else "realistic")),  # type: ignore[arg-type]
         )
         if as_json:
             _emit(plan, 0)
@@ -375,12 +384,14 @@ def videos(
 @click.option("--reuse-anchor", default=None, type=click.Path(exists=True, dir_okay=False))
 @click.option("--engine", type=click.Choice(SUPPORTED_ENGINES), default=None)
 @click.option("--no-demo", is_flag=True)
+@click.option("--skip-adapter/--with-adapter", default=None, help="skip or force 25fps LiveTalking adapter export (default: auto-skipped when lip_sync_required=false)")
 def build(
     spec_path: str,
     output_dir: str | None,
     reuse_anchor: str | None,
     engine: str | None,
     no_demo: bool,
+    skip_adapter: bool | None,
 ) -> None:
     """Normalize, freeze anchor, seam-lock, verify ffprobe/keyframe specs, and export 25fps adapter."""
 
@@ -391,6 +402,7 @@ def build(
             reuse_anchor=reuse_anchor,
             make_demo=not no_demo,
             engine=engine,
+            skip_adapter=skip_adapter,
         )
         _emit(report, 0 if report.get("status") == "PASS" else 3)
 
@@ -427,17 +439,23 @@ def rebuild(
 @click.option("--pack-dir", required=True, type=click.Path(exists=True, file_okay=False))
 @click.option("--anchor", default=None, type=click.Path(exists=True, dir_okay=False))
 @click.option("--prefix", default=None)
-@click.option("--frames", default=None, type=int, help="expected master frames (auto-read from manifest.json or 96)")
+@click.option("--frames", default=None, type=int, help="expected fixed master frames (omit to auto-read per-state native/manifest lengths)")
+@click.option("--fps", default=None, type=float, help="expected master fps (omit to auto-read from manifest.json or clip stream)")
 @click.option("--width", default=None, type=int, help="expected video width (auto-read from manifest.json or 1080)")
 @click.option("--height", default=None, type=int, help="expected video height (auto-read from manifest.json or 1920)")
+@click.option("--avatar-style", type=click.Choice(["realistic", "stylized_3d"]), default=None, help="override avatar style (auto-read from manifest.json)")
+@click.option("--lip-mode", type=click.Choice(["auto", "closed_lips", "animated_talk"]), default=None, help="override lip mode (auto-read from manifest.json)")
 @click.option("--no-demo", is_flag=True)
 def verify(
     pack_dir: str,
     anchor: str | None,
     prefix: str | None,
     frames: int | None,
+    fps: float | None,
     width: int | None,
     height: int | None,
+    avatar_style: str | None,
+    lip_mode: str | None,
     no_demo: bool,
 ) -> None:
     """Run deterministic ffprobe hard-spec checks and 12-segment lossless splice keyframe verification."""
@@ -449,9 +467,12 @@ def verify(
             anchor_path=anchor,
             prefix=prefix,
             frames=frames,
+            fps=fps,
             width=width,
             height=height,
             make_demo=not no_demo,
+            avatar_style=avatar_style,
+            lip_mode=lip_mode,
         )
         _emit(report, 0 if report.get("status") == "PASS" else 3)
 
@@ -464,7 +485,7 @@ def verify(
 @click.option("--engine", type=click.Choice(SUPPORTED_ENGINES), default="musetalk")
 @click.option("--anchor", default=None, type=click.Path(exists=True, dir_okay=False))
 @click.option("--prefix", default=None)
-@click.option("--frames", default=None, type=int, help="25fps target frames (auto-computed from 24fps master, e.g. 96->100, 73->76)")
+@click.option("--frames", default=None, type=int, help="fixed 25fps target frames (omit to auto-compute per clip from each master's own frames & fps)")
 def export_adapter_cmd(
     pack_dir: str,
     avatar_id: str,
@@ -497,7 +518,7 @@ def export_adapter_cmd(
 @click.option("--avatar-id", required=True)
 @click.option("--engine", type=click.Choice(SUPPORTED_ENGINES), default=None)
 @click.option("--anchor", default=None, type=click.Path(exists=True, dir_okay=False))
-@click.option("--frames", default=None, type=int, help="expected 25fps adapter frames (auto-read from adapter_manifest.json or 100)")
+@click.option("--frames", default=None, type=int, help="expected fixed 25fps adapter frames (omit to auto-read per-state counts from adapter_manifest.json or clips)")
 @click.option("--width", default=None, type=int, help="expected adapter width (auto-read from adapter_manifest.json or anchor)")
 @click.option("--height", default=None, type=int, help="expected adapter height (auto-read from adapter_manifest.json or anchor)")
 def verify_adapter_cmd(

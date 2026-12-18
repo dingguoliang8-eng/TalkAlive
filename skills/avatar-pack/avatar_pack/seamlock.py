@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 
 from .errors import InputError
-from .media import DEFAULT_CRF, read_frames, write_frames
+from .media import DEFAULT_CRF, format_fps_ratio, normalize_fps_value, read_frames, video_info, write_frames
 
 
 DEFAULT_BLEND_FRAMES = 3
@@ -160,12 +160,18 @@ def seamlock_clip(
     blend_frames: int = DEFAULT_BLEND_FRAMES,
     max_color_shift: float = DEFAULT_MAX_COLOR_SHIFT,
     preset: str = "medium",
-    fps: int = 24,
+    fps: int | float | None = None,
     crf: int = DEFAULT_CRF,
 ) -> dict:
     anchor = cv2.imread(str(anchor_path), cv2.IMREAD_COLOR)
     if anchor is None:
         raise InputError(f"cannot read anchor: {anchor_path}")
+    resolved_fps: int | float
+    if fps is None:
+        src_info = video_info(src)
+        resolved_fps = normalize_fps_value(src_info.fps_num, src_info.fps_den, default=24)
+    else:
+        resolved_fps = fps
     frames = read_frames(src)
     locked = seamlock_frames(
         frames,
@@ -173,10 +179,11 @@ def seamlock_clip(
         blend_frames=blend_frames,
         max_color_shift=max_color_shift,
     )
-    path = write_frames(locked, out, fps=fps, preset=preset, crf=crf)
+    path = write_frames(locked, out, fps=resolved_fps, preset=preset, crf=crf)
     return {
         "path": str(path),
         "frames": len(locked),
+        "fps": format_fps_ratio(resolved_fps),
         "blend_frames": blend_frames,
         "crf": crf,
     }
