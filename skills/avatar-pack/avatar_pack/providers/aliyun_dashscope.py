@@ -84,6 +84,12 @@ def resolve_dashscope_endpoint(
     return DASHSCOPE_ENDPOINTS[region]
 
 
+def _master_path_for(out_file: Path) -> Path:
+    """Per-output 2K master path: ``anchors/anchor.png`` -> ``anchor_master.png`` (unchanged),
+    ``states/idle.png`` -> ``idle_master.png`` so multi-state runs never overwrite each other."""
+    return out_file.with_name(f"{out_file.stem}_master.png")
+
+
 def _normalize_image_file_lanczos(path: Path, width: int, height: int) -> None:
     img = cv2.imread(str(path), cv2.IMREAD_COLOR)
     if img is None:
@@ -454,7 +460,7 @@ class AliyunDashScopeProvider:
         background_preset: str = "",
         avatar_style: str = "realistic",
     ) -> dict[str, Any]:
-        target_path = out_file.with_name("anchor_master.png") if keep_master else out_file
+        target_path = _master_path_for(out_file) if keep_master else out_file
         deadline = asyncio.get_running_loop().time() + self.timeout_seconds
         polls = 0
         task_id = resumed_task_id
@@ -590,7 +596,7 @@ class AliyunDashScopeProvider:
             background_preset in {"hologram_pure_black", "hologram_dark"}
             or (background_preset == "studio_white" and framing == "full_body")
         ):
-            master_path = out_file.with_name("anchor_master.png")
+            master_path = _master_path_for(out_file)
             shutil.copy2(out_file, master_path)
             pp_meta = postprocess_hologram_anchor(
                 master_path,

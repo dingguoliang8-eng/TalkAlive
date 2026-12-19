@@ -279,6 +279,22 @@ def _render_runtime_placeholders(text: str, *, duration_s: int, resolution: str)
     return rendered
 
 
+_TRAILING_RETURN_CLAUSE_RE = re.compile(
+    r"[，,、；;]?\s*(?:随后|然后|最后|之后)\s*(?:平滑|顺滑|缓缓)?地?"
+    r"(?:(?:回到|落回|回落到|回落至|回归)(?:初始|原始|起始)?(?:站姿|姿态|姿势)|回正|收回)\s*$"
+)
+
+
+def _strip_trailing_return_clause(action: str) -> str:
+    """Drop a trailing "随后平滑回到初始站姿"-style clause from a core action.
+
+    The DashScope compilers already append their own timed return clause
+    (``{settle}前平滑回到初始站姿``), so keeping the scene's copy would repeat it.
+    """
+    stripped = _TRAILING_RETURN_CLAUSE_RE.sub("", action).rstrip("。，、；.,; ")
+    return stripped or action
+
+
 _CLOSED_LIPS_NEGATIVE_LOCK = (
     "open mouth, parted lips, talking, speaking, lip movement, jaw movement, "
     "teeth, toothy smile, grinning, laughing, yawning, shouting, "
@@ -385,7 +401,8 @@ def _compile_stylized_3d_video_prompt(
         action_en = str(vp.get("stylized_3d_core_action_en") or vp.get("core_action") or "").strip()
     elif isinstance(vp, str):
         action_zh = action_en = vp.strip()
-    action_zh = action_zh.rstrip("。，、；.,;") or "自然流畅的3D卡通角色动作"
+    action_zh = _strip_trailing_return_clause(action_zh.rstrip("。，、；.,;")) if action_zh else ""
+    action_zh = action_zh or "自然流畅的3D卡通角色动作"
     action_en = action_en.rstrip(".,;") or "natural lively 3D cartoon character gesture"
 
     dur_str = f"{duration_s:.2f}s"
@@ -529,7 +546,7 @@ def compile_video_prompt(
             core_action = str(vp.get("dashscope_core_action") or vp.get("core_action") or "").strip()
         elif isinstance(vp, str):
             core_action = vp.strip()
-        core_action = core_action.rstrip("。，、；.,;")
+        core_action = _strip_trailing_return_clause(core_action.rstrip("。，、；.,;"))
         dur_str = f"{duration_s:.2f}s"
         settle_str = f"{max(0.5, duration_s - 0.8):.2f}s"
         bg_zh, bg_neg_zh = _resolve_video_background_lock_zh(

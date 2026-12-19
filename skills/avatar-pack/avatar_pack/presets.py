@@ -28,7 +28,12 @@ PRESET_REGISTRY: dict[str, dict[str, Any]] = {
         ],
         "region": "cn",
         "duration": 4,
+        # `frames` is the normalized *master* length (4s x 24fps = 96), which is what ProjectSpec
+        # defaults to. wan2.7-i2v itself renders natively at 30fps (4s x 30fps = 120 frames); the
+        # pipeline resamples that raw clip down to the 24fps master, so the two numbers are not in conflict.
         "frames": 96,
+        "native_fps": 30,
+        "native_frames": 120,
         "resolution": "1080P",
         "review": True,
         "api_key_env": "DASHSCOPE_API_KEY",

@@ -181,8 +181,13 @@ async def download_public_file(
     deadline: float,
     provider_name: str = "provider",
     headers: dict[str, str] | None = None,
+    max_bytes: int | None = None,
 ) -> None:
-    """Atomically download a file from a validated public HTTPS URL."""
+    """Atomically download a file from a validated public HTTPS URL.
+
+    With ``max_bytes`` the body is counted while streaming and the download is aborted (partial
+    file removed) as soon as the limit is exceeded, instead of landing the whole payload first.
+    """
     out_file.parent.mkdir(parents=True, exist_ok=True)
     temp_path: Path | None = None
     try:
@@ -197,9 +202,15 @@ async def download_public_file(
                 raise RuntimeFailure(
                     format_http_error(provider_name, "download", response.status, body)
                 )
+            if max_bytes is not None and (response.content_length or 0) > max_bytes:
+                raise RuntimeFailure(f"{provider_name} download exceeds the {max_bytes} byte limit")
+            received = 0
             with NamedTemporaryFile(dir=out_file.parent, suffix=".part", delete=False) as partial:
                 temp_path = Path(partial.name)
                 async for chunk in response.content.iter_chunked(64 * 1024):
+                    received += len(chunk)
+                    if max_bytes is not None and received > max_bytes:
+                        raise RuntimeFailure(f"{provider_name} download exceeds the {max_bytes} byte limit")
                     partial.write(chunk)
                 if not partial.tell():
                     raise RuntimeFailure(f"{provider_name} download returned an empty file")

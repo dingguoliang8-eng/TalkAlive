@@ -1,0 +1,237 @@
+{
+  "schema": "scene-pack/v1",
+  "schema_version": "1.1",
+  "id": "stylized_3d",
+  "name_zh": "3D 卡通 / IP 角色",
+  "name_en": "Stylized 3D Cartoon / IP Character",
+  "description_zh": "第 3 套独立内置预设：面向 3D 卡通 / IP 角色的 9:16 竖幅 9 态场景包（与 showroom_presenter 状态集同构）。静态关键帧 idle 明确要求睁眼直视镜头，视频动作词才含「轻柔眨眼」；使用时请同时设置 avatar_style: stylized_3d。模板为纯色免版权占位图，不含任何真人形象。",
+  "description_en": "Third independent built-in preset: 9-state 9:16 vertical scene pack for 3D cartoon / IP characters (same state set as showroom_presenter). The static idle keyframe explicitly asks for open eyes looking into the camera, while only the video action mentions gentle blinking. Set avatar_style: stylized_3d together with it. The template is a royalty-free solid-colour placeholder with no real person.",
+  "standard_template": "standard_template.jpg",
+  "templates": {
+    "half_body": "standard_template.jpg",
+    "full_body": "standard_template.jpg"
+  },
+  "default_framing": "full_body",
+  "default_background": "hologram_pure_black",
+  "supported_backgrounds": [
+    "hologram_pure_black",
+    "hologram_dark",
+    "studio_light",
+    "studio_white",
+    "custom_background"
+  ],
+  "default_pose": "natural_hands",
+  "negative_prompt": "写实真人，真实皮肤，改变头身比，丢失配饰，删除护目镜，删除手环，删除手套，换脸，错字，裁头裁脚，水印，静态关键帧闭眼，半闭眼",
+  "negative_prompt_light_bg": "写实真人，真实皮肤，改变头身比，丢失配饰，删除护目镜，删除手环，删除手套，换脸，脏灰底，错字，裁头裁脚，水印，静态关键帧闭眼，半闭眼",
+  "poses": {
+    "natural_hands": {
+      "id": "natural_hands",
+      "label_zh": "自然垂手（默认）",
+      "label_en": "Natural Hands (Default)",
+      "prompt_2ref": "双图角色隔离参考重拍一张9:16竖幅3D卡通/IP角色定妆照：【图1】提供唯一的角色身份、造型、头身比、PBR材质与全部配饰（护目镜、手环、手套、服装印字等完整保留），严禁写实真人化；【图2】仅作构图与站姿参考。角色睁眼直视镜头，自然闭唇微笑，双臂自然垂放。",
+      "prompt_3ref": "三图分工参考重拍一张9:16竖幅3D卡通/IP角色定妆照：【图1仅定角色与配饰】100%保留原角色造型、头身比与PBR材质，严禁写实真人化；【图2仅定站姿与构图】；【图3仅定背景与光场】。角色睁眼直视镜头，自然闭唇微笑。"
+    }
+  },
+  "background_directives": {
+    "hologram_pure_black": {
+      "2ref": "【背景】纯黑 #000000 无缝虚空暗棚，无灰雾、无地板线。",
+      "3ref": "【图3仅定背景】切入图3的纯黑暗棚背景。"
+    },
+    "hologram_dark": {
+      "2ref": "【背景】深海军蓝径向暗角全息暗棚。",
+      "3ref": "【图3仅定背景】切入图3的深蓝暗棚背景。"
+    },
+    "studio_light": {
+      "2ref": "【背景】浅灰蓝至中性灰无缝渐变影棚。",
+      "3ref": "【图3仅定背景】切入图3的浅色影棚背景。"
+    },
+    "studio_white": {
+      "2ref": "【背景】干净均匀的纯白无缝影棚，脚底带极轻柔接触阴影。",
+      "3ref": "【图3仅定背景】切入图3的纯白影棚背景。"
+    },
+    "custom_background": {
+      "2ref": "【自定义背景融合】按指定背景的光向与色温统一布光，自然融合。",
+      "3ref": "【图3仅定背景】将角色自然融入图3固定背景。"
+    }
+  },
+  "states": [
+    {
+      "id": "idle",
+      "label_zh": "待机呼吸",
+      "label_en": "Breathing Idle",
+      "required": true,
+      "silent": true,
+      "image_prompt": "Same exact 3D cartoon character (identical head-to-body ratio, PBR materials, outfit and all accessories) and static background as the anchor. Eyes fully open and looking straight into the camera. Relaxed front-facing stance, wide-open eyes looking directly at the camera lens (no blink, no closed or squinting eyes), gentle closed-lip smile, both arms resting naturally at the sides.",
+      "video_prompt_5seg": {
+        "core_action": "gentle relaxed breathing and natural blinking, steady balanced stance, both arms resting naturally at the sides, friendly calm expression",
+        "dashscope_core_action": "自然舒缓呼吸与轻柔眨眼，身体重心保持稳定，双臂自然垂放于身侧，神态亲切放松",
+        "stylized_3d_core_action_en": "gentle relaxed breathing and natural blinking, steady balanced stance, both arms resting naturally at the sides, friendly calm expression",
+        "stylized_3d_core_action_zh": "自然舒缓呼吸与轻柔眨眼，身体重心保持稳定，双臂自然垂放于身侧，神态亲切放松"
+      },
+      "negative_prompt": "talking, open mouth, teeth, mid-clip blur, wristwatch, bracelet, ring, outfit change, looking away, camera motion, realistic human, photorealistic skin, closed eyes in static keyframe"
+    },
+    {
+      "id": "welcome",
+      "label_zh": "欢迎挥手",
+      "label_en": "Warm Welcome Wave",
+      "required": true,
+      "silent": false,
+      "image_prompt": "Same exact 3D cartoon character (identical head-to-body ratio, PBR materials, outfit and all accessories) and static background as the anchor. Eyes fully open and looking straight into the camera. Friendly closed-lip smile, character's right hand (viewer's left) raised to shoulder height in a waving greeting, hand clear of the face.",
+      "video_prompt_5seg": {
+        "core_action": "bright friendly eyes and a gentle nod while raising the character's right hand (viewer's left) to wave warmly toward the camera, keeping the hand well inside the frame safe margin and away from the face",
+        "dashscope_core_action": "眼神明亮亲切并轻轻颔首，同时抬起角色右手（画面左侧）向镜头活泼友善地挥手致意，手部保留在画幅安全区内、远离面部",
+        "stylized_3d_core_action_en": "bright friendly eyes and a gentle nod while raising the character's right hand (viewer's left) to wave warmly toward the camera, keeping the hand well inside the frame safe margin and away from the face",
+        "stylized_3d_core_action_zh": "眼神明亮亲切并轻轻颔首，同时抬起角色右手（画面左侧）向镜头活泼友善地挥手致意，手部保留在画幅安全区内、远离面部"
+      },
+      "negative_prompt": "wristwatch, smartwatch, bracelet, ring, talking, open mouth, teeth, hand covering mouth, mirrored arm, mid-clip blur, looking away, camera motion, realistic human, photorealistic skin"
+    },
+    {
+      "id": "thinking",
+      "label_zh": "专注思考",
+      "label_en": "Attentive Thinking",
+      "required": true,
+      "silent": true,
+      "image_prompt": "Same exact 3D cartoon character (identical head-to-body ratio, PBR materials, outfit and all accessories) and static background as the anchor. Eyes fully open and looking straight into the camera. Curious attentive expression, slight playful head tilt under 12 degrees, one hand raised near the chest in a soft thoughtful gesture away from the chin.",
+      "video_prompt_5seg": {
+        "core_action": "focused curious eyes, slight playful head tilt (under 12 degrees), one hand gently raised near the chest in a soft thoughtful gesture away from the chin and face",
+        "dashscope_core_action": "眼神专注思考，头部轻微向一侧歪斜（偏转角不超过12度），单手在胸前自然微抬做俏皮沉思手势并远离下巴与面部",
+        "stylized_3d_core_action_en": "focused curious eyes, slight playful head tilt (under 12 degrees), one hand gently raised near the chest in a soft thoughtful gesture away from the chin and face",
+        "stylized_3d_core_action_zh": "眼神专注思考，头部轻微向一侧歪斜（偏转角不超过12度），单手在胸前自然微抬做俏皮沉思手势并远离下巴与面部"
+      },
+      "negative_prompt": "wristwatch, bracelet, ring, hand on chin, hand covering mouth, open mouth, teeth, full profile, mid-clip blur, looking away, realistic human, photorealistic skin"
+    },
+    {
+      "id": "explain_base",
+      "label_zh": "基础讲解",
+      "label_en": "Steady Base Explain",
+      "required": true,
+      "silent": false,
+      "image_prompt": "Same exact 3D cartoon character (identical head-to-body ratio, PBR materials, outfit and all accessories) and static background as the anchor. Eyes fully open and looking straight into the camera. Calm conversational posture, both hands near the lower chest in a relaxed explaining gesture, lips gently closed.",
+      "video_prompt_5seg": {
+        "core_action": "engaged lively eyes, both hands gesturing smoothly and naturally in front of the chest/torso as if warmly explaining, arms staying comfortably inside the safe frame margins",
+        "dashscope_core_action": "眼神生动专注，双手在胸腹前自然舒展做轻快友好的讲解示意手势，手臂动作圆润不触碰画幅边缘",
+        "stylized_3d_core_action_en": "engaged lively eyes, both hands gesturing smoothly and naturally in front of the chest/torso as if warmly explaining, arms staying comfortably inside the safe frame margins",
+        "stylized_3d_core_action_zh": "眼神生动专注，双手在胸腹前自然舒展做轻快友好的讲解示意手势，手臂动作圆润不触碰画幅边缘"
+      },
+      "negative_prompt": "wristwatch, smartwatch, bracelet, ring, talking, open mouth, teeth, hand near face, mid-clip blur, looking away, camera motion, realistic human, photorealistic skin"
+    },
+    {
+      "id": "explain_left",
+      "label_zh": "指向画面左侧",
+      "label_en": "Guide Viewer Left",
+      "required": true,
+      "silent": false,
+      "image_prompt": "Same exact 3D cartoon character (identical head-to-body ratio, PBR materials, outfit and all accessories) and static background as the anchor. Eyes fully open and looking straight into the camera. Open presenting gesture toward the viewer's left with the character's right hand, hand fully inside the frame, lips gently closed.",
+      "video_prompt_5seg": {
+        "core_action": "direct eye contact, extending the character's right hand (viewer's left) gracefully to guide attention toward viewer's left, keeping the hand fully inside the safe frame margin",
+        "dashscope_core_action": "眼神直视镜头，伸出角色右手（画面左侧）在身体侧前方做生动友好的引导示意手势，手部完全保持在安全框内",
+        "stylized_3d_core_action_en": "direct eye contact, extending the character's right hand (viewer's left) gracefully to guide attention toward viewer's left, keeping the hand fully inside the safe frame margin",
+        "stylized_3d_core_action_zh": "眼神直视镜头，伸出角色右手（画面左侧）在身体侧前方做生动友好的引导示意手势，手部完全保持在安全框内"
+      },
+      "negative_prompt": "wristwatch, bracelet, ring, mirrored direction, open mouth, teeth, hand covering mouth, mid-clip blur, looking away, camera motion, realistic human, photorealistic skin"
+    },
+    {
+      "id": "explain_right",
+      "label_zh": "指向画面右侧",
+      "label_en": "Guide Viewer Right",
+      "required": true,
+      "silent": false,
+      "image_prompt": "Same exact 3D cartoon character (identical head-to-body ratio, PBR materials, outfit and all accessories) and static background as the anchor. Eyes fully open and looking straight into the camera. Open presenting gesture toward the viewer's right with the character's left hand, hand fully inside the frame, lips gently closed.",
+      "video_prompt_5seg": {
+        "core_action": "direct eye contact, extending the character's left hand (viewer's right) gracefully to guide attention toward viewer's right, keeping the hand fully inside the safe frame margin",
+        "dashscope_core_action": "眼神直视镜头，伸出角色左手（画面右侧）在身体侧前方做生动友好的引导示意手势，手部完全保持在安全框内",
+        "stylized_3d_core_action_en": "direct eye contact, extending the character's left hand (viewer's right) gracefully to guide attention toward viewer's right, keeping the hand fully inside the safe frame margin",
+        "stylized_3d_core_action_zh": "眼神直视镜头，伸出角色左手（画面右侧）在身体侧前方做生动友好的引导示意手势，手部完全保持在安全框内"
+      },
+      "negative_prompt": "wristwatch, bracelet, ring, mirrored direction, open mouth, teeth, hand covering mouth, mid-clip blur, looking away, camera motion, realistic human, photorealistic skin"
+    },
+    {
+      "id": "explain",
+      "label_zh": "强调讲解",
+      "label_en": "Emphatic Explain",
+      "required": true,
+      "silent": false,
+      "image_prompt": "Same exact 3D cartoon character (identical head-to-body ratio, PBR materials, outfit and all accessories) and static background as the anchor. Eyes fully open and looking straight into the camera. Expressive two-hand open presenting gesture at chest height, arms inside the safe margins, lips gently closed.",
+      "video_prompt_5seg": {
+        "core_action": "enthusiastic expressive eyes, both hands opening smoothly at chest height in a clear emphatic double-palm explaining gesture, staying within safe margins and away from the face",
+        "dashscope_core_action": "眼神投入充满活力，双手在胸前自然展开做清晰生动的双掌强调讲解手势，手臂保持在安全框内且远离面部",
+        "stylized_3d_core_action_en": "enthusiastic expressive eyes, both hands opening smoothly at chest height in a clear emphatic double-palm explaining gesture, staying within safe margins and away from the face",
+        "stylized_3d_core_action_zh": "眼神投入充满活力，双手在胸前自然展开做清晰生动的双掌强调讲解手势，手臂保持在安全框内且远离面部"
+      },
+      "negative_prompt": "wristwatch, smartwatch, bracelet, ring, talking, open mouth, teeth, hand covering mouth, mid-clip blur, looking away, camera motion, realistic human, photorealistic skin"
+    },
+    {
+      "id": "happy",
+      "label_zh": "开心微笑",
+      "label_en": "Happy Smile",
+      "required": true,
+      "silent": false,
+      "image_prompt": "Same exact 3D cartoon character (identical head-to-body ratio, PBR materials, outfit and all accessories) and static background as the anchor. Eyes fully open and looking straight into the camera. Warm joyful closed-lip smile with bright open eyes (eyes not squeezed shut), both hands in a lively welcoming gesture at chest level.",
+      "video_prompt_5seg": {
+        "core_action": "bright curving eyes radiating cheerful joy, shoulders lifting lightly, lively subtle welcoming gesture with both hands staying comfortably inside the safe margins",
+        "dashscope_core_action": "眉眼弯弯洋溢开心愉悦的神采，双肩轻盈微扬，双手在胸前或身侧做活泼欢快的微幅呼应手势",
+        "stylized_3d_core_action_en": "bright curving eyes radiating cheerful joy, shoulders lifting lightly, lively subtle welcoming gesture with both hands staying comfortably inside the safe margins",
+        "stylized_3d_core_action_zh": "眉眼弯弯洋溢开心愉悦的神采，双肩轻盈微扬，双手在胸前或身侧做活泼欢快的微幅呼应手势"
+      },
+      "negative_prompt": "toothy smile, open mouth, laughing jaw, talking, wristwatch, bracelet, mid-clip blur, looking away, camera motion, realistic human, photorealistic skin"
+    },
+    {
+      "id": "nod",
+      "label_zh": "点头认可",
+      "label_en": "Affirmative Nod",
+      "required": true,
+      "silent": false,
+      "image_prompt": "Same exact 3D cartoon character (identical head-to-body ratio, PBR materials, outfit and all accessories) and static background as the anchor. Eyes fully open and looking straight into the camera. Gentle friendly expression with head level, arms relaxed, lips gently closed.",
+      "video_prompt_5seg": {
+        "core_action": "two warm friendly nods with soft smooth vertical head motion, direct eye contact throughout, lively natural posture",
+        "dashscope_core_action": "轻快友善地点头两次，头部柔和上下俯仰，眼神始终直视镜头，姿态自然有活力",
+        "stylized_3d_core_action_en": "two warm friendly nods with soft smooth vertical head motion, direct eye contact throughout, lively natural posture",
+        "stylized_3d_core_action_zh": "轻快友善地点头两次，头部柔和上下俯仰，眼神始终直视镜头，姿态自然有活力"
+      },
+      "negative_prompt": "open mouth, teeth, talking, extreme head drop, wristwatch, bracelet, mid-clip blur, looking away, camera motion, realistic human, photorealistic skin"
+    }
+  ],
+  "emotion_routing": {
+    "neutral": [
+      "idle"
+    ],
+    "welcome": [
+      "welcome"
+    ],
+    "thinking": [
+      "thinking"
+    ],
+    "explain": [
+      "explain_base",
+      "explain_left",
+      "explain_right",
+      "explain"
+    ],
+    "happy": [
+      "happy"
+    ],
+    "nod": [
+      "nod"
+    ]
+  },
+  "splice_sequence": [
+    "idle",
+    "welcome",
+    "idle",
+    "thinking",
+    "idle",
+    "explain_base",
+    "explain_left",
+    "explain_right",
+    "explain",
+    "happy",
+    "nod",
+    "idle"
+  ],
+  "compliance": {
+    "template_source": "synthetic",
+    "template_license": "CC0 / royalty-free: solid-colour placeholder generated programmatically for TalkAlive; contains no third-party artwork",
+    "contains_real_person": false,
+    "notes": "Placeholder only. Stylized 3D anchors are generated from the user's own character; no real-person template is reused."
+  }
+}

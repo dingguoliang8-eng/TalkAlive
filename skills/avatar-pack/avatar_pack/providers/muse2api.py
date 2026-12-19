@@ -20,6 +20,7 @@ import base64
 import ipaddress
 import json
 import os
+import logging
 import re
 import uuid
 from dataclasses import dataclass
@@ -41,6 +42,8 @@ from ._http_safety import (
     format_http_error,
     sanitize_error_text,
 )
+
+logger = logging.getLogger(__name__)
 
 BASE_URL_ENV = "MUSE2API_BASE_URL"
 API_KEY_ENV = "MUSE2API_API_KEY"
@@ -89,6 +92,9 @@ def resolve_muse2api_endpoint(base_url: str | None, *, allow_local: bool = False
         port = parts.port
     except ValueError:
         raise InputError("muse2api base_url is not a valid URL") from None
+    # A fully-qualified trailing dot ("localhost.", "foo.localhost.") names the same host but would
+    # slip past the textual local-host checks below, so normalize it first.
+    host = (host or "").rstrip(".")
     if parts.scheme not in {"http", "https"} or not host:
         raise InputError("muse2api base_url must be an http(s) URL with a host")
     if parts.username is not None or parts.password is not None or parts.query or parts.fragment:
@@ -238,9 +244,12 @@ class Muse2ApiProvider:
         refs = [Path(r) for r in refs or []]
         if len(refs) > MAX_REFERENCE_IMAGES:
             raise InputError(f"muse2api accepts at most {MAX_REFERENCE_IMAGES} reference images")
+        # The gateway has no negative_prompt field: fold it into the prompt instead of dropping it.
+        negative = str(kwargs.get("negative_prompt") or "").strip()
+        full_prompt = f"{prompt.rstrip()}\n\nAvoid: {negative}" if negative else prompt
         payload: dict[str, Any] = {
             "model": str(kwargs.get("model") or self.image_model),
-            "prompt": prompt,
+            "prompt": full_prompt,
             "response_format": "url",
         }
         if refs:
@@ -256,6 +265,11 @@ class Muse2ApiProvider:
                 raise InputError("muse2api reference images exceed 24 MiB in total")
             payload["images"] = images
         return payload
+
+    @staticmethod
+    def _unsupported_params(kwargs: dict[str, Any]) -> list[str]:
+        """Caller hints the gateway cannot honour (never forwarded: no invented upstream fields)."""
+        return [key for key in ("size", "aspect_ratio") if kwargs.get(key) not in (None, "")]
 
     @staticmethod
     def _task_id(resp: dict[str, Any]) -> str:
@@ -295,8 +309,19 @@ class Muse2ApiProvider:
         payload = self.build_image_payload(prompt, refs, **kwargs)
         endpoint = self._endpoint()
         self._token()  # fail fast, before any network use
+        ignored = self._unsupported_params(kwargs)
+        if ignored:
+            logger.warning(
+                "muse2api ignores unsupported image parameter(s) %s; the gateway chooses the output size",
+                ", ".join(ignored),
+            )
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        return asyncio.run(self._generate_image(endpoint, payload["model"], body, out_file))
+        result = asyncio.run(self._generate_image(endpoint, payload["model"], body, out_file))
+        if ignored:
+            result["ignored_params"] = ignored
+        if str(kwargs.get("negative_prompt") or "").strip():
+            result["negative_prompt_merged"] = True
+        return result
 
     async def _generate_image(
         self, endpoint: _Endpoint, model: str, body: bytes, out_file: Path
@@ -389,11 +414,16 @@ class Muse2ApiProvider:
         with NamedTemporaryFile(dir=out_file.parent, suffix=".dl", delete=False) as tmp:
             raw_path = Path(tmp.name)
         try:
+            # The size limit is enforced while streaming, so an oversized body is cut off early.
             await download_public_file(
-                session, target, raw_path, deadline=deadline, provider_name=self.name, headers=self._headers()
+                session,
+                target,
+                raw_path,
+                deadline=deadline,
+                provider_name=self.name,
+                headers=self._headers(),
+                max_bytes=MAX_MEDIA_BYTES,
             )
-            if raw_path.stat().st_size > MAX_MEDIA_BYTES:
-                raise RuntimeFailure("muse2api media file is unexpectedly large")
             self._store_image(raw_path, out_file)
         finally:
             raw_path.unlink(missing_ok=True)
@@ -463,13 +493,24 @@ class Muse2ApiProvider:
             report["error"] = sanitize_error_text(f"{type(exc).__name__}: {exc}", max_len=200)
             return report
         report.update(probe)
-        report["ok"] = report["image_ready"] = bool(probe.get("reachable"))
+        report["image_ready"] = bool(probe.get("reachable")) and probe.get("auth_ok") is not False
+        report["ok"] = report["image_ready"]
+        if probe.get("auth_ok") is False:
+            report["error"] = (
+                f"gateway rejected the Bearer key from {self.api_key_env} "
+                f"(HTTP {probe.get('auth_status')}); check the key"
+            )
         return report
 
     async def _probe(self, endpoint: _Endpoint) -> dict[str, Any]:
+        """``/readyz`` only proves the gateway is up; ``/v1/models`` proves the Bearer key is accepted.
+
+        ``auth_ok`` is True (2xx), False (401/403: key rejected) or None (not verified, e.g. the
+        gateway has no ``/v1/models`` or it failed for another reason). Bodies and keys are never kept.
+        """
         deadline = asyncio.get_running_loop().time() + min(self.timeout_seconds, 30)
         session, resolver = self._session(endpoint)
-        result: dict[str, Any] = {"reachable": False, "probe": None, "status": None}
+        result: dict[str, Any] = {"reachable": False, "probe": None, "status": None, "auth_ok": None}
         try:
             async with asyncio.timeout_at(deadline), session:
                 for path in ("/readyz", "/v1/models"):
@@ -480,13 +521,24 @@ class Muse2ApiProvider:
                             allow_redirects=False,
                             timeout=self._timeout(deadline, 10.0),
                         ) as response:
-                            result.update({"probe": path, "status": response.status})
-                            if 200 <= response.status < 300:
-                                result["reachable"] = True
-                                return result
+                            status = response.status
                     except (aiohttp.ClientError, OSError) as exc:
                         result.update({"probe": path, "status": None, "error": type(exc).__name__})
                         break
+                    if path == "/readyz":
+                        result.update({"probe": path, "status": status})
+                        if 200 <= status < 300:
+                            result["reachable"] = True
+                            continue  # unauthenticated liveness is not enough: verify the key next
+                        continue  # readyz unavailable: fall back to /v1/models as the reachability probe
+                    # /v1/models: Bearer-authenticated
+                    result["auth_status"] = status
+                    if 200 <= status < 300:
+                        result["auth_ok"] = True
+                        if not result["reachable"]:
+                            result.update({"reachable": True, "probe": path, "status": status})
+                    elif status in (401, 403):
+                        result["auth_ok"] = False
         finally:
             if resolver is not None:
                 await resolver.close()
