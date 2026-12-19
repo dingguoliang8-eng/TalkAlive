@@ -99,10 +99,10 @@
       "is_heavy": false,
       "repeat_mode": "alternate_variants",
       "aliases": ["pitch", "explain"],
-      "image_prompt": "Same exact person, outfit, and static livestream background as the anchor. Natural conversational hand gesture at lower-chest height, palms relaxed, direct eye contact, lips gently closed.",
+      "image_prompt": "Same exact person, outfit, and static livestream background as the anchor. Natural open-palm hand gesture at lower-chest height, palms relaxed, direct eye contact, lips gently sealed in a closed-mouth smile, no visible teeth.",
       "video_prompt_5seg": {
-        "core_action": "Perform a natural, confident conversational explaining gesture with open relaxed hands at lower-chest height while maintaining steady direct eye contact, then smoothly return hands to anchor pose.",
-        "dashscope_core_action": "双手在胸下腹前做自然自信的口播讲解手势，眼神稳稳直视镜头，手部远离面部，随后平滑回到初始站姿"
+        "core_action": "Perform a natural, confident open-palm gesture with relaxed hands at lower-chest height while keeping lips sealed in a closed-mouth smile (no visible teeth) and maintaining steady direct eye contact, then smoothly return hands to anchor pose.",
+        "dashscope_core_action": "双手在胸下腹前做自然自信的开掌示意手势，全程双唇紧闭微笑、嘴部保持静止，眼神稳稳直视镜头，手部远离面部，随后平滑回到初始站姿"
       },
       "negative_prompt": "open mouth, talking, teeth, hand covering mouth or chin, holding props, camera movement"
     },
@@ -117,7 +117,7 @@
       "is_heavy": false,
       "repeat_mode": "alternate_variants",
       "aliases": [],
-      "image_prompt": "Same exact person, outfit, and static livestream background as the anchor. One hand raised gently to mid-chest in an emphasizing beat gesture, direct eye contact, lips gently closed.",
+      "image_prompt": "Same exact person, outfit, and static livestream background as the anchor. One hand raised gently to mid-chest in an emphasizing beat gesture, direct eye contact, lips gently sealed in a closed-mouth smile, no visible teeth.",
       "video_prompt_5seg": {
         "core_action": "Lift one hand smoothly to mid-chest height in a crisp emphasizing beat gesture with a subtle affirming nod to highlight key selling points, keeping hand well below chin, then return to anchor pose.",
         "dashscope_core_action": "单手平滑抬至胸口高度做利落的重点强调手势并配合轻微点头，手部严格低于下巴，随后平滑回到初始站姿"
@@ -137,8 +137,8 @@
       "aliases": ["cart", "link", "buy"],
       "image_prompt": "Same exact person, outfit, and static livestream background as the anchor. Extend one hand cleanly pointing toward the bottom-left corner of the frame (shopping cart area) while keeping head upright and eyes looking strictly straight into the camera, lips gently closed.",
       "video_prompt_5seg": {
-        "core_action": "Extend one hand smoothly to point clearly toward the bottom-left corner of the frame (livestream shopping cart area) with a crisp double-tap beat, while keeping head upright and gaze strictly locked straight into the camera (never look down at the corner), then smoothly return to anchor pose.",
-        "dashscope_core_action": "单手自然舒展指向画面左下角小黄车区域并轻点引导，同时头部端正、眼神严格直视镜头（不低头不偏视），随后平滑回到初始站姿"
+        "core_action": "Between 0.3s and 2.6s, raise and extend one hand with a clearly visible large-amplitude motion to point toward the bottom-left corner of the frame (livestream shopping cart area) with a crisp double-tap beat, while keeping head upright and gaze strictly locked straight into the camera (never look down at the corner), then smoothly return to anchor pose.",
+        "dashscope_core_action": "0.3s-2.6s内单手大幅度明显抬起并伸展指向画面左下角小黄车区域，轻点两下引导，在峰值位置短暂停留，同时头部端正、眼神严格直视镜头（不低头不偏视），双唇紧闭，随后平滑回到初始站姿"
       },
       "negative_prompt": "looking down, eyes looking away from camera, head turned down, open mouth, talking, teeth, hand covering face"
     },
@@ -155,8 +155,8 @@
       "aliases": ["display", "present"],
       "image_prompt": "Same exact person, outfit, and static livestream background as the anchor. Both open empty hands held gracefully at lower-chest height in a presenting/cradling showcase gesture, holding zero physical objects or props, direct eye contact, lips gently closed.",
       "video_prompt_5seg": {
-        "core_action": "Raise both empty open hands smoothly to lower-chest height in a graceful imaginary showcase cradling gesture (strictly empty hands, holding NO physical object, box, bottle, or phone), keeping hands well below chin and gaze locked on camera, then smoothly return to anchor pose.",
-        "dashscope_core_action": "双手在胸前下方自然张开做优雅的虚托展示手势，手中严禁出现任何实物道具或商品，手部远离下巴，眼神直视镜头，随后平滑回到初始站姿"
+        "core_action": "Between 0.3s and 2.6s, raise both empty open hands with clearly visible large-amplitude motion to lower-chest height and hold the peak briefly in a graceful imaginary showcase cradling gesture (strictly empty hands, holding NO physical object, box, bottle, or phone), keeping hands well below chin and gaze locked on camera, then smoothly return to anchor pose.",
+        "dashscope_core_action": "0.3s-2.6s内双手大幅度明显抬起至胸前下方自然张开，做优雅的虚托展示手势并在峰值位置短暂停留，手中严禁出现任何实物道具或商品，手部远离下巴，眼神直视镜头，双唇紧闭，随后平滑回到初始站姿"
       },
       "negative_prompt": "holding object, holding product, holding bottle, holding box, holding phone, physical prop, open mouth, talking, teeth, hand covering chin"
     },
@@ -189,10 +189,10 @@
       "is_heavy": true,
       "repeat_mode": "once_then_explain",
       "aliases": ["smile", "thanks", "celebrate"],
-      "image_prompt": "Same exact person, outfit, and static livestream background as the anchor. Bright joyful closed-lip smile, uplifting open-hand gesture at chest level away from face, direct eye contact.",
+      "image_prompt": "Same exact person, outfit, and static livestream background as the anchor. Bright joyful closed-mouth smile with lips gently sealed and no visible teeth (a soft smile, never a toothy grin), uplifting open-hand gesture at chest level away from face, direct eye contact.",
       "video_prompt_5seg": {
-        "core_action": "Brighten into a joyful warm closed-lip smile with a light celebratory open-hand lift at chest height (well away from mouth and chin), conveying excitement for livestream perks, then smoothly return to anchor pose.",
-        "dashscope_core_action": "露出明快喜悦的闭唇微笑，双手在胸前轻快微抬表达福利放送与感谢下单的喜悦，手部远离嘴唇下巴，随后平滑回到初始站姿"
+        "core_action": "Brighten into a joyful warm closed-lip smile (lips sealed, no visible teeth) and, between 0.3s and 2.6s, make a clearly visible celebratory open-hand lift at chest height, holding the peak briefly (well away from mouth and chin), conveying excitement for livestream perks, then smoothly return to anchor pose.",
+        "dashscope_core_action": "全程双唇紧闭、不露牙齿，呈现明快喜悦的闭嘴微笑；0.3s-2.6s内双手大幅度明显抬至胸前并轻快上扬，在峰值位置短暂停留，表达福利放送与感谢下单的喜悦，手部远离嘴唇下巴，随后平滑回到初始站姿"
       },
       "negative_prompt": "open mouth, laughing with teeth, talking, hand covering mouth or chin, camera movement"
     }

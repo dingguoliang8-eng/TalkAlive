@@ -399,14 +399,11 @@ class Pipeline:
                     "avatar_style": self.spec.avatar_style,
                     "force": force,
                 }
+                # Always thread the ledger so every provider call is recorded in state/jobs.json
+                # (duplicate-charge guard), not only the DashScope guided-anchor flow.
+                extra_img_kwargs.update({"jobs_ledger": self.jobs_ledger, "job_key": "image:anchor"})
                 if self.spec.uses_dashscope_anchor:
-                    extra_img_kwargs.update(
-                        {
-                            "qwen_anchor": True,
-                            "jobs_ledger": self.jobs_ledger,
-                            "job_key": "image:anchor",
-                        }
-                    )
+                    extra_img_kwargs["qwen_anchor"] = True
                 step_result = img_provider.generate_image(
                     plan["positive_prompt"],
                     refs,
@@ -568,6 +565,9 @@ class Pipeline:
                 state=state,
                 width=self.spec.width,
                 height=self.spec.height,
+                jobs_ledger=self.jobs_ledger,
+                job_key=f"image:{state}",
+                force=force,
             )
 
         report = {

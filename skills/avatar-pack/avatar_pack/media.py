@@ -903,10 +903,30 @@ def check_video_mouth_closure(
     b0 = m0_g[14:34, 20:76]
     a0 = cv2.cvtColor(m0, cv2.COLOR_BGR2LAB)[14:34, 20:76, 1].astype(np.float32)
 
+    # Tracking window. A nod moves the head *down*, so the downward range stays generous, but the
+    # tracked upper-face template may never drift far *above* its anchor position: a match up there
+    # is a decoy (hairline / brow / eye-band texture), and the mouth ROI derived from it would land
+    # on the eyes (white sclera => bright-teeth false positive).
     pad_x = int(0.45 * fw)
-    pad_y = int(0.45 * fh)
-    sx0, sy0 = max(0, ux0 - pad_x), max(0, uy0 - pad_y)
-    sx1, sy1 = min(w, ux1 + pad_x), min(h, uy1 + pad_y)
+    pad_down = int(0.45 * fh)
+    pad_up = int(0.12 * fh)
+    sx0, sy0 = max(0, ux0 - pad_x), max(0, uy0 - pad_up)
+    sx1, sy1 = min(w, ux1 + pad_x), min(h, uy1 + pad_down)
+    # Frame-to-frame continuity: search first around the previous accepted offset, then fall back to
+    # the full (asymmetric) window only when the local search cannot find a confident match.
+    local_rx = max(4, int(0.15 * fw))
+    local_ry = max(4, int(0.20 * fh))
+    prev_dx, prev_dy = 0, 0
+
+    def _match(x_lo: int, y_lo: int, x_hi: int, y_hi: int, gf: np.ndarray) -> tuple[float, int, int] | None:
+        x_lo, y_lo = max(sx0, x_lo), max(sy0, y_lo)
+        x_hi, y_hi = min(sx1, x_hi), min(sy1, y_hi)
+        search = gf[y_lo:y_hi, x_lo:x_hi]
+        if search.shape[0] < tpl.shape[0] or search.shape[1] < tpl.shape[1]:
+            return None
+        res = cv2.matchTemplate(search, tpl, cv2.TM_CCOEFF_NORMED)
+        _, max_val, _, max_loc = cv2.minMaxLoc(res)
+        return float(max_val), (x_lo + max_loc[0]) - ux0, (y_lo + max_loc[1]) - uy0
 
     step = max(1, total // max(1, sample_count))
     dark_ratios: list[float] = []
@@ -918,14 +938,20 @@ def check_video_mouth_closure(
     for idx in range(0, total, step):
         frame = decoded[idx]
         gf = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        search = gf[sy0:sy1, sx0:sx1]
-        if search.shape[0] < tpl.shape[0] or search.shape[1] < tpl.shape[1]:
+        best = _match(
+            ux0 + prev_dx - local_rx,
+            uy0 + prev_dy - local_ry,
+            ux1 + prev_dx + local_rx,
+            uy1 + prev_dy + local_ry,
+            gf,
+        )
+        if best is None or best[0] < 0.55:
+            best = _match(sx0, sy0, sx1, sy1, gf)
+        if best is None:
             continue
-        res = cv2.matchTemplate(search, tpl, cv2.TM_CCOEFF_NORMED)
-        _, max_val, _, max_loc = cv2.minMaxLoc(res)
-        corr = float(max_val)
-        dx = (sx0 + max_loc[0]) - ux0
-        dy = (sy0 + max_loc[1]) - uy0
+        corr, dx, dy = best
+        if corr >= 0.55:
+            prev_dx, prev_dy = dx, dy
         if corr < min_corr:
             min_corr = corr
         if abs(dy) > max_dy:
