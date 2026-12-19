@@ -648,6 +648,7 @@ def test_example_golden_presets_load_cleanly():
         "project.http_template.yaml",
         "project.local_import.yaml",
         "project.minimax_h3.yaml",
+        "project.muse2api.yaml",
         "project.wan_vace.yaml",
     }
     assert {p.name for p in yaml_files} == expected_names
@@ -678,6 +679,11 @@ def test_example_golden_presets_load_cleanly():
     assert mm.provider.kind == "minimax_h3"
     assert mm.provider.reference_mode == "first_last_frame"
     assert mm.provider.video_model == "MiniMax-H3"
+
+    muse = loaded["project.muse2api.yaml"]
+    assert muse.effective_image_provider_config.kind == "muse2api"
+    assert muse.effective_image_provider_config.image_model == "muse-image"
+    assert muse.video_provider is not None and muse.video_provider.kind == "local_import"
 
 
 def test_precheck_photo_checks_portrait_resolution_and_framing_reminder(tmp_path: Path):

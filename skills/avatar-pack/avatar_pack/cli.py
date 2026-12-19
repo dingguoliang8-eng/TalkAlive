@@ -23,11 +23,14 @@ from .pipeline import Pipeline
 from .precheck import precheck_anchor, precheck_photo, precheck_source_photo, precheck_state_image
 from .presets import list_presets
 from .prompts import build_anchor_prompt_plan, load_prompts
+from .scene_pack import init_scene_pack, validate_scene_pack
 from .scenes import (
     DEFAULT_ANCHOR_POSE,
     DEFAULT_SCENE_PRESET,
     SUPPORTED_ANCHOR_POSES,
     list_scene_presets,
+    load_scene_preset,
+    resolve_scene_ref,
 )
 from .spec import (
     BACKGROUND_PRESETS,
@@ -53,6 +56,14 @@ def _states(value: str | None) -> list[str] | None:
     return [item.strip() for item in value.split(",") if item.strip()]
 
 
+def _scene_default_background(scene_id: str) -> str:
+    try:
+        default = str(load_scene_preset(scene_id).get("default_background") or "")
+    except AvatarPackError:
+        return DEFAULT_BACKGROUND_PRESET
+    return default if default in BACKGROUND_PRESETS else DEFAULT_BACKGROUND_PRESET
+
+
 def _guard(fn):
     def wrapper(*args, **kwargs):
         try:
@@ -68,6 +79,17 @@ def _guard(fn):
     wrapper.__name__ = fn.__name__
     wrapper.__doc__ = fn.__doc__
     return wrapper
+
+
+def _scene_ref_callback(ctx: click.Context, param: click.Parameter, value: str | None) -> str | None:
+    """Resolve `--scene-preset` (built-in id, ~/.talkalive/scenes id or scene-pack directory) to a scene id."""
+    if value is None:
+        return None
+    try:
+        return resolve_scene_ref(value)
+    except AvatarPackError as exc:
+        _emit({"status": "FAIL", "error": str(exc), "details": exc.details}, exc.exit_code)
+        return None
 
 
 @click.group(context_settings={"help_option_names": ["-h", "--help"]})
@@ -116,7 +138,15 @@ def precheck(image: str, mode: str, state: str, skip_cv: bool, avatar_style: str
     help=f"Step 0 background preset when no background_image is provided (default: {DEFAULT_BACKGROUND_PRESET})",
 )
 @click.option("--anchor-mode", type=click.Choice(["auto", "upload", "generate"]), default=None, help="Step 0 routing mode (auto | upload | generate)")
-@click.option("--scene-preset", default=None, help=f"pluggable scene preset id (default in spec: {DEFAULT_SCENE_PRESET})")
+@click.option(
+    "--scene-preset",
+    default=None,
+    callback=_scene_ref_callback,
+    help=(
+        f"scene preset: built-in id, id under ~/.talkalive/scenes (or $TALKALIVE_SCENES_DIR), "
+        f"or a scene-pack/v1 directory path (default in spec: {DEFAULT_SCENE_PRESET})"
+    ),
+)
 @click.option("--anchor-pose", type=click.Choice(SUPPORTED_ANCHOR_POSES), default=None, help=f"standing pose tier for scene preset (default: {DEFAULT_ANCHOR_POSE})")
 @click.option(
     "--use-standard-template/--no-standard-template",
@@ -165,11 +195,13 @@ def anchor_prompt_cmd(
             else (str(spec.provider.anchor_image) if spec and spec.provider.anchor_image else None)
         )
         resolved_framing = framing or (spec.framing if spec else "half_body")
-        resolved_bg_preset = background_preset or (
-            spec.background_preset if spec else DEFAULT_BACKGROUND_PRESET
-        )
         resolved_requested_mode = anchor_mode or (spec.anchor_mode if spec else "auto")
         resolved_scene_preset = scene_preset or (spec.scene_preset if spec else DEFAULT_SCENE_PRESET)
+        # Without --background-preset: a spec keeps its own value (that is what the pipeline uses);
+        # standalone runs fall back to the scene's default_background (e.g. livestream_host -> studio_light).
+        resolved_bg_preset = background_preset or (
+            spec.background_preset if spec else _scene_default_background(resolved_scene_preset)
+        )
         resolved_anchor_pose = anchor_pose or (spec.anchor_pose if spec else DEFAULT_ANCHOR_POSE)
         if use_standard_template is not None:
             resolved_use_tpl = use_standard_template
@@ -262,12 +294,75 @@ def scenes_cmd(as_json: bool) -> None:
         for item in items:
             poses_str = ", ".join(p["id"] for p in item.get("poses") or [])
             lines.append(
-                f"- {item['id']} ({item['name_zh']} / {item['name_en']}) | "
+                f"- {item['id']} [{item['source']}] ({item['name_zh']} / {item['name_en']}) | "
                 f"default_framing={item['default_framing']} | "
                 f"default_bg={item['default_background']} | poses=[{poses_str}]"
             )
             lines.append(f"  template: {item['standard_template_path']}")
         click.echo("\n".join(lines))
+
+    _run()
+
+
+@main.group("scene")
+def scene_group() -> None:
+    """Custom scene-pack/v1 tools: `scene init` a blank pack, `scene validate` a directory."""
+
+
+@scene_group.command("validate")
+@click.argument("scene_dir", type=click.Path(file_okay=False))
+@click.option("--json", "as_json", is_flag=True, help="emit machine-readable JSON")
+def scene_validate_cmd(scene_dir: str, as_json: bool) -> None:
+    """Strictly validate a scene-pack/v1 directory (pure data: scene.json + images). Exit 2 on errors."""
+
+    @_guard
+    def _run():
+        report = validate_scene_pack(scene_dir)
+        exit_code = 0 if report["ok"] else 2
+        if as_json:
+            _emit({"status": "PASS" if report["ok"] else "FAIL", **report}, exit_code)
+            return
+        label = report["scene_id"] or "?"
+        lines = [f"{'PASS' if report['ok'] else 'FAIL'} scene-pack/v1: {label} ({report['path']})"]
+        if report["states"]:
+            lines.append(f"states: {', '.join(report['states'])}")
+        lines += [f"  ERROR: {item}" for item in report["errors"]]
+        lines += [f"  WARNING: {item}" for item in report["warnings"]]
+        click.echo("\n".join(lines))
+        if exit_code:
+            raise SystemExit(exit_code)
+
+    _run()
+
+
+@scene_group.command("init")
+@click.argument("target_dir", type=click.Path(file_okay=False))
+@click.option("--id", "scene_id", default=None, help="scene id (default: derived from the directory name)")
+@click.option("--json", "as_json", is_flag=True, help="emit machine-readable JSON")
+def scene_init_cmd(target_dir: str, scene_id: str | None, as_json: bool) -> None:
+    """Create a blank, immediately valid scene-pack/v1 directory to edit (refuses non-empty targets)."""
+
+    @_guard
+    def _run():
+        created = init_scene_pack(target_dir, scene_id)
+        report = validate_scene_pack(created["path"])
+        payload = {
+            "status": "PASS" if report["ok"] else "FAIL",
+            **created,
+            "errors": report["errors"],
+            "next": [
+                f"edit {created['path']}/scene.json and replace standard_template.jpg",
+                f"avatar-pack scene validate {created['path']}",
+                f"avatar-pack anchor-prompt --scene-preset {created['path']} --json",
+            ],
+        }
+        if as_json:
+            _emit(payload, 0 if report["ok"] else 2)
+            return
+        click.echo(f"created scene-pack/v1 '{created['scene_id']}' at {created['path']}")
+        click.echo("\n".join(f"  - {item}" for item in payload["next"]))
+        if not report["ok"]:
+            raise SystemExit(2)
 
     _run()
 
@@ -445,7 +540,7 @@ def rebuild(
 @click.option("--height", default=None, type=int, help="expected video height (auto-read from manifest.json or 1920)")
 @click.option("--avatar-style", type=click.Choice(["realistic", "stylized_3d"]), default=None, help="override avatar style (auto-read from manifest.json)")
 @click.option("--lip-mode", type=click.Choice(["auto", "closed_lips", "animated_talk"]), default=None, help="override lip mode (auto-read from manifest.json)")
-@click.option("--scene-preset", default=None, help="override scene preset for state order/splice (auto-read from manifest.json)")
+@click.option("--scene-preset", default=None, callback=_scene_ref_callback, help="override scene preset for state order/splice (auto-read from manifest.json)")
 @click.option("--no-demo", is_flag=True)
 def verify(
     pack_dir: str,
@@ -489,7 +584,7 @@ def verify(
 @click.option("--anchor", default=None, type=click.Path(exists=True, dir_okay=False))
 @click.option("--prefix", default=None)
 @click.option("--frames", default=None, type=int, help="fixed 25fps target frames (omit to auto-compute per clip from each master's own frames & fps)")
-@click.option("--scene-preset", default=None, help="override scene preset for state order/routing (auto-read from manifest.json)")
+@click.option("--scene-preset", default=None, callback=_scene_ref_callback, help="override scene preset for state order/routing (auto-read from manifest.json)")
 def export_adapter_cmd(
     pack_dir: str,
     avatar_id: str,
@@ -527,7 +622,7 @@ def export_adapter_cmd(
 @click.option("--frames", default=None, type=int, help="expected fixed 25fps adapter frames (omit to auto-read per-state counts from adapter_manifest.json or clips)")
 @click.option("--width", default=None, type=int, help="expected adapter width (auto-read from adapter_manifest.json or anchor)")
 @click.option("--height", default=None, type=int, help="expected adapter height (auto-read from adapter_manifest.json or anchor)")
-@click.option("--scene-preset", default=None, help="override scene preset for state order/routing/splice (auto-read from manifest)")
+@click.option("--scene-preset", default=None, callback=_scene_ref_callback, help="override scene preset for state order/routing/splice (auto-read from manifest)")
 def verify_adapter_cmd(
     pack_dir: str,
     avatar_id: str,

@@ -7,6 +7,7 @@ from .google_gflow import GoogleGFlowProvider
 from .http_template import HttpTemplateProvider
 from .local_import import LocalImportProvider
 from .minimax_h3 import MiniMaxH3Provider
+from .muse2api import Muse2ApiProvider
 from .registry import create_provider
 
 __all__ = [
@@ -17,5 +18,6 @@ __all__ = [
     "AliyunDashScopeProvider",
     "GoogleGeminiProvider",
     "GoogleGFlowProvider",
+    "Muse2ApiProvider",
     "create_provider",
 ]
