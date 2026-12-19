@@ -21,6 +21,42 @@ DEFAULT_ANCHOR_POSE = "natural_hands"
 DARK_TEMPLATE_BACKGROUNDS = frozenset({"hologram_pure_black", "hologram_dark"})
 
 _SCENE_ID_RE = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
+_STATE_ID_RE = re.compile(r"^[a-z][a-z0-9_]{1,31}$")
+
+DEFAULT_SCENE_STATE_ORDER: tuple[str, ...] = (
+    "idle",
+    "welcome",
+    "thinking",
+    "explain_base",
+    "explain_left",
+    "explain_right",
+    "explain",
+    "happy",
+    "nod",
+)
+DEFAULT_SCENE_SILENT_STATES: frozenset[str] = frozenset({"idle", "thinking"})
+DEFAULT_SCENE_EMOTION_ROUTING: dict[str, list[str]] = {
+    "neutral": ["idle"],
+    "welcome": ["welcome"],
+    "thinking": ["thinking"],
+    "explain": ["explain_base", "explain_left", "explain_right", "explain"],
+    "happy": ["happy"],
+    "nod": ["nod"],
+}
+DEFAULT_SCENE_SPLICE_SEQUENCE: tuple[str, ...] = (
+    "idle",
+    "welcome",
+    "idle",
+    "thinking",
+    "idle",
+    "explain_base",
+    "explain_left",
+    "explain_right",
+    "explain",
+    "happy",
+    "nod",
+    "idle",
+)
 
 
 def _validate_scene_id(scene_id: str) -> str:
@@ -71,6 +107,10 @@ def list_scene_presets(*, scenes_root: Path | None = None) -> list[dict[str, Any
                     if isinstance(pdata, dict)
                 ],
                 "standard_template_path": str(preset["standard_template_path"]),
+                "state_count": len(preset.get("states") or DEFAULT_SCENE_STATE_ORDER),
+                "states": [
+                    s["id"] for s in preset["states"]
+                ] if preset.get("states") else list(DEFAULT_SCENE_STATE_ORDER),
             }
         )
     return presets
@@ -87,6 +127,41 @@ def _safe_scene_file(scene_dir: Path, rel: str, *, scene_id: str) -> Path:
     if scene_dir not in resolved.parents:
         raise InputError(f"scene preset {scene_id!r} template path escapes scene dir: {rel!r}")
     return resolved
+
+
+def _validate_scene_states(raw_states: Any, *, scene_id: str) -> list[dict[str, Any]] | None:
+    """Validate optional `states` list in scene.json. Returns normalized list or None when omitted."""
+    if raw_states is None:
+        return None
+    if not isinstance(raw_states, list) or not raw_states:
+        raise InputError(f"scene preset {scene_id!r} 'states' must be a non-empty list")
+    seen: set[str] = set()
+    normalized: list[dict[str, Any]] = []
+    for idx, item in enumerate(raw_states):
+        if not isinstance(item, dict):
+            raise InputError(f"scene preset {scene_id!r} states[{idx}] must be a JSON object")
+        state_id = str(item.get("id") or "").strip()
+        if not _STATE_ID_RE.fullmatch(state_id):
+            raise InputError(
+                f"scene preset {scene_id!r} states[{idx}].id {state_id!r} must match ^[a-z][a-z0-9_]{{1,31}}$"
+            )
+        if state_id in seen:
+            raise InputError(f"scene preset {scene_id!r} contains duplicate state id {state_id!r}")
+        seen.add(state_id)
+        required = item.get("required", True)
+        if not isinstance(required, bool):
+            raise InputError(f"scene preset {scene_id!r} state {state_id!r} 'required' must be boolean")
+        silent = item.get("silent", state_id == "idle")
+        if not isinstance(silent, bool):
+            raise InputError(f"scene preset {scene_id!r} state {state_id!r} 'silent' must be boolean")
+        entry = dict(item)
+        entry["id"] = state_id
+        entry["required"] = required
+        entry["silent"] = silent
+        normalized.append(entry)
+    if "idle" not in seen:
+        raise InputError(f"scene preset {scene_id!r} 'states' must include an 'idle' state")
+    return normalized
 
 
 def _validate_templates_map(
@@ -176,11 +251,86 @@ def load_scene_preset(
         raise InputError(f"scene preset {sid!r} missing valid standard_template file: {tpl_rel!r}")
     _validate_templates_map(data.get("templates"), scene_dir, scene_id=sid, field_name="templates")
     _validate_templates_map(data.get("dark_templates"), scene_dir, scene_id=sid, field_name="dark_templates")
+    normalized_states = _validate_scene_states(data.get("states"), scene_id=sid)
 
     out = dict(data)
+    if normalized_states is not None:
+        out["states"] = normalized_states
     out["scene_dir"] = scene_dir
     out["standard_template_path"] = tpl_path
     return out
+
+
+def scene_states(
+    scene_id: str = DEFAULT_SCENE_PRESET,
+    *,
+    scenes_root: Path | None = None,
+) -> list[dict[str, Any]]:
+    """Return custom state definitions declared in scene.json, or [] when using default 9-state set."""
+    preset = load_scene_preset(scene_id, scenes_root=scenes_root)
+    return list(preset.get("states") or [])
+
+
+def scene_state_order(
+    scene_id: str = DEFAULT_SCENE_PRESET,
+    *,
+    scenes_root: Path | None = None,
+) -> list[str]:
+    """Return ordered state IDs for a scene preset (falls back to default 9-state STATE_ORDER)."""
+    custom = scene_states(scene_id, scenes_root=scenes_root)
+    if custom:
+        return [s["id"] for s in custom]
+    return list(DEFAULT_SCENE_STATE_ORDER)
+
+
+def scene_silent_states(
+    scene_id: str = DEFAULT_SCENE_PRESET,
+    *,
+    scenes_root: Path | None = None,
+) -> frozenset[str]:
+    """Return silent state IDs for a scene preset (falls back to default {'idle', 'thinking'})."""
+    custom = scene_states(scene_id, scenes_root=scenes_root)
+    if custom:
+        return frozenset(s["id"] for s in custom if s.get("silent"))
+    return DEFAULT_SCENE_SILENT_STATES
+
+
+def scene_emotion_routing(
+    scene_id: str = DEFAULT_SCENE_PRESET,
+    *,
+    scenes_root: Path | None = None,
+) -> dict[str, list[str]]:
+    """Return emotion->state_ids routing map for a scene preset."""
+    preset = load_scene_preset(scene_id, scenes_root=scenes_root)
+    routing = preset.get("emotion_routing")
+    if isinstance(routing, dict) and routing:
+        return {str(k): [str(s) for s in v] for k, v in routing.items() if isinstance(v, list) and v}
+    custom = preset.get("states")
+    if custom:
+        out: dict[str, list[str]] = {}
+        for item in custom:
+            sid = item["id"]
+            emo_key = "neutral" if sid == "idle" else sid
+            out[emo_key] = [sid]
+        return out
+    return {k: list(v) for k, v in DEFAULT_SCENE_EMOTION_ROUTING.items()}
+
+
+def scene_splice_sequence(
+    scene_id: str = DEFAULT_SCENE_PRESET,
+    *,
+    scenes_root: Path | None = None,
+) -> list[str]:
+    """Return splice preview sequence for a scene preset."""
+    preset = load_scene_preset(scene_id, scenes_root=scenes_root)
+    seq = preset.get("splice_sequence")
+    if isinstance(seq, list) and seq:
+        return [str(s) for s in seq]
+    custom = preset.get("states")
+    if custom:
+        ids = [s["id"] for s in custom]
+        return ["idle", *[s for s in ids if s != "idle"], "idle"]
+    return list(DEFAULT_SCENE_SPLICE_SEQUENCE)
 
 
 def resolve_standard_template(

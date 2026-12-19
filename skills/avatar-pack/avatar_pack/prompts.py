@@ -7,7 +7,13 @@ from typing import Any, Literal
 
 from .dashscope_anchor import generation_parameters, portrait_recipe, uses_studio_relight_backdrop
 from .errors import InputError
-from .scenes import DEFAULT_ANCHOR_POSE, DEFAULT_SCENE_PRESET, render_scene_anchor_prompt
+from .scenes import (
+    DEFAULT_ANCHOR_POSE,
+    DEFAULT_SCENE_PRESET,
+    render_scene_anchor_prompt,
+    scene_silent_states,
+    scene_states,
+)
 from .spec import BACKGROUND_PRESETS, DEFAULT_BACKGROUND_PRESET, SILENT_STATES, STATE_ORDER
 
 DEFAULT_PROMPT_PATH = Path(__file__).with_name("resources") / "prompts_9states.json"
@@ -166,34 +172,57 @@ def _default_prompts() -> dict:
     }
 
 
-def load_prompts(path: str | Path | None = None) -> dict:
+def load_prompts(
+    path: str | Path | None = None,
+    *,
+    scene_preset: str | None = None,
+    scenes_root: Path | None = None,
+) -> dict:
     path = Path(path) if path else DEFAULT_PROMPT_PATH
     if not path.is_file():
-        return _default_prompts()
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except Exception as exc:
-        raise InputError(f"cannot parse prompt template {path}: {exc}") from exc
-    if not isinstance(data, dict):
-        raise InputError(f"invalid prompt template: {path}")
-    raw_states = data.get("states")
-    if isinstance(raw_states, list):
-        data["states"] = {
-            str(item["id"]): item
-            for item in raw_states
-            if isinstance(item, dict) and item.get("id")
-        }
-    base = _default_prompts()
-    base.update({k: v for k, v in data.items() if k not in {"states", "anchor"}})
-    if isinstance(data.get("anchor"), dict):
-        merged_anchor = dict(base.get("anchor", {}))
-        merged_anchor.update(data["anchor"])
-        base["anchor"] = merged_anchor
-    for state in STATE_ORDER:
-        merged = dict(base["states"].get(state, {}))
-        merged.update((data.get("states") or {}).get(state, {}))
-        base["states"][state] = merged
-    base["_path"] = str(path)
+        base = _default_prompts()
+    else:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            raise InputError(f"cannot parse prompt template {path}: {exc}") from exc
+        if not isinstance(data, dict):
+            raise InputError(f"invalid prompt template: {path}")
+        raw_states = data.get("states")
+        if isinstance(raw_states, list):
+            data["states"] = {
+                str(item["id"]): item
+                for item in raw_states
+                if isinstance(item, dict) and item.get("id")
+            }
+        base = _default_prompts()
+        base.update({k: v for k, v in data.items() if k not in {"states", "anchor"}})
+        if isinstance(data.get("anchor"), dict):
+            merged_anchor = dict(base.get("anchor", {}))
+            merged_anchor.update(data["anchor"])
+            base["anchor"] = merged_anchor
+        for state in STATE_ORDER:
+            merged = dict(base["states"].get(state, {}))
+            merged.update((data.get("states") or {}).get(state, {}))
+            base["states"][state] = merged
+        base["_path"] = str(path)
+
+    if scene_preset:
+        try:
+            custom_states = scene_states(scene_preset, scenes_root=scenes_root)
+        except InputError:
+            custom_states = []
+        if custom_states:
+            base["scene_preset"] = scene_preset
+            base["state_order"] = [s["id"] for s in custom_states]
+            base["silent_states"] = sorted(scene_silent_states(scene_preset, scenes_root=scenes_root))
+            for item in custom_states:
+                sid = item["id"]
+                merged = dict(base["states"].get(sid, {}))
+                merged.setdefault("id", sid)
+                merged.setdefault("label", item.get("label_en") or item.get("label_zh") or sid)
+                merged.update(item)
+                base["states"][sid] = merged
     return base
 
 
@@ -343,7 +372,8 @@ def _compile_stylized_3d_video_prompt(
 ) -> tuple[str, str]:
     """Compile (positive_prompt, negative_prompt) for `stylized_3d` 3D cartoon / IP mode."""
     effective_lip_mode = "animated_talk" if lip_mode == "auto" else lip_mode
-    is_silent = state in SILENT_STATES
+    silent_set = set(prompts.get("silent_states", SILENT_STATES))
+    is_silent = state in silent_set
     animated_talk = effective_lip_mode == "animated_talk" and not is_silent
 
     item = prompts["states"][state]

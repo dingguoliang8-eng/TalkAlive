@@ -1,0 +1,243 @@
+{
+  "schema_version": "1.1",
+  "id": "livestream_host",
+  "name_zh": "24/7 直播 / 虚拟主播",
+  "name_en": "24/7 Livestream Host",
+  "description_zh": "面向电商直播间与 24/7 虚拟主播的 9:16 竖幅半身场景预设包，内置 8 态直播专属动作清单（含指左下角小黄车、胸前虚托展示、胸前比心等口型安全手势）。",
+  "description_en": "9:16 vertical half-body scene preset for 24/7 e-commerce livestreaming and virtual hosts, bundling 8 livestream-specific lip-sync-safe states including point_cart, showcase, and heart.",
+  "standard_template": "standard_template.jpg",
+  "templates": {
+    "half_body": "standard_template.jpg",
+    "full_body": "standard_template.jpg"
+  },
+  "default_framing": "half_body",
+  "default_background": "studio_light",
+  "supported_backgrounds": [
+    "studio_light",
+    "studio_white",
+    "hologram_pure_black",
+    "hologram_dark",
+    "custom_background"
+  ],
+  "default_pose": "natural_hands",
+  "negative_prompt": "混入图2五官，混入图2性别，混入图2发型，混入图2衣服，换脸，串脸，串衣；手挡嘴唇，手挡下巴，手持实物道具，拿手机，拿商品，低头看左下角，眼神偏离镜头，张嘴，露齿；底边裁切手部，多余手指，手表，手链，错字，裁头，水印",
+  "negative_prompt_light_bg": "混入图2五官，混入图2性别，混入图2发型，混入图2衣服，换脸，串脸，串衣；手挡嘴唇，手挡下巴，手持实物道具，拿手机，拿商品，低头看左下角，眼神偏离镜头，张嘴，露齿；底边裁切手部，多余手指，手表，手链，错字，裁头，水印",
+  "poses": {
+    "natural_hands": {
+      "id": "natural_hands",
+      "label_zh": "直播自然站姿（默认）",
+      "label_en": "Livestream Natural Stance (Default)",
+      "description_zh": "面向直播镜头的七分身/半身自然站姿，双肩舒展、双手自然入画且远离口鼻区域",
+      "description_en": "Camera-facing half-body livestream stance with relaxed shoulders and both hands cleanly in frame away from mouth and chin.",
+      "prompt_2ref": "双图严格角色隔离参考重拍一张9:16竖幅商用直播虚拟主播半身定妆照：【图1】提供唯一的人物身份、容貌骨相、真实性别、发型、眼镜框型与全套穿搭，严禁套用图2的任何五官、性别、发型或衣物；保持自然闭唇微笑、眼神直视镜头、裸露手腕无手表手链饰物。【图2】仅作为专业直播间柔和立体布光与9:16居中半身构图比例的参考：头顶留白约7%-9%，原生人脸宽度≥384px，双臂自然垂放微离躯干、双手五指自然舒展完整入画。【背景与直播间柔光】采用干净高级的浅灰蓝至中性灰无缝柔光摄影棚渐变背景，5600K中性冷白3:1柔和立体主光加发丝轮廓光，皮肤自然细腻不塑料磨皮。",
+      "prompt_3ref": "三图分工参考重拍一张9:16竖幅商用直播虚拟主播半身定妆照：【图1仅定人物与衣着】100%保留图1唯一人物的真实性别、五官骨相、发型、眼镜框型与原服装，裸手腕无饰物，正视镜头自然闭唇零露齿。【图2仅定半身直播构图与自然体态】采用85mm平视中景构图，头顶留白7%-9%，原生人脸宽度≥384px，双臂自然舒展、双手完整入画。【图3仅定自定义直播间背景与环境光】将人物自然无缝融入图3的固定背景场景中，顺应图3光向与色温统一布光，绝无抠图贴纸感或白边。"
+    }
+  },
+  "background_directives": {
+    "hologram_pure_black": {
+      "2ref": "【背景与纯黑暗棚重打光】背景锁定为绝对均匀纯黑虚空 #000000（无白墙、无灰雾、无白边描边），采用5600K中性冷白3:1立体侧光主光配合柔和轮廓光。",
+      "3ref": "【图3仅定纯黑暗棚背景与立体光场】完全切入图3的绝对纯黑无缝暗棚虚空 #000000，保持5600K中性冷白3:1立体侧光光场。"
+    },
+    "hologram_dark": {
+      "2ref": "【背景与深蓝暗棚重打光】替换为深海军蓝径向暗角无接缝暗棚，5600K中性冷白3:1立体侧光主光。",
+      "3ref": "【图3仅定深蓝暗棚背景与立体光场】完全切入图3的深海军蓝径向暗角无接缝暗棚，保持5600K立体光场。"
+    },
+    "studio_white": {
+      "2ref": "【背景与纯白商业棚拍布光】采用干净均匀的高级纯白无缝商业影棚背景，面部柔和精致商业光。",
+      "3ref": "【背景与纯白商业棚拍布光】采用干净均匀的高级纯白无缝商业影棚背景，面部柔和精致商业光。"
+    },
+    "custom_background": {
+      "2ref": "【自定义直播间背景融合】按指定直播间背景的光向与色温重新为人物布光，自然无缝融合，绝无抠图贴纸感。",
+      "3ref": "【图3仅定自定义直播间背景与环境光】将人物自然无缝融入图3的固定直播间背景中，统一光向与色温，绝无白边。"
+    }
+  },
+  "states": [
+    {
+      "id": "idle",
+      "label_zh": "直播待机",
+      "label_en": "Livestream Idle",
+      "description_zh": "自然呼吸微笑待机，眼神直视镜头，准备随时接话互动",
+      "description_en": "Natural breathing idle with a gentle closed-lip smile and direct eye contact.",
+      "required": true,
+      "silent": true,
+      "is_heavy": false,
+      "repeat_mode": "loop_idle",
+      "aliases": ["neutral", "calm"],
+      "image_prompt": "Same exact person, outfit, and static livestream background as the anchor. Relaxed front-facing stance, gentle closed-lip smile, direct eye contact, hands relaxed at sides away from face.",
+      "video_prompt_5seg": {
+        "core_action": "Subtle natural breathing and 1-2 gentle eye blinks while maintaining direct eye contact and a calm closed-lip smile; shoulders and hands stay relaxed in the exact anchor pose.",
+        "dashscope_core_action": "自然轻微呼吸与1至2次轻柔眨眼，眼神直视镜头保持温和闭唇微笑，双肩与双手平稳保持初始站姿"
+      },
+      "negative_prompt": "open mouth, talking, teeth, hand near face, camera movement, background drift"
+    },
+    {
+      "id": "welcome",
+      "label_zh": "欢迎进播",
+      "label_en": "Welcome Viewers",
+      "description_zh": "热情挥手欢迎新进直播间的观众或开场问候",
+      "description_en": "Warmly wave to welcome new viewers entering the livestream.",
+      "required": true,
+      "silent": false,
+      "is_heavy": true,
+      "repeat_mode": "once_then_explain",
+      "aliases": ["greet", "greeting"],
+      "image_prompt": "Same exact person, outfit, and static livestream background as the anchor. Warm friendly wave with right hand at chest-to-shoulder height, well away from mouth and chin, lips gently closed, direct eye contact.",
+      "video_prompt_5seg": {
+        "core_action": "Raise right hand to shoulder side (well away from mouth and chin) for a warm welcoming wave to new livestream viewers, slight cheerful head tilt, then smoothly lower hand back to anchor stance.",
+        "dashscope_core_action": "右手自然抬至肩侧（远离嘴唇与下巴）热情挥手欢迎新进直播间观众，面带亲和闭唇微笑，随后平滑落回初始站姿"
+      },
+      "negative_prompt": "open mouth, talking, teeth, hand covering mouth or chin, camera movement"
+    },
+    {
+      "id": "pitch_a",
+      "label_zh": "口播讲解 A",
+      "label_en": "Product Pitch A",
+      "description_zh": "日常口播讲解卖点与参数（基础自然手势，高频主力）",
+      "description_en": "Everyday product pitch gesture with natural low-chest open palm movement.",
+      "required": true,
+      "silent": false,
+      "is_heavy": false,
+      "repeat_mode": "alternate_variants",
+      "aliases": ["pitch", "explain"],
+      "image_prompt": "Same exact person, outfit, and static livestream background as the anchor. Natural conversational hand gesture at lower-chest height, palms relaxed, direct eye contact, lips gently closed.",
+      "video_prompt_5seg": {
+        "core_action": "Perform a natural, confident conversational explaining gesture with open relaxed hands at lower-chest height while maintaining steady direct eye contact, then smoothly return hands to anchor pose.",
+        "dashscope_core_action": "双手在胸下腹前做自然自信的口播讲解手势，眼神稳稳直视镜头，手部远离面部，随后平滑回到初始站姿"
+      },
+      "negative_prompt": "open mouth, talking, teeth, hand covering mouth or chin, holding props, camera movement"
+    },
+    {
+      "id": "pitch_b",
+      "label_zh": "口播讲解 B",
+      "label_en": "Product Pitch B",
+      "description_zh": "进阶卖点强调与节奏变化（单手轻抬配合微微点头）",
+      "description_en": "Emphasized product pitch variant with one-hand beat gesture and subtle nod.",
+      "required": true,
+      "silent": false,
+      "is_heavy": false,
+      "repeat_mode": "alternate_variants",
+      "aliases": [],
+      "image_prompt": "Same exact person, outfit, and static livestream background as the anchor. One hand raised gently to mid-chest in an emphasizing beat gesture, direct eye contact, lips gently closed.",
+      "video_prompt_5seg": {
+        "core_action": "Lift one hand smoothly to mid-chest height in a crisp emphasizing beat gesture with a subtle affirming nod to highlight key selling points, keeping hand well below chin, then return to anchor pose.",
+        "dashscope_core_action": "单手平滑抬至胸口高度做利落的重点强调手势并配合轻微点头，手部严格低于下巴，随后平滑回到初始站姿"
+      },
+      "negative_prompt": "open mouth, talking, teeth, hand covering mouth or chin, holding props, camera movement"
+    },
+    {
+      "id": "point_cart",
+      "label_zh": "指左下角小黄车",
+      "label_en": "Point to Cart",
+      "description_zh": "引导点击左下角购物车/链接（指左下角且眼神严格直视镜头）",
+      "description_en": "Point toward the bottom-left shopping cart icon while maintaining strict direct eye contact with the camera.",
+      "required": true,
+      "silent": false,
+      "is_heavy": true,
+      "repeat_mode": "once_then_explain",
+      "aliases": ["cart", "link", "buy"],
+      "image_prompt": "Same exact person, outfit, and static livestream background as the anchor. Extend one hand cleanly pointing toward the bottom-left corner of the frame (shopping cart area) while keeping head upright and eyes looking strictly straight into the camera, lips gently closed.",
+      "video_prompt_5seg": {
+        "core_action": "Extend one hand smoothly to point clearly toward the bottom-left corner of the frame (livestream shopping cart area) with a crisp double-tap beat, while keeping head upright and gaze strictly locked straight into the camera (never look down at the corner), then smoothly return to anchor pose.",
+        "dashscope_core_action": "单手自然舒展指向画面左下角小黄车区域并轻点引导，同时头部端正、眼神严格直视镜头（不低头不偏视），随后平滑回到初始站姿"
+      },
+      "negative_prompt": "looking down, eyes looking away from camera, head turned down, open mouth, talking, teeth, hand covering face"
+    },
+    {
+      "id": "showcase",
+      "label_zh": "胸前虚托展示",
+      "label_en": "Empty-Hand Showcase",
+      "description_zh": "胸前虚托展示产品位（双手虚托，严禁凭空拿任何实物道具）",
+      "description_en": "Present an imaginary product space in front of the chest with open empty hands (strictly no physical props).",
+      "required": true,
+      "silent": false,
+      "is_heavy": false,
+      "repeat_mode": "once_then_explain",
+      "aliases": ["display", "present"],
+      "image_prompt": "Same exact person, outfit, and static livestream background as the anchor. Both open empty hands held gracefully at lower-chest height in a presenting/cradling showcase gesture, holding zero physical objects or props, direct eye contact, lips gently closed.",
+      "video_prompt_5seg": {
+        "core_action": "Raise both empty open hands smoothly to lower-chest height in a graceful imaginary showcase cradling gesture (strictly empty hands, holding NO physical object, box, bottle, or phone), keeping hands well below chin and gaze locked on camera, then smoothly return to anchor pose.",
+        "dashscope_core_action": "双手在胸前下方自然张开做优雅的虚托展示手势，手中严禁出现任何实物道具或商品，手部远离下巴，眼神直视镜头，随后平滑回到初始站姿"
+      },
+      "negative_prompt": "holding object, holding product, holding bottle, holding box, holding phone, physical prop, open mouth, talking, teeth, hand covering chin"
+    },
+    {
+      "id": "heart",
+      "label_zh": "胸前比心",
+      "label_en": "Chest Heart Gesture",
+      "description_zh": "胸前比心感谢粉丝支持（手部保持在胸口，严禁遮挡嘴唇和下巴）",
+      "description_en": "Form a friendly heart gesture at chest level to thank viewers, strictly keeping hands below the chin and never blocking lips.",
+      "required": true,
+      "silent": false,
+      "is_heavy": true,
+      "repeat_mode": "once_then_explain",
+      "aliases": ["love", "thanks_heart"],
+      "image_prompt": "Same exact person, outfit, and static livestream background as the anchor. Both hands forming a clean friendly heart gesture strictly at mid-chest level, well below the chin and never blocking the lips or mouth, warm closed-lip smile, direct eye contact.",
+      "video_prompt_5seg": {
+        "core_action": "Bring both hands together strictly at mid-chest height to form a warm, clean heart gesture toward the camera (hands MUST stay well below the chin and NEVER cover or touch the lips, mouth, or jaw), paired with a warm closed-lip smile and direct eye contact, then smoothly lower hands back to anchor pose.",
+        "dashscope_core_action": "双手在胸口位置做出干净亲切的比心互动手势，手部严格保持在胸前高度、严禁抬高遮挡嘴唇和下巴，保持闭唇微笑直视镜头，随后平滑落回初始站姿"
+      },
+      "negative_prompt": "hand covering mouth, hand covering lips, hand covering chin, hand near face, open mouth, talking, teeth, deformed fingers"
+    },
+    {
+      "id": "happy",
+      "label_zh": "开心欢呼",
+      "label_en": "Happy / Celebrate",
+      "description_zh": "开心微笑、福利放送、感谢下单或庆祝互动",
+      "description_en": "Bright cheerful smile and celebratory gesture for giveaways or order thanks.",
+      "required": true,
+      "silent": false,
+      "is_heavy": true,
+      "repeat_mode": "once_then_explain",
+      "aliases": ["smile", "thanks", "celebrate"],
+      "image_prompt": "Same exact person, outfit, and static livestream background as the anchor. Bright joyful closed-lip smile, uplifting open-hand gesture at chest level away from face, direct eye contact.",
+      "video_prompt_5seg": {
+        "core_action": "Brighten into a joyful warm closed-lip smile with a light celebratory open-hand lift at chest height (well away from mouth and chin), conveying excitement for livestream perks, then smoothly return to anchor pose.",
+        "dashscope_core_action": "露出明快喜悦的闭唇微笑，双手在胸前轻快微抬表达福利放送与感谢下单的喜悦，手部远离嘴唇下巴，随后平滑回到初始站姿"
+      },
+      "negative_prompt": "open mouth, laughing with teeth, talking, hand covering mouth or chin, camera movement"
+    }
+  ],
+  "emotion_routing": {
+    "neutral": ["idle"],
+    "welcome": ["welcome"],
+    "pitch": ["pitch_a", "pitch_b"],
+    "point_cart": ["point_cart"],
+    "showcase": ["showcase"],
+    "heart": ["heart"],
+    "happy": ["happy"]
+  },
+  "splice_sequence": [
+    "idle",
+    "welcome",
+    "idle",
+    "pitch_a",
+    "pitch_b",
+    "point_cart",
+    "showcase",
+    "heart",
+    "happy",
+    "idle"
+  ],
+  "keyword_rules": [
+    {
+      "pattern": "(左下角|小黄车|购物车|链接|一号链接|拍下|下单|去拍|cart|link)",
+      "emo": "point_cart"
+    },
+    {
+      "pattern": "(比心|爱你|感谢关注|点点关注|灯牌|么么哒|heart|love)",
+      "emo": "heart"
+    },
+    {
+      "pattern": "(展示|看细节|材质|质地|给大家看|外观|showcase|look at)",
+      "emo": "showcase"
+    },
+    {
+      "pattern": "(欢迎|新进|大家好|直播间|welcome|hello)",
+      "emo": "welcome"
+    },
+    {
+      "pattern": "(开心|太划算|福利|秒杀|恭喜|谢谢支持|happy|great)",
+      "emo": "happy"
+    }
+  ]
+}

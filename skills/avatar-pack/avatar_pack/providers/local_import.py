@@ -28,12 +28,15 @@ class LocalImportProvider:
         anchor_image: Path | None = None,
         video_map: dict[str, Path] | None = None,
         image_map: dict[str, Path] | None = None,
+        states: list[str] | None = None,
     ) -> None:
         self.character_id = character_id
         self.import_dir = Path(import_dir).expanduser().resolve() if import_dir else None
         self.anchor_image = Path(anchor_image).expanduser().resolve() if anchor_image else None
         self.video_map = {k: Path(v).expanduser().resolve() for k, v in (video_map or {}).items()}
         self.image_map = {k: Path(v).expanduser().resolve() for k, v in (image_map or {}).items()}
+        self.states = list(states) if states else list(STATE_ORDER)
+        self.action_states = [s for s in self.states if s != "idle"]
 
     def find_local_video(self, state: str) -> Path | None:
         if state in self.video_map:
@@ -109,7 +112,7 @@ class LocalImportProvider:
         # Fallback: extract frame from matching local video (or first available video for anchor)
         vid = self.find_local_video(state)
         if vid is None and state == "anchor":
-            for candidate_state in STATE_ORDER:
+            for candidate_state in self.states:
                 vid = self.find_local_video(candidate_state)
                 if vid is not None:
                     break
@@ -170,8 +173,8 @@ class LocalImportProvider:
         }
 
     def doctor(self) -> dict[str, Any]:
-        found_videos = [s for s in STATE_ORDER if self.find_local_video(s) is not None]
-        missing_actions = [s for s in ACTION_STATES if s not in found_videos]
+        found_videos = [s for s in self.states if self.find_local_video(s) is not None]
+        missing_actions = [s for s in self.action_states if s not in found_videos]
         has_dynamic_idle = "idle" in found_videos
         warnings = [] if has_dynamic_idle else [SYNTH_IDLE_FALLBACK_WARNING]
         return {
