@@ -27,7 +27,7 @@ from runtime.providers.bootstrap import build_registries
 from runtime.providers.lipsync.base import LipSyncSession
 from runtime.providers.lipsync.livetalking import LiveTalkingOfferTimeout, LiveTalkingSessionGone
 from runtime.providers.llm.openai_compat import OpenAICompatLLM
-from runtime.providers.tts.edge_tts import EdgeTTSProvider
+from runtime.providers.tts.edge_tts import EdgeTTSProvider, select_edge_voice
 from runtime.registry import RuntimeRegistries
 
 
@@ -58,6 +58,61 @@ class RuntimeConfigUpdate(BaseModel):
 class TTSPreviewRequest(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
     voice: str | None = None
+
+
+class FallbackChatRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+    lang: str | None = None
+
+
+def _match_fixed_fallback_reply(text: str, lang: str = "zh") -> tuple[str, str]:
+    """Deterministic bilingual Q&A fallback when no LLM API key is configured."""
+    low = text.strip().lower()
+    is_en = _normalize_lang(lang) == "en"
+    if not is_en and not any("\u4e00" <= ch <= "\u9fff" for ch in text) and any("a" <= ch <= "z" for ch in low):
+        is_en = True
+
+    if any(k in low for k in ("部署", "安装", "docker", "cpu", "deploy", "install")):
+        return (
+            "explain",
+            "Run TalkAlive on CPU with zero GPU: docker compose --profile mock up. Enable sensevoice_local for zh/en ASR and edge_tts for TTS."
+            if is_en
+            else "无需显卡即可在 CPU 上一键启动：docker compose --profile mock up。本地语音支持 sensevoice_local 中英文识别与 edge_tts 语音合成。",
+        )
+    if any(k in low for k in ("llm", "byok", "key", "配置", "ollama", "deepseek", "openai")):
+        return (
+            "nod",
+            "Configure OpenAI, DeepSeek, OpenRouter, or local Ollama via POST /api/v1/config or the Settings dialog. Fixed replies are used until then."
+            if is_en
+            else "可通过右上角设置或 POST /api/v1/config 动态配置 OpenAI、DeepSeek、OpenRouter 或本地 Ollama；未配置时自动使用内置固定回答兜底。",
+        )
+    if any(k in low for k in ("时间", "几点", "time", "clock")):
+        return (
+            "thinking",
+            "I can check the local clock via the built-in get_current_time tool once you connect an LLM, or try the One-Click Rehearsal."
+            if is_en
+            else "接入 LLM 后可调用内置 get_current_time 工具查询实时时间；也可直接点击「一键演练」体验完整工具调用流程。",
+        )
+    if any(k in low for k in ("你好", "hi", "hello", "欢迎", "welcome")):
+        return (
+            "welcome",
+            "Hello! Welcome to TalkAlive. No LLM key is configured yet, so I am responding with built-in bilingual scripts."
+            if is_en
+            else "你好！欢迎体验 TalkAlive。当前未配置 LLM Key，正在使用内置中英文固定剧本兜底。",
+        )
+    if any(k in low for k in ("谢谢", "棒", "开心", "great", "thanks", "happy", "awesome")):
+        return (
+            "happy",
+            "Glad you like it! You can switch between Record (half-duplex) and Call (continuous barge-in) voice modes anytime."
+            if is_en
+            else "很开心帮到你！可以随时切换「录音」半双工或「连接」持续通话打断模式体验中英文语音对话。",
+        )
+    return (
+        "explain",
+        "TalkAlive decouples 9-state motion choreography from lip-sync. Add an LLM key anytime in Settings to switch from fixed replies to live chat."
+        if is_en
+        else "TalkAlive 将 9 态动作编排与底层口型推流解耦，支持 CPU 免显卡体验与中英文语音。在右上角配置 LLM 后即可从固定回答切换为自由对话。",
+    )
 
 
 @dataclass
@@ -687,12 +742,28 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
         tts = state.registries.create_tts(tts_name)
         if isinstance(tts, EdgeTTSProvider):
             try:
-                mp3_bytes = await tts.synthesize_mp3(body.text, voice=body.voice)
+                resolved_voice = body.voice or select_edge_voice(body.text, tts.default_voice)
+                mp3_bytes = await tts.synthesize_mp3(body.text, voice=resolved_voice)
                 if mp3_bytes:
                     return Response(content=mp3_bytes, media_type="audio/mpeg")
             except Exception as exc:
                 raise HTTPException(502, f"Edge-TTS synthesis failed: {exc}") from exc
         return Response(status_code=204)
+
+    @app.post("/api/v1/chat/fallback")
+    async def chat_fallback(body: FallbackChatRequest) -> dict[str, Any]:
+        lang = _normalize_lang(body.lang)
+        emo, reply = _match_fixed_fallback_reply(body.text, lang=lang)
+        avatar_id = state.profile.avatar_id_for(emo) or state.profile.idle_avatar_id
+        return {
+            "ok": True,
+            "mode": "fixed_fallback",
+            "has_llm_key": state.llm.is_configured,
+            "emo": emo,
+            "avatar_id": avatar_id,
+            "text": reply,
+            "tagged_text": f"[emo:{emo}] {reply}",
+        }
 
     @app.post("/api/v1/demo/rehearsal")
     async def demo_rehearsal_http(session_id: str | None = None, lang: str = "zh") -> dict[str, Any]:
