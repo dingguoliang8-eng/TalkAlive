@@ -37,7 +37,11 @@ from .prompts import (
     state_video_prompt,
 )
 from .providers import LocalImportProvider, create_provider
-from .scenes import resolve_standard_template
+from .scenes import (
+    resolve_standard_template,
+    scene_emotion_routing,
+    scene_splice_sequence,
+)
 from .seamlock import DEFAULT_BLEND_FRAMES, seamlock_clip
 from .spec import ACTION_STATES, SYNTH_IDLE_FALLBACK_WARNING, ProjectSpec, ProviderConfig, STATE_ORDER
 from .verify import verify_pack
@@ -70,7 +74,9 @@ class Pipeline:
         self.qa_dir = self.pack_dir / "qa"
         self.adapter_dir = self.pack_dir / "adapters" / "livetalking"
         self.state_dir = self.pack_dir / "state"
-        self.prompts = load_prompts()
+        self.state_order = list(spec.states)
+        self.action_states = [s for s in self.state_order if s != "idle"]
+        self.prompts = load_prompts(scene_preset=spec.scene_preset)
         self.provider = create_provider(spec)
         self._image_provider = (
             create_provider(spec, config_override=spec.image_provider)
@@ -483,8 +489,8 @@ class Pipeline:
         Pass `generate_state_images=True` (or `anchor_only=False`) to also generate per-state keyframes.
         """
         self.ensure_dirs()
-        selected = only_states or list(STATE_ORDER)
-        unknown = [s for s in selected if s not in STATE_ORDER]
+        selected = only_states or list(self.state_order)
+        unknown = [s for s in selected if s not in self.state_order]
         if unknown:
             raise InputError(f"unknown states: {unknown}")
 
@@ -599,13 +605,13 @@ class Pipeline:
             target_states = list(only_states)
         elif isinstance(vid_provider, LocalImportProvider):
             if vid_cfg.use_imported_idle and vid_provider.find_local_video("idle") is not None:
-                target_states = list(STATE_ORDER)
+                target_states = list(self.state_order)
             else:
-                target_states = list(ACTION_STATES)
+                target_states = list(self.action_states)
         else:
             # Prefer generating a real dynamic idle clip by default for cloud/API providers.
-            target_states = list(STATE_ORDER) if vid_cfg.use_imported_idle else list(ACTION_STATES)
-        unknown = [s for s in target_states if s not in STATE_ORDER]
+            target_states = list(self.state_order) if vid_cfg.use_imported_idle else list(self.action_states)
+        unknown = [s for s in target_states if s not in self.state_order]
         if unknown:
             raise InputError(f"unknown states: {unknown}")
 
@@ -837,7 +843,7 @@ class Pipeline:
     def _stage_raw_inputs_if_local(self) -> None:
         if not isinstance(self.provider, LocalImportProvider):
             return
-        for state in STATE_ORDER:
+        for state in self.state_order:
             if state == "idle" and not self.spec.provider.use_imported_idle:
                 continue
             if self._find_raw_clip(state) is None and self.provider.find_local_video(state) is not None:
@@ -878,15 +884,16 @@ class Pipeline:
         if master_fps is not None:
             resolved_master_fps = master_fps
         else:
-            probe_src = raw_idle or self._find_raw_clip(ACTION_STATES[0])
+            first_action = self.action_states[0] if self.action_states else self.state_order[0]
+            probe_src = raw_idle or self._find_raw_clip(first_action)
             if probe_src is not None:
                 pinfo = video_info(probe_src)
                 resolved_master_fps = normalize_fps_value(pinfo.fps_num, pinfo.fps_den, default=24)
             else:
                 resolved_master_fps = 30 if self.spec.avatar_style == "stylized_3d" else 24
 
-        # 1. Normalize 8 action clips (plus real dynamic idle when provided)
-        for state in ACTION_STATES:
+        # 1. Normalize action clips (plus real dynamic idle when provided)
+        for state in self.action_states:
             raw_clip = self._find_raw_clip(state)
             if raw_clip is None:
                 raise InputError(f"missing raw action video for state={state}: {self.raw_dir / f'{state}.mp4'}")
@@ -960,13 +967,13 @@ class Pipeline:
             anchor_report = extract_common_anchor(
                 self.normalized_dir,
                 common_anchor,
-                states=ACTION_STATES,
+                states=self.action_states,
                 report_out=self.qa_dir / "anchor_report.json",
                 skip_face_check=True,
             )
 
         if anchor_method in {"explicit_anchor", "stage0_anchor"}:
-            norm_clips = [self.normalized_dir / f"{s}.mp4" for s in ACTION_STATES]
+            norm_clips = [self.normalized_dir / f"{s}.mp4" for s in self.action_states]
             if use_dynamic_idle:
                 norm_clips.insert(0, self.normalized_dir / "idle.mp4")
             anchor_report["video_domain_alignment"] = align_anchor_to_video_domain(
@@ -987,7 +994,8 @@ class Pipeline:
         else:
             synth_frames = master_frames
             if synth_frames is None:
-                first_norm = self.normalized_dir / f"{ACTION_STATES[0]}.mp4"
+                first_action = self.action_states[0] if self.action_states else self.state_order[0]
+                first_norm = self.normalized_dir / f"{first_action}.mp4"
                 if first_norm.is_file():
                     synth_frames = max(2, video_info(first_norm).nb_frames)
                 else:
@@ -1002,8 +1010,8 @@ class Pipeline:
                 skip_face_check=True,
             )
 
-        # 4. Seam-lock all 8 action clips to common_anchor.png
-        for state in ACTION_STATES:
+        # 4. Seam-lock all action clips to common_anchor.png
+        for state in self.action_states:
             seamlock_clip(
                 self.normalized_dir / f"{state}.mp4",
                 common_anchor,
@@ -1014,6 +1022,13 @@ class Pipeline:
             )
 
         # 5. Deterministic ffprobe spec + lossless splice keyframe verification
+        try:
+            resolved_routing = scene_emotion_routing(self.spec.scene_preset)
+            resolved_splice = scene_splice_sequence(self.spec.scene_preset)
+        except InputError:
+            resolved_routing = None
+            resolved_splice = None
+
         qa_report = verify_pack(
             self.pack_dir,
             anchor_path=common_anchor,
@@ -1028,6 +1043,9 @@ class Pipeline:
             avatar_style=self.spec.avatar_style,
             lip_mode=self.spec.effective_lip_mode,
             prefer_manifest_counts=False,
+            scene_preset=self.spec.scene_preset,
+            states_order=self.state_order,
+            splice_sequence=resolved_splice,
         )
 
         # 6. Export & verify 25fps LiveTalking adapter (skipped by default when lip_sync_required is False)
@@ -1046,6 +1064,9 @@ class Pipeline:
                 prefix=char_id,
                 frames_count=target_adapter_frames,
                 preset=preset,
+                scene_preset=self.spec.scene_preset,
+                states_order=self.state_order,
+                emotion_routing=resolved_routing,
             )
             adapter_verify = verify_adapter(
                 self.pack_dir,
@@ -1056,6 +1077,10 @@ class Pipeline:
                 width=target_width,
                 height=target_height,
                 preset=preset,
+                scene_preset=self.spec.scene_preset,
+                states_order=self.state_order,
+                emotion_routing=resolved_routing,
+                splice_sequence=resolved_splice,
             )
             adapter_ok = adapter_verify.get("status") == "PASS"
             adapter_status = adapter_verify.get("status")
@@ -1074,6 +1099,9 @@ class Pipeline:
             avatar_style=self.spec.avatar_style,
             lip_mode=self.spec.effective_lip_mode,
             lip_sync_required=self.spec.lip_sync_required,
+            scene_preset=self.spec.scene_preset,
+            states_order=self.state_order,
+            emotion_routing=resolved_routing,
         )
 
         result = {
@@ -1124,7 +1152,7 @@ class Pipeline:
         common_anchor = self.anchors / "common_anchor.png"
         if not common_anchor.is_file():
             raise InputError(f"cannot rebuild without frozen common anchor: {common_anchor}")
-        unknown = [s for s in only_states if s not in STATE_ORDER]
+        unknown = [s for s in only_states if s not in self.state_order]
         if unknown:
             raise InputError(f"unknown states: {unknown}")
 
@@ -1143,7 +1171,7 @@ class Pipeline:
             resolved_master_fps = master_fps
         else:
             probe_src = None
-            for st in STATE_ORDER:
+            for st in self.state_order:
                 existing = self.clips_dir / f"{char_id}_{st}.mp4"
                 if existing.is_file():
                     probe_src = existing
@@ -1212,6 +1240,12 @@ class Pipeline:
         )
         idle_source = "raw_dynamic" if use_dynamic_idle else "synth_idle_fallback"
         rebuild_warnings: list[str] = [] if use_dynamic_idle else [SYNTH_IDLE_FALLBACK_WARNING]
+        try:
+            resolved_routing = scene_emotion_routing(self.spec.scene_preset)
+            resolved_splice = scene_splice_sequence(self.spec.scene_preset)
+        except InputError:
+            resolved_routing = None
+            resolved_splice = None
         qa_report = verify_pack(
             self.pack_dir,
             anchor_path=common_anchor,
@@ -1225,6 +1259,9 @@ class Pipeline:
             avatar_style=self.spec.avatar_style,
             lip_mode=self.spec.effective_lip_mode,
             prefer_manifest_counts=False,
+            scene_preset=self.spec.scene_preset,
+            states_order=self.state_order,
+            splice_sequence=resolved_splice,
         )
         if should_skip_adapter:
             adapter_manifest = None
@@ -1241,6 +1278,9 @@ class Pipeline:
                 prefix=char_id,
                 frames_count=target_adapter_frames,
                 preset=preset,
+                scene_preset=self.spec.scene_preset,
+                states_order=self.state_order,
+                emotion_routing=resolved_routing,
             )
             adapter_verify = verify_adapter(
                 self.pack_dir,
@@ -1251,6 +1291,10 @@ class Pipeline:
                 width=target_width,
                 height=target_height,
                 preset=preset,
+                scene_preset=self.spec.scene_preset,
+                states_order=self.state_order,
+                emotion_routing=resolved_routing,
+                splice_sequence=resolved_splice,
             )
             adapter_ok = adapter_verify.get("status") == "PASS"
             adapter_status = adapter_verify["status"]
@@ -1267,6 +1311,9 @@ class Pipeline:
             avatar_style=self.spec.avatar_style,
             lip_mode=self.spec.effective_lip_mode,
             lip_sync_required=self.spec.lip_sync_required,
+            scene_preset=self.spec.scene_preset,
+            states_order=self.state_order,
+            emotion_routing=resolved_routing,
         )
         if qa_report.get("status") != "PASS" or not adapter_ok:
             raise QAFailure("rebuild QA failed", details={"qa": qa_report, "adapter": adapter_verify})

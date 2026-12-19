@@ -445,6 +445,7 @@ def rebuild(
 @click.option("--height", default=None, type=int, help="expected video height (auto-read from manifest.json or 1920)")
 @click.option("--avatar-style", type=click.Choice(["realistic", "stylized_3d"]), default=None, help="override avatar style (auto-read from manifest.json)")
 @click.option("--lip-mode", type=click.Choice(["auto", "closed_lips", "animated_talk"]), default=None, help="override lip mode (auto-read from manifest.json)")
+@click.option("--scene-preset", default=None, help="override scene preset for state order/splice (auto-read from manifest.json)")
 @click.option("--no-demo", is_flag=True)
 def verify(
     pack_dir: str,
@@ -456,9 +457,10 @@ def verify(
     height: int | None,
     avatar_style: str | None,
     lip_mode: str | None,
+    scene_preset: str | None,
     no_demo: bool,
 ) -> None:
-    """Run deterministic ffprobe hard-spec checks and 12-segment lossless splice keyframe verification."""
+    """Run deterministic ffprobe hard-spec checks and lossless splice keyframe verification."""
 
     @_guard
     def _run():
@@ -473,6 +475,7 @@ def verify(
             make_demo=not no_demo,
             avatar_style=avatar_style,
             lip_mode=lip_mode,
+            scene_preset=scene_preset,
         )
         _emit(report, 0 if report.get("status") == "PASS" else 3)
 
@@ -486,6 +489,7 @@ def verify(
 @click.option("--anchor", default=None, type=click.Path(exists=True, dir_okay=False))
 @click.option("--prefix", default=None)
 @click.option("--frames", default=None, type=int, help="fixed 25fps target frames (omit to auto-compute per clip from each master's own frames & fps)")
+@click.option("--scene-preset", default=None, help="override scene preset for state order/routing (auto-read from manifest.json)")
 def export_adapter_cmd(
     pack_dir: str,
     avatar_id: str,
@@ -493,6 +497,7 @@ def export_adapter_cmd(
     anchor: str | None,
     prefix: str | None,
     frames: int | None,
+    scene_preset: str | None,
 ) -> None:
     """Export 25fps LiveTalking adapter clips and emotion routing fragment."""
 
@@ -507,6 +512,7 @@ def export_adapter_cmd(
             anchor_path=anchor,
             prefix=prefix or avatar_id,
             frames_count=frames,
+            scene_preset=scene_preset,
         )
         _emit(report, 0)
 
@@ -521,6 +527,7 @@ def export_adapter_cmd(
 @click.option("--frames", default=None, type=int, help="expected fixed 25fps adapter frames (omit to auto-read per-state counts from adapter_manifest.json or clips)")
 @click.option("--width", default=None, type=int, help="expected adapter width (auto-read from adapter_manifest.json or anchor)")
 @click.option("--height", default=None, type=int, help="expected adapter height (auto-read from adapter_manifest.json or anchor)")
+@click.option("--scene-preset", default=None, help="override scene preset for state order/routing/splice (auto-read from manifest)")
 def verify_adapter_cmd(
     pack_dir: str,
     avatar_id: str,
@@ -529,6 +536,7 @@ def verify_adapter_cmd(
     frames: int | None,
     width: int | None,
     height: int | None,
+    scene_preset: str | None,
 ) -> None:
     """Verify 25fps adapter clips, splice, fragment routing, and SHA-256."""
 
@@ -542,6 +550,7 @@ def verify_adapter_cmd(
             frames=frames,
             width=width,
             height=height,
+            scene_preset=scene_preset,
         )
         _emit(report, 0 if report.get("status") == "PASS" else 3)
 

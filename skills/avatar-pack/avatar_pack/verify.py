@@ -19,6 +19,7 @@ from .media import (
     sha256_file,
     video_info,
 )
+from .scenes import DEFAULT_SCENE_PRESET, scene_splice_sequence, scene_state_order
 from .spec import SPLICE_SEQUENCE, STATE_ORDER, SYNTH_IDLE_FALLBACK_WARNING
 from .vision import contact_sheet
 
@@ -132,6 +133,65 @@ def _codec_checks(
     }
 
 
+def _resolve_verify_states(
+    manifest_data: dict[str, Any],
+    *,
+    scene_preset: str | None = None,
+    states_order: list[str] | None = None,
+    splice_sequence: list[str] | None = None,
+) -> tuple[str | None, list[str], list[str]]:
+    raw_manifest_scene = manifest_data.get("scene_preset")
+    resolved_scene = (
+        scene_preset
+        if scene_preset
+        else (str(raw_manifest_scene) if isinstance(raw_manifest_scene, str) and raw_manifest_scene.strip() else None)
+    )
+
+    if states_order:
+        resolved_states = list(states_order)
+    elif scene_preset:
+        try:
+            resolved_states = scene_state_order(scene_preset)
+        except InputError:
+            resolved_states = list(STATE_ORDER)
+    elif isinstance(manifest_data.get("states"), list) and manifest_data["states"]:
+        manifest_ids = [
+            str(item["state_id"])
+            for item in manifest_data["states"]
+            if isinstance(item, dict) and item.get("state_id")
+        ]
+        resolved_states = manifest_ids if manifest_ids else list(STATE_ORDER)
+    elif resolved_scene:
+        try:
+            resolved_states = scene_state_order(resolved_scene)
+        except InputError:
+            resolved_states = list(STATE_ORDER)
+    else:
+        resolved_states = list(STATE_ORDER)
+
+    if splice_sequence:
+        resolved_splice = list(splice_sequence)
+    else:
+        candidate: list[str] | None = None
+        if resolved_scene and resolved_scene != DEFAULT_SCENE_PRESET:
+            try:
+                seq = scene_splice_sequence(resolved_scene)
+                if seq and all(s in resolved_states for s in seq):
+                    candidate = seq
+            except InputError:
+                candidate = None
+        if candidate is not None:
+            resolved_splice = candidate
+        elif resolved_states == list(STATE_ORDER):
+            resolved_splice = list(SPLICE_SEQUENCE)
+        elif "idle" in resolved_states:
+            resolved_splice = ["idle", *[s for s in resolved_states if s != "idle"], "idle"]
+        else:
+            resolved_splice = list(resolved_states)
+
+    return resolved_scene, resolved_states, resolved_splice
+
+
 def verify_pack(
     pack_dir: str | Path,
     *,
@@ -148,8 +208,11 @@ def verify_pack(
     avatar_style: str | None = None,
     lip_mode: str | None = None,
     prefer_manifest_counts: bool = True,
+    scene_preset: str | None = None,
+    states_order: list[str] | None = None,
+    splice_sequence: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Run deterministic ffprobe spec checks and 12-segment lossless concat keyframe verification.
+    """Run deterministic ffprobe spec checks and lossless concat keyframe verification.
 
     Visual quality, identity, wardrobe/wrist consistency, and transition smoothness are
     reviewed directly by a multimodal visual Agent on the exported anchor + splice preview.
@@ -188,8 +251,15 @@ def verify_pack(
     if idle_source == "synth_idle_fallback" and SYNTH_IDLE_FALLBACK_WARNING not in report_warnings:
         report_warnings.append(SYNTH_IDLE_FALLBACK_WARNING)
 
-    clips: dict[str, Path] = {state: _find_clip(pack_dir, state, prefix) for state in STATE_ORDER}
-    infos = {state: video_info(clips[state]) for state in STATE_ORDER}
+    resolved_scene, resolved_states, resolved_splice = _resolve_verify_states(
+        manifest_data,
+        scene_preset=scene_preset,
+        states_order=states_order,
+        splice_sequence=splice_sequence,
+    )
+
+    clips: dict[str, Path] = {state: _find_clip(pack_dir, state, prefix) for state in resolved_states}
+    infos = {state: video_info(clips[state]) for state in resolved_states}
 
     if fps is not None:
         parsed_explicit = parse_fps_value(fps)
@@ -201,32 +271,32 @@ def verify_pack(
         if parsed_fps is not None:
             resolved_fps = parsed_fps
         else:
-            first_info = infos[STATE_ORDER[0]]
+            first_info = infos[resolved_states[0]]
             resolved_fps = normalize_fps_value(first_info.fps_num, first_info.fps_den, default=24)
 
     expected_per_state: dict[str, int]
     if frames is not None:
-        expected_per_state = {state: int(frames) for state in STATE_ORDER}
+        expected_per_state = {state: int(frames) for state in resolved_states}
     elif prefer_manifest_counts:
         manifest_counts: dict[str, int] = {}
         if isinstance(manifest_data.get("states"), list):
             for item in manifest_data["states"]:
-                if isinstance(item, dict) and item.get("state_id") in STATE_ORDER:
+                if isinstance(item, dict) and item.get("state_id") in resolved_states:
                     raw_cnt = item.get("nb_frames")
                     if raw_cnt is None:
                         raw_cnt = item.get("frame_count")
                     if isinstance(raw_cnt, int) and not isinstance(raw_cnt, bool) and raw_cnt >= 2:
                         manifest_counts[item["state_id"]] = raw_cnt
-        if len(manifest_counts) == len(STATE_ORDER):
+        if len(manifest_counts) == len(resolved_states):
             expected_per_state = manifest_counts
         else:
             mf = manifest_media.get("frame_count")
             if isinstance(mf, int) and not isinstance(mf, bool) and mf >= 2:
-                expected_per_state = {state: mf for state in STATE_ORDER}
+                expected_per_state = {state: mf for state in resolved_states}
             else:
-                expected_per_state = {state: max(2, infos[state].nb_frames) for state in STATE_ORDER}
+                expected_per_state = {state: max(2, infos[state].nb_frames) for state in resolved_states}
     else:
-        expected_per_state = {state: max(2, infos[state].nb_frames) for state in STATE_ORDER}
+        expected_per_state = {state: max(2, infos[state].nb_frames) for state in resolved_states}
 
     unique_expected = set(expected_per_state.values())
     media_frame_count: int | None = next(iter(unique_expected)) if len(unique_expected) == 1 else None
@@ -249,7 +319,7 @@ def verify_pack(
     mouth_failed_states: list[str] = []
     items = []
 
-    for state in STATE_ORDER:
+    for state in resolved_states:
         clip = clips[state]
         info = infos[state]
         exp_n = expected_per_state[state]
@@ -291,8 +361,8 @@ def verify_pack(
         }
 
     splice_path = qa_dir / "splice_verify.mp4"
-    sequence = [clips[s] for s in SPLICE_SEQUENCE]
-    segment_frames = [expected_per_state[s] for s in SPLICE_SEQUENCE]
+    sequence = [clips[s] for s in resolved_splice]
+    segment_frames = [expected_per_state[s] for s in resolved_splice]
     expected_total_frames = sum(segment_frames)
     expected_boundaries = compute_splice_boundaries(segment_frames)
     try:
@@ -332,6 +402,7 @@ def verify_pack(
         "schema_version": "3.0",
         "status": "PASS" if all_ok else "FAIL",
         "pack_dir": str(pack_dir),
+        **({"scene_preset": resolved_scene} if resolved_scene else {}),
         "idle_source": idle_source or "unknown",
         "warnings": report_warnings,
         "anchor": {"path": str(anchor_path), "sha256": sha256_file(anchor_path)},

@@ -11,6 +11,7 @@ from typing import Any
 
 from .errors import InputError, RuntimeFailure
 from .media import sha256_file
+from .scenes import scene_state_order
 from .spec import STATE_ORDER, SUPPORTED_ENGINES
 
 ENGINE_COMPLIANCE_NOTICES = {
@@ -29,6 +30,40 @@ ENGINE_COMPLIANCE_NOTICES = {
 }
 
 
+def _resolve_bake_allowed_states(
+    pack_dir: Path,
+    *,
+    qa: dict[str, Any],
+    adapter: dict[str, Any],
+) -> list[str]:
+    adapter_order = adapter.get("state_order")
+    if isinstance(adapter_order, list) and adapter_order and all(isinstance(s, str) and s for s in adapter_order):
+        return list(adapter_order)
+    manifest_path = pack_dir / "manifest.json"
+    if manifest_path.is_file():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if isinstance(manifest, dict):
+                raw_states = manifest.get("states")
+                if isinstance(raw_states, list) and raw_states:
+                    ids = [
+                        str(item["state_id"])
+                        for item in raw_states
+                        if isinstance(item, dict) and item.get("state_id")
+                    ]
+                    if ids:
+                        return ids
+                scene_id = manifest.get("scene_preset")
+                if isinstance(scene_id, str) and scene_id.strip():
+                    return scene_state_order(scene_id)
+        except Exception:
+            pass
+    qa_states = qa.get("states")
+    if isinstance(qa_states, dict) and qa_states:
+        return [str(k) for k in qa_states.keys()]
+    return list(STATE_ORDER)
+
+
 def validate_bake_gates(
     pack_dir: Path,
     *,
@@ -39,11 +74,6 @@ def validate_bake_gates(
     """Enforce mandatory pre-bake QA, adapter, engine-routing, and SHA-256 integrity gates."""
     if engine not in SUPPORTED_ENGINES:
         raise InputError(f"unsupported bake engine: {engine!r} (choose from {SUPPORTED_ENGINES})")
-
-    selected = list(states) if states else list(STATE_ORDER)
-    unknown = [s for s in selected if s not in STATE_ORDER]
-    if unknown:
-        raise InputError(f"unknown bake states: {unknown}")
 
     qa_path = pack_dir / "qa" / "qa_report.json"
     adapter_path = pack_dir / "qa" / "adapter_report.json"
@@ -57,6 +87,12 @@ def validate_bake_gates(
         adapter = json.loads(adapter_path.read_text(encoding="utf-8"))
     except Exception as exc:
         raise InputError(f"cannot parse QA/adapter report: {exc}") from exc
+
+    allowed_states = _resolve_bake_allowed_states(pack_dir, qa=qa, adapter=adapter)
+    selected = list(states) if states else list(allowed_states)
+    unknown = [s for s in selected if s not in allowed_states]
+    if unknown:
+        raise InputError(f"unknown bake states: {unknown}")
 
     if qa.get("status") != "PASS":
         failed = ", ".join(qa.get("failed_states") or []) or "unknown"

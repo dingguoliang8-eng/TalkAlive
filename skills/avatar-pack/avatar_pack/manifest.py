@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from .media import sha256_file, video_info
+from .scenes import DEFAULT_SCENE_EMOTION_ROUTING, DEFAULT_SCENE_PRESET
 from .seamlock import DEFAULT_BLEND_FRAMES
 from .spec import STATE_ORDER
 
@@ -24,11 +25,15 @@ def build_manifest(
     avatar_style: str = "realistic",
     lip_mode: str | None = None,
     lip_sync_required: bool | None = None,
+    scene_preset: str = DEFAULT_SCENE_PRESET,
+    states_order: list[str] | None = None,
+    emotion_routing: dict[str, list[str]] | None = None,
 ) -> dict[str, Any]:
     pack_dir = Path(pack_dir).expanduser().resolve()
     anchor = pack_dir / "anchors" / "common_anchor.png"
+    ordered_states = list(states_order) if states_order else list(STATE_ORDER)
     states = []
-    for state in STATE_ORDER:
+    for state in ordered_states:
         clip = pack_dir / "clips" / f"{character_id}_{state}.mp4"
         if not clip.is_file():
             clip = pack_dir / "clips" / f"{state}.mp4"
@@ -62,11 +67,21 @@ def build_manifest(
         if lip_sync_required is not None
         else (avatar_style == "realistic" or resolved_lip_mode == "closed_lips")
     )
+    resolved_routing = (
+        {k: list(v) for k, v in emotion_routing.items()}
+        if emotion_routing
+        else (
+            {k: list(v) for k, v in DEFAULT_SCENE_EMOTION_ROUTING.items()}
+            if ordered_states == list(STATE_ORDER)
+            else {("neutral" if s == "idle" else s): [s] for s in ordered_states}
+        )
+    )
     manifest = {
         "schema_version": "1.0",
         "pack_id": f"{character_id}_v1",
         "character_id": character_id,
         "version": "v1",
+        "scene_preset": scene_preset,
         "avatar_style": avatar_style,
         "lip_mode": resolved_lip_mode,
         "lip_sync_required": resolved_lip_sync,
@@ -77,17 +92,10 @@ def build_manifest(
             "path": "anchors/common_anchor.png",
             "sha256": sha256_file(anchor),
             "derivation_method": anchor_method,
-            "source_clip_ids": [s for s in STATE_ORDER if s != "idle"],
+            "source_clip_ids": [s for s in ordered_states if s != "idle"],
         },
         "states": states,
-        "emotion_routing": {
-            "neutral": ["idle"],
-            "welcome": ["welcome"],
-            "thinking": ["thinking"],
-            "explain": ["explain_base", "explain_left", "explain_right", "explain"],
-            "happy": ["happy"],
-            "nod": ["nod"],
-        },
+        "emotion_routing": resolved_routing,
         "qa_summary": {
             "status": qa_report.get("status"),
             "spec_ok": summary.get("spec_ok"),

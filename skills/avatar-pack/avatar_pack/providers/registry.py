@@ -25,6 +25,7 @@ def create_provider(
             anchor_image=cfg.anchor_image,
             video_map=cfg.video_map,
             image_map=cfg.image_map,
+            states=spec.states,
         )
     if cfg.kind == "http_template":
         return HttpTemplateProvider(

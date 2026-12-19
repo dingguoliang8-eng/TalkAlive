@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from .dashscope_anchor import GUIDED_MODELS as DASHSCOPE_ANCHOR_MODELS, MODEL as DASHSCOPE_ANCHOR_MODEL
 from .errors import InputError
-from .scenes import DEFAULT_ANCHOR_POSE, DEFAULT_SCENE_PRESET, SUPPORTED_ANCHOR_POSES
+from .scenes import DEFAULT_ANCHOR_POSE, DEFAULT_SCENE_PRESET, SUPPORTED_ANCHOR_POSES, scene_state_order
 
 COMMON_SPEC_FIELD_TYPOS: dict[str, str] = {
     "output_dir": "output_root",
@@ -106,9 +106,10 @@ def validate_character_id(value: str) -> str:
     return value
 
 
-def validate_state_subset(states: list[str]) -> None:
-    if not states or any(state not in STATE_ORDER for state in states) or len(set(states)) != len(states):
-        raise ValueError("states must be a non-empty list of distinct states from STATE_ORDER")
+def validate_state_subset(states: list[str], *, allowed_states: list[str] | None = None) -> None:
+    allowed = allowed_states if allowed_states is not None else STATE_ORDER
+    if not states or any(state not in allowed for state in states) or len(set(states)) != len(states):
+        raise ValueError(f"states must be a non-empty list of distinct states from {allowed}")
 
 
 def compute_adapter_frames(
@@ -419,8 +420,14 @@ class ProjectSpec(BaseModel):
 
     @model_validator(mode="after")
     def _valid_states(self) -> "ProjectSpec":
-        if self.states != STATE_ORDER:
-            raise ValueError(f"states must be exactly {STATE_ORDER}")
+        try:
+            expected_states = scene_state_order(self.scene_preset)
+        except InputError:
+            expected_states = list(STATE_ORDER)
+        if "states" not in self.model_fields_set:
+            self.states = list(expected_states)
+        elif self.states != expected_states:
+            raise ValueError(f"states must be exactly {expected_states}")
         eff_video = self.video_provider or self.provider
         if self.avatar_style == "stylized_3d":
             if "fps" not in self.model_fields_set:
