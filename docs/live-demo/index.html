@@ -1,1059 +1,291 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>TalkAlive — 开源实时数字人引擎在线体验</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23020617'/%3E%3Ccircle cx='32' cy='32' r='20' fill='none' stroke='%2338bdf8' stroke-width='5'/%3E%3Ccircle cx='25' cy='28' r='3' fill='%2338bdf8'/%3E%3Ccircle cx='39' cy='28' r='3' fill='%2338bdf8'/%3E%3Cpath d='M23 39 Q32 46 41 39' fill='none' stroke='%2334d399' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E" />
-  <style>
-    :root {
-      color-scheme: dark;
-      --bg: #050a14;
-      --surface: rgba(15, 23, 42, 0.52);
-      --surface-elevated: rgba(13, 21, 38, 0.96);
-      --surface-soft: rgba(15, 23, 42, 0.36);
-      --border: rgba(148, 163, 184, 0.12);
-      --border-strong: rgba(148, 163, 184, 0.22);
-      --text: #f1f5f9;
-      --text-soft: #cbd5e1;
-      --muted: #94a3b8;
-      --sky: #38bdf8;
-      --sky-bright: #7dd3fc;
-      --sky-dim: rgba(56, 189, 248, 0.14);
-      --emerald: #34d399;
-      --emerald-dim: rgba(52, 211, 153, 0.14);
-      --amber: #fbbf24;
-      --amber-dim: rgba(251, 191, 36, 0.12);
-      --rose: #fb7185;
-      --rose-dim: rgba(251, 113, 133, 0.14);
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    }
-
-    * { box-sizing: border-box; }
-
-    html, body {
-      margin: 0;
-      padding: 0;
-      background:
-        radial-gradient(circle at 20% 18%, rgba(56, 189, 248, 0.08), transparent 42%),
-        radial-gradient(circle at 82% 82%, rgba(52, 211, 153, 0.06), transparent 38%),
-        var(--bg);
-      color: var(--text);
-      font-family: var(--sans);
-      min-height: 100dvh;
-    }
-
-    body {
-      display: flex;
-      flex-direction: column;
-    }
-
-    .hidden { display: none !important; }
-
-    /* Minimal Top Bar */
-    .topbar {
-      flex-shrink: 0;
-      border-bottom: 1px solid var(--border);
-      background: rgba(5, 10, 20, 0.82);
-      backdrop-filter: blur(14px);
-      position: sticky;
-      top: 0;
-      z-index: 20;
-    }
-
-    .topbar-inner {
-      max-width: 1120px;
-      margin: 0 auto;
-      padding: 10px 20px;
-      display: grid;
-      grid-template-columns: auto 1fr auto;
-      align-items: center;
-      gap: 12px;
-    }
-
-    .brand-title {
-      font-size: 18px;
-      font-weight: 750;
-      letter-spacing: -0.02em;
-      background: linear-gradient(120deg, #38bdf8, #34d399);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      user-select: none;
-    }
-
-    .avatar-switcher {
-      justify-self: center;
-      display: inline-flex;
-      align-items: center;
-      background: rgba(15, 23, 42, 0.82);
-      border: 1px solid var(--border-strong);
-      border-radius: 999px;
-      padding: 3px;
-      gap: 2px;
-    }
-
-    .avatar-btn {
-      border: 0;
-      background: transparent;
-      color: var(--text-soft);
-      font-size: 12.5px;
-      font-weight: 600;
-      padding: 5px 12px;
-      border-radius: 999px;
-      cursor: pointer;
-      transition: background 0.15s, color 0.15s;
-      white-space: nowrap;
-    }
-
-    .avatar-btn:hover {
-      background: rgba(56, 189, 248, 0.12);
-      color: var(--text);
-    }
-
-    .avatar-btn.active {
-      background: linear-gradient(135deg, #38bdf8, #34d399);
-      color: #03111c;
-      font-weight: 700;
-    }
-
-    .nav-actions {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .icon-btn {
-      position: relative;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 4px;
-      height: 32px;
-      padding: 0 10px;
-      border: 1px solid var(--border);
-      background: rgba(15, 23, 42, 0.72);
-      color: var(--text-soft);
-      border-radius: 9px;
-      font-size: 12px;
-      font-weight: 600;
-      text-decoration: none;
-      cursor: pointer;
-      transition: background 0.15s, border-color 0.15s, color 0.15s;
-      white-space: nowrap;
-    }
-
-    .icon-btn:hover {
-      background: rgba(30, 41, 59, 0.88);
-      border-color: var(--border-strong);
-      color: var(--text);
-    }
-
-    .icon-btn.sound-on {
-      border-color: rgba(52, 211, 153, 0.3);
-      color: #6ee7b7;
-    }
-
-    .icon-btn.muted {
-      color: var(--muted);
-    }
-
-    .icon-btn.byok-active {
-      border-color: rgba(52, 211, 153, 0.45);
-      color: #6ee7b7;
-    }
-
-    .icon-btn.byok-active::after {
-      content: '';
-      position: absolute;
-      top: 5px;
-      right: 5px;
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--emerald);
-      box-shadow: 0 0 6px rgba(52, 211, 153, 0.85);
-    }
-
-    /* Direction A: Minimalist Two-Column Workbench */
-    .workspace {
-      flex: 1;
-      min-height: 0;
-      width: 100%;
-      max-width: 1120px;
-      margin: 0 auto;
-      padding: 20px 24px;
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 18px;
-      align-items: stretch;
-    }
-
-    @media (min-width: 960px) {
-      html, body {
-        height: 100dvh;
-        overflow: hidden;
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TalkAlive — 开源实时数字人引擎</title>
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var view = (params.get('view') || '').toLowerCase();
+      if (view === 'studio' || view === 'compare') {
+        if (view === 'studio') params.delete('view');
+        var qs = params.toString();
+        window.location.replace('./studio.html' + (qs ? '?' + qs : ''));
       }
-
-      .workspace {
-        grid-template-columns: minmax(340px, 388px) 1fr;
-        gap: 24px;
-        overflow: hidden;
-      }
-    }
-
-    /* Left: 9:16 Immersive Avatar Stage */
-    .stage-col {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      min-height: 0;
-    }
-
-    .stage-frame {
-      position: relative;
-      aspect-ratio: 9 / 16;
-      width: min(100%, 388px, calc((100dvh - 104px) * 9 / 16));
-      max-height: 100%;
-      background: #020617;
-      border: 1px solid var(--border);
-      border-radius: 22px;
-      overflow: hidden;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.48);
-    }
-
-    .stage-frame video,
-    .stage-frame canvas {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-    }
-
-    .stage-pill {
-      position: absolute;
-      left: 12px;
-      right: 12px;
-      bottom: 12px;
-      z-index: 5;
-      background: rgba(5, 10, 20, 0.72);
-      backdrop-filter: blur(12px);
-      border: 1px solid rgba(148, 163, 184, 0.18);
-      border-radius: 999px;
-      padding: 7px 13px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      font-size: 12px;
-    }
-
-    .stage-state {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      font-weight: 600;
-      color: var(--text);
-      white-space: nowrap;
-    }
-
-    .live-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: var(--emerald);
-      box-shadow: 0 0 8px rgba(52, 211, 153, 0.85);
-      flex-shrink: 0;
-    }
-
-    .stage-meta {
-      font-family: var(--mono);
-      font-size: 11px;
-      color: var(--text-soft);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    /* Right: Breathable Minimal Chat Surface */
-    .chat-panel {
-      background: var(--surface);
-      backdrop-filter: blur(12px);
-      border: 1px solid var(--border);
-      border-radius: 22px;
-      display: flex;
-      flex-direction: column;
-      min-height: 0;
-      height: 100%;
-      overflow: hidden;
-    }
-
-    .scenario-bar {
-      flex-shrink: 0;
-      padding: 14px 18px;
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-
-    .btn-hero-demo {
-      border: 0;
-      background: linear-gradient(135deg, #38bdf8, #34d399);
-      color: #03111c;
-      font-weight: 700;
-      font-size: 13px;
-      padding: 8px 15px;
-      border-radius: 999px;
-      cursor: pointer;
-      transition: filter 0.15s, transform 0.1s;
-      white-space: nowrap;
-    }
-
-    .btn-hero-demo:hover {
-      filter: brightness(1.08);
-      transform: translateY(-1px);
-    }
-
-    .btn-scenario {
-      border: 1px solid var(--border);
-      background: rgba(30, 41, 59, 0.48);
-      color: var(--text-soft);
-      font-size: 12.5px;
-      font-weight: 500;
-      padding: 7px 12px;
-      border-radius: 999px;
-      cursor: pointer;
-      transition: background 0.15s, border-color 0.15s, color 0.15s;
-      white-space: nowrap;
-    }
-
-    .btn-scenario:hover {
-      background: rgba(51, 65, 85, 0.72);
-      border-color: var(--border-strong);
-      color: var(--text);
-    }
-
-    .chat-log {
-      flex: 1;
-      min-height: 0;
-      overflow-y: auto;
-      padding: 18px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      font-size: 14px;
-    }
-
-    .welcome-box {
-      font-size: 13.5px;
-      color: var(--text-soft);
-      background: rgba(56, 189, 248, 0.05);
-      border: 1px solid rgba(56, 189, 248, 0.14);
-      border-radius: 14px;
-      padding: 11px 14px;
-      line-height: 1.55;
-    }
-
-    .msg-row { display: flex; }
-    .msg-row.user { justify-content: flex-end; }
-    .msg-row.assistant, .msg-row.tool, .msg-row.interrupt { justify-content: flex-start; }
-
-    .bubble {
-      max-width: 84%;
-      border-radius: 15px;
-      padding: 9px 14px;
-      line-height: 1.55;
-      word-break: break-word;
-    }
-
-    .bubble.user {
-      background: var(--sky-dim);
-      border: 1px solid rgba(56, 189, 248, 0.3);
-      color: #e0f2fe;
-    }
-
-    .bubble.assistant {
-      background: rgba(30, 41, 59, 0.78);
-      border: 1px solid var(--border);
-      color: var(--text);
-    }
-
-    .bubble.tool {
-      background: var(--amber-dim);
-      border: 1px solid rgba(251, 191, 36, 0.25);
-      color: #fde68a;
-      font-size: 12px;
-      border-radius: 10px;
-      padding: 6px 11px;
-    }
-
-    .bubble.interrupt {
-      background: var(--rose-dim);
-      border: 1px solid rgba(251, 113, 133, 0.3);
-      color: #fecdd3;
-      font-size: 12px;
-      border-radius: 10px;
-      padding: 6px 11px;
-    }
-
-    .bubble-tag {
-      display: inline-block;
-      font-size: 11px;
-      font-weight: 600;
-      padding: 1px 7px;
-      border-radius: 999px;
-      background: rgba(56, 189, 248, 0.16);
-      color: var(--sky-bright);
-      margin-right: 7px;
-      vertical-align: 1px;
-    }
-
-    .btn-inline-fallback {
-      display: inline-block;
-      margin-left: 8px;
-      border: 1px solid rgba(56, 189, 248, 0.45);
-      background: var(--sky-dim);
-      color: var(--sky-bright);
-      font-size: 11px;
-      font-weight: 600;
-      padding: 2px 8px;
-      border-radius: 6px;
-      cursor: pointer;
-    }
-
-    .btn-inline-fallback:hover {
-      background: rgba(56, 189, 248, 0.25);
-    }
-
-    .chat-controls {
-      flex-shrink: 0;
-      padding: 12px 16px;
-      border-top: 1px solid var(--border);
-      background: rgba(2, 6, 23, 0.38);
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .chat-input {
-      flex: 1;
-      min-width: 0;
-      background: rgba(15, 23, 42, 0.85);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 10px 14px;
-      color: var(--text);
-      font-size: 13.5px;
-      outline: none;
-      transition: border-color 0.15s;
-    }
-
-    .chat-input:focus { border-color: var(--sky); }
-
-    .btn-send {
-      border: 0;
-      background: linear-gradient(135deg, #38bdf8, #34d399);
-      color: #03111c;
-      font-weight: 700;
-      font-size: 13px;
-      padding: 10px 16px;
-      border-radius: 12px;
-      cursor: pointer;
-      flex-shrink: 0;
-    }
-
-    .btn-send:hover { filter: brightness(1.08); }
-
-    .btn-interrupt {
-      border: 1px solid rgba(251, 113, 133, 0.35);
-      background: rgba(251, 113, 133, 0.1);
-      color: #fda4af;
-      font-weight: 600;
-      font-size: 13px;
-      padding: 10px 13px;
-      border-radius: 12px;
-      cursor: pointer;
-      flex-shrink: 0;
-      transition: background 0.15s, border-color 0.15s, color 0.15s;
-    }
-
-    .btn-interrupt:hover {
-      background: rgba(251, 113, 133, 0.22);
-    }
-
-    .btn-interrupt.speaking {
-      background: var(--rose);
-      border-color: var(--rose);
-      color: #1f050b;
-      font-weight: 700;
-    }
-
-    /* Lightweight Console Modal / Sheet (BYOK + Dev Inspector) */
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      z-index: 50;
-      background: rgba(2, 6, 23, 0.72);
-      backdrop-filter: blur(8px);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 16px;
-    }
-
-    .console-sheet {
-      width: 100%;
-      max-width: 680px;
-      max-height: calc(100dvh - 32px);
-      background: var(--surface-elevated);
-      border: 1px solid var(--border-strong);
-      border-radius: 20px;
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65);
-    }
-
-    .console-header {
-      padding: 14px 18px;
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-    }
-
-    .console-title {
-      margin: 0;
-      font-size: 14.5px;
-      font-weight: 650;
-      color: var(--text);
-    }
-
-    .console-close {
-      border: 1px solid var(--border);
-      background: rgba(30, 41, 59, 0.7);
-      color: var(--text-soft);
-      width: 30px;
-      height: 30px;
-      border-radius: 8px;
-      font-size: 14px;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .console-close:hover {
-      background: rgba(51, 65, 85, 0.9);
-      color: var(--text);
-    }
-
-    .console-tabs {
-      padding: 10px 18px 0;
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      gap: 6px;
-    }
-
-    .console-tab {
-      border: 0;
-      border-bottom: 2px solid transparent;
-      background: transparent;
-      color: var(--muted);
-      font-size: 13px;
-      font-weight: 600;
-      padding: 8px 12px 10px;
-      cursor: pointer;
-      transition: color 0.15s, border-color 0.15s;
-    }
-
-    .console-tab:hover {
-      color: var(--text);
-    }
-
-    .console-tab.active {
-      color: var(--sky-bright);
-      border-bottom-color: var(--sky);
-    }
-
-    .console-body {
-      padding: 16px 18px;
-      overflow-y: auto;
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-    }
-
-    .tab-panel {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-
-    .byok-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      flex-wrap: wrap;
-      font-size: 12.5px;
-      color: var(--text-soft);
-    }
-
-    .byok-presets {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      flex-wrap: wrap;
-    }
-
-    .btn-preset {
-      border: 1px solid var(--border-strong);
-      background: rgba(30, 41, 59, 0.7);
-      color: var(--text-soft);
-      font-size: 11.5px;
-      font-weight: 600;
-      padding: 4px 10px;
-      border-radius: 7px;
-      cursor: pointer;
-    }
-
-    .btn-preset:hover {
-      background: var(--sky-dim);
-      border-color: rgba(56, 189, 248, 0.45);
-      color: var(--sky-bright);
-    }
-
-    .byok-grid {
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 10px;
-    }
-
-    @media (min-width: 600px) {
-      .byok-grid {
-        grid-template-columns: 1.35fr 1fr 1fr;
-      }
-    }
-
-    .byok-field {
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-    }
-
-    .byok-field label {
-      font-size: 11.5px;
-      color: var(--muted);
-      font-weight: 600;
-    }
-
-    .byok-field input {
-      width: 100%;
-      background: rgba(15, 23, 42, 0.92);
-      border: 1px solid var(--border-strong);
-      border-radius: 9px;
-      padding: 8px 10px;
-      color: var(--text);
-      font-size: 12px;
-      font-family: var(--mono);
-      outline: none;
-    }
-
-    .byok-field input:focus { border-color: var(--sky); }
-
-    .byok-footer {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-
-    .byok-note {
-      font-size: 11.5px;
-      color: var(--muted);
-      line-height: 1.45;
-    }
-
-    .byok-actions {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-shrink: 0;
-    }
-
-    .btn-byok-apply {
-      border: 0;
-      background: var(--emerald);
-      color: #03111c;
-      font-size: 12px;
-      font-weight: 700;
-      padding: 7px 14px;
-      border-radius: 8px;
-      cursor: pointer;
-    }
-
-    .btn-byok-reset {
-      border: 1px solid var(--border-strong);
-      background: rgba(30, 41, 59, 0.7);
-      color: var(--text-soft);
-      font-size: 12px;
-      font-weight: 600;
-      padding: 7px 12px;
-      border-radius: 8px;
-      cursor: pointer;
-    }
-
-    .sanitizer-grid {
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 10px;
-    }
-
-    @media (min-width: 600px) {
-      .sanitizer-grid {
-        grid-template-columns: 1fr 1fr;
-      }
-    }
-
-    .sanitizer-box {
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 9px 11px;
-      background: rgba(15, 23, 42, 0.72);
-      min-height: 60px;
-    }
-
-    .sanitizer-label {
-      font-size: 11px;
-      font-weight: 600;
-      color: var(--muted);
-      margin-bottom: 5px;
-      display: flex;
-      justify-content: space-between;
-      gap: 6px;
-    }
-
-    .sanitizer-raw {
-      font-family: var(--mono);
-      font-size: 11px;
-      color: #fde68a;
-      word-break: break-word;
-      line-height: 1.45;
-    }
-
-    .sanitizer-clean {
-      font-size: 12px;
-      color: #a7f3d0;
-      word-break: break-word;
-      line-height: 1.45;
-    }
-
-    .dev-clips-block {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .dev-clips-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      flex-wrap: wrap;
-      font-size: 11.5px;
-      color: var(--muted);
-    }
-
-    .mono-muted {
-      font-family: var(--mono);
-      font-size: 11px;
-      color: var(--muted);
-    }
-
-    .chip-group {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-    }
-
-    .chip {
-      font-family: var(--mono);
-      font-size: 11px;
-      padding: 5px 9px;
-      border-radius: 8px;
-      background: #1e293b;
-      border: 1px solid var(--border-strong);
-      color: #cbd5e1;
-      cursor: pointer;
-    }
-
-    .chip:hover {
-      background: var(--sky-dim);
-      border-color: rgba(56, 189, 248, 0.45);
-      color: var(--sky-bright);
-    }
-
-    .chip.active {
-      background: rgba(56, 189, 248, 0.24);
-      border-color: var(--sky);
-      color: #e0f2fe;
-      font-weight: 600;
-    }
-
-    .console-footer {
-      padding: 10px 18px;
-      border-top: 1px solid var(--border);
-      background: rgba(2, 6, 23, 0.45);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      flex-wrap: wrap;
-      font-size: 11.5px;
-      color: var(--muted);
-    }
-
-    .cmd-inline {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      font-family: var(--mono);
-      color: var(--text-soft);
-    }
-
-    .btn-copy {
-      border: 1px solid var(--border);
-      background: rgba(30, 41, 59, 0.72);
-      color: var(--text-soft);
-      font-size: 11px;
-      font-weight: 600;
-      padding: 3px 8px;
-      border-radius: 6px;
-      cursor: pointer;
-    }
-
-    .btn-copy:hover {
-      background: rgba(51, 65, 85, 0.9);
-      color: var(--text);
-    }
-
-    /* Mobile (< 960px): Two-row header -> centered 9:16 stage -> horizontal quick bar -> chat */
-    @media (max-width: 959px) {
-      .topbar-inner {
-        padding: 8px 14px;
-        grid-template-columns: 1fr auto;
-        row-gap: 8px;
-      }
-
-      .avatar-switcher {
-        grid-column: 1 / -1;
-        grid-row: 2;
-        width: 100%;
-        justify-content: space-between;
-      }
-
-      .avatar-btn {
-        flex: 1;
-        text-align: center;
-        padding: 5px 8px;
-        font-size: 12px;
-      }
-
-      .workspace {
-        padding: 12px 14px 14px;
-        gap: 12px;
-      }
-
-      .stage-frame {
-        width: min(62vw, 240px);
-        max-height: 430px;
-      }
-
-      .chat-panel {
-        min-height: 360px;
-        height: auto;
-      }
-
-      .scenario-bar {
-        padding: 10px 12px;
-        flex-wrap: nowrap;
-        overflow-x: auto;
-        -webkit-overflow-scrolling: touch;
-        scrollbar-width: none;
-      }
-
-      .scenario-bar::-webkit-scrollbar { display: none; }
-
-      .chat-log {
-        padding: 12px 14px;
-        max-height: 280px;
-      }
-
-      .chat-controls {
-        padding: 10px 12px;
-      }
-    }
-  </style>
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:wght@300;400&family=Inter:wght@400;500;600&family=Noto+Serif+SC:wght@300;400&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./theme.css" />
 </head>
 <body>
-  <header class="topbar">
-    <div class="topbar-inner">
-      <span class="brand-title">TalkAlive</span>
+  <!-- Top Navigation (64px) -->
+  <header class="top-nav">
+    <div class="container top-nav-inner">
+      <a class="brand-wordmark" href="./index.html" aria-label="TalkAlive">TalkAlive</a>
 
-      <div class="avatar-switcher" role="group" aria-label="Avatar Anchor">
-        <button id="avatarFemaleBtn" type="button" class="avatar-btn active" data-avatar="female" aria-pressed="true">👩 女主播</button>
-        <button id="avatarMaleBtn" type="button" class="avatar-btn" data-avatar="male" aria-pressed="false">👨 男主播</button>
-        <button id="avatar3dBtn" type="button" class="avatar-btn" data-avatar="3d" aria-pressed="false">🤖 3D 卡通</button>
-      </div>
+      <nav class="nav-links" aria-label="主导航">
+        <a href="#hero" data-i18n="navStage">展厅</a>
+        <a href="#scenes" data-i18n="navScenes">场景</a>
+        <a href="#build" data-i18n="navBuild">自建教程</a>
+      </nav>
 
       <div class="nav-actions">
-        <button id="soundToggleBtn" type="button" class="icon-btn sound-on" aria-pressed="true" title="声音开关">🔊</button>
-        <button id="langToggleBtn" type="button" class="icon-btn" title="Switch Language">中/EN</button>
-        <button id="consoleToggleBtn" type="button" class="icon-btn" aria-haspopup="dialog" aria-expanded="false" title="设置与透视">⚙</button>
-        <a id="linkRepo" class="icon-btn" href="https://github.com/dingguoliang8-eng/TalkAlive" target="_blank" rel="noopener noreferrer" title="GitHub">★ GitHub</a>
+        <button id="homeLangBtn" class="btn-pill btn-sm" type="button" aria-label="切换语言">EN</button>
+        <a class="btn-pill btn-outline btn-sm hide-mobile" href="https://github.com/dingguoliang8-eng/TalkAlive" target="_blank" rel="noopener noreferrer">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg>
+          <span>GitHub</span>
+        </a>
+        <a id="navStudioBtn" class="btn-pill btn-primary btn-sm" href="./studio.html" data-i18n="navTry">立即体验</a>
+        <button id="mobileMenuBtn" class="nav-menu-btn" type="button" aria-label="展开菜单" aria-expanded="false">
+          <svg class="icon icon-lg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
       </div>
     </div>
   </header>
 
-  <main class="workspace">
-    <!-- Left: 9:16 Immersive Avatar Stage -->
-    <section class="stage-col" aria-label="Avatar Stage">
-      <div class="stage-frame">
-        <video id="avatarVideo" class="hidden" autoplay playsinline muted loop></video>
-        <canvas id="avatarCanvas" width="360" height="640"></canvas>
-        <div class="stage-pill">
-          <span class="stage-state">
-            <span class="live-dot"></span>
-            <span id="emoBadge">待机中</span>
-          </span>
-          <span class="stage-meta" id="latencyBadge">MuseTalk 1.5 · 25fps</span>
+  <div id="mobileDrawer" class="mobile-drawer hidden" aria-label="移动端导航">
+    <a href="#hero" data-i18n="navStage">展厅</a>
+    <a href="#scenes" data-i18n="navScenes">场景</a>
+    <a href="#build" data-i18n="navBuild">自建教程</a>
+    <a href="./studio.html" data-i18n="navTry">立即体验</a>
+    <a href="https://github.com/dingguoliang8-eng/TalkAlive" target="_blank" rel="noopener noreferrer">GitHub</a>
+  </div>
+
+  <main>
+    <!-- Hero Stage -->
+    <section id="hero" class="hero-section">
+      <div class="orb-field" aria-hidden="true">
+        <span class="orb orb-mint"></span>
+        <span class="orb orb-peach"></span>
+        <span class="orb orb-lavender"></span>
+        <span class="orb orb-sky"></span>
+      </div>
+
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <span class="eyebrow" data-i18n="heroEyebrow">Apache-2.0 · 开源实时数字人引擎</span>
+          <h1 class="display-mega" data-i18n-html="heroTitle">让每一张照片，<br />开口即生。</h1>
+          <p class="hero-sub" data-i18n="heroSub">从展厅讲解、带货直播到风格化 3D 卡通，打开浏览器即可体验自然表情切换、中英双语对话与实时打断。</p>
+
+          <div class="hero-cta-row">
+            <a id="heroTryBtn" class="btn-pill btn-primary" href="./studio.html">
+              <span data-i18n="heroTry">立即体验</span>
+              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+            </a>
+            <a class="btn-pill btn-outline" href="https://github.com/dingguoliang8-eng/TalkAlive" target="_blank" rel="noopener noreferrer">
+              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg>
+              <span>GitHub</span>
+            </a>
+          </div>
+
+          <form id="heroComposer" class="hero-composer" autocomplete="off">
+            <label for="heroInput" class="sr-only" data-i18n="heroInputPlaceholder">输入一句话或直接开口说话</label>
+            <input id="heroInput" type="text" data-i18n-placeholder="heroInputPlaceholder" placeholder="输入一句话或直接开口说话…" />
+            <div class="composer-actions">
+              <button id="heroRecordBtn" class="icon-circle-btn" type="button" data-i18n-title="heroRecordTitle" title="进入录音对话" aria-label="录音对话">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v1a7 7 0 0 1-14 0v-1M12 18v4"/></svg>
+              </button>
+              <button id="heroCallBtn" class="icon-circle-btn" type="button" data-i18n-title="heroCallTitle" title="进入持续通话" aria-label="持续通话">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92Z"/></svg>
+              </button>
+              <button class="icon-circle-btn primary" type="submit" data-i18n-title="heroSendTitle" title="发送并打开体验台" aria-label="发送">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <div class="hero-stage-wrap">
+          <div class="cinema-frame">
+            <video id="heroStageVideo" src="./assets/demo-avatar/demo_idle.mp4" autoplay loop muted playsinline preload="metadata"></video>
+            <div class="cinema-top-overlay">
+              <span id="heroStageSpec" class="badge-pill badge-pill-dark">展厅 · HD</span>
+            </div>
+            <button id="heroMuteBtn" class="icon-circle-btn stage-sound" type="button" aria-label="开启声音" aria-pressed="false" title="开启声音">
+              <svg id="heroMuteIconOff" class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="m22 9-6 6m0-6 6 6"/></svg>
+              <svg id="heroMuteIconOn" class="icon hidden" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+            </button>
+          </div>
+
+          <div class="stage-avatar-pills" role="group" aria-label="切换舞台形象">
+            <button class="seg-pill-btn active" type="button" data-hero-avatar="female" data-i18n="pillFemale">展厅女声</button>
+            <button class="seg-pill-btn" type="button" data-hero-avatar="male" data-i18n="pillMale">展厅男声</button>
+            <button class="seg-pill-btn" type="button" data-hero-avatar="3d" data-i18n="pill3d">3D 卡通</button>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- Right: Clean Conversational Workbench -->
-    <section class="chat-panel" aria-label="Interactive Chat">
-      <div class="scenario-bar">
-        <button id="inlineRehearsalBtn" type="button" class="btn-hero-demo">✨ 一键完整演示</button>
-        <button id="quickHappyBtn" type="button" class="btn-scenario" data-prompt-key="happy">😊 夸夸</button>
-        <button id="quickTimeBtn" type="button" class="btn-scenario" data-prompt-key="time">🕒 查时间</button>
-        <button id="quickExplainBtn" type="button" class="btn-scenario" data-prompt-key="explain">💡 聊原理</button>
-      </div>
+    <!-- Scenes Gallery (3 White Cards) -->
+    <section id="scenes" class="section-band soft">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <span class="eyebrow" data-i18n="galleryEyebrow">Scenes</span>
+            <h2 class="display-lg" data-i18n="galleryTitle">三类典型场景，一套引擎驱动</h2>
+            <p data-i18n="gallerySub">同一套角色动作编排与语音交互流程，覆盖企业展厅、直播带货与风格化角色表达。</p>
+          </div>
+          <a class="btn-pill btn-outline btn-sm" href="./studio.html?view=compare" data-i18n="galleryCompareLink">同态并排对比</a>
+        </div>
 
-      <div id="chatLog" class="chat-log">
-        <div id="welcomeNotice" class="welcome-box">
-          点上方「<strong>✨ 一键完整演示</strong>」或直接发消息，随时点「<strong>⏹ 打断</strong>」秒回待机。
+        <div class="gallery-grid">
+          <a class="scene-card" href="./studio.html?model=gflow&amp;scene=showroom&amp;avatar=female">
+            <div class="scene-card-media">
+              <video src="./assets/demo-avatar/demo_welcome.mp4" autoplay loop muted playsinline preload="metadata"></video>
+            </div>
+            <div class="scene-card-body">
+              <div class="scene-card-meta">
+                <h3 class="scene-card-title" data-i18n="cardShowroomTitle">展厅写实 · 女 / 男</h3>
+                <span class="spec-group">
+                  <span class="badge-pill">HD</span>
+                </span>
+              </div>
+              <p class="scene-card-desc" data-i18n="cardShowroomDesc">9 态无缝动作与 24 条有声片段，支持自然迎宾、讲解切换与实时对话打断。</p>
+              <div class="scene-card-footer">
+                <span data-i18n="cardActionTry">进入体验台</span>
+                <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+              </div>
+            </div>
+          </a>
+
+          <a class="scene-card" href="./studio.html?model=gflow&amp;scene=livestream&amp;avatar=female">
+            <div class="scene-card-media">
+              <video src="./previews/gflow/livestream/livestream_host/welcome.mp4" poster="./previews/gflow/livestream/livestream_host/welcome.webp" autoplay loop muted playsinline preload="metadata"></video>
+            </div>
+            <div class="scene-card-body">
+              <div class="scene-card-meta">
+                <h3 class="scene-card-title" data-i18n="cardLiveTitle">带货直播 · 动作演绎</h3>
+                <span class="spec-group">
+                  <span class="badge-pill">720p</span>
+                  <span class="badge-pill">1080p</span>
+                </span>
+              </div>
+              <p class="scene-card-desc" data-i18n="cardLiveDesc">覆盖迎宾、讲解、展示、比心等高频直播肢体动作，支持同态画质并排对比。</p>
+              <div class="scene-card-footer">
+                <span data-i18n="cardActionPreview">查看动作与对比</span>
+                <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+              </div>
+            </div>
+          </a>
+
+          <a class="scene-card" href="./studio.html?model=gflow&amp;scene=3d&amp;avatar=3d">
+            <div class="scene-card-media">
+              <video src="./assets/demo-avatar-3d/demo_3d_welcome.mp4" autoplay loop muted playsinline preload="metadata"></video>
+            </div>
+            <div class="scene-card-body">
+              <div class="scene-card-meta">
+                <h3 class="scene-card-title" data-i18n="card3dTitle">3D 卡通 · 风格化</h3>
+                <span class="spec-group">
+                  <span class="badge-pill">HD</span>
+                </span>
+              </div>
+              <p class="scene-card-desc" data-i18n="card3dDesc">面向教育陪伴与内容 IP 的风格化 3D 角色包，支持中英双语实时互动。</p>
+              <div class="scene-card-footer">
+                <span data-i18n="cardActionTry">进入体验台</span>
+                <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+              </div>
+            </div>
+          </a>
         </div>
       </div>
+    </section>
 
-      <div class="chat-controls">
-        <input id="chatInput" class="chat-input" type="text" placeholder="输入想说的话，回车发送..." />
-        <button id="sendBtn" type="button" class="btn-send">发送</button>
-        <button id="interruptBtn" type="button" class="btn-interrupt">⏹ 打断</button>
+    <!-- Build Yours in 3 Steps -->
+    <section id="build" class="section-band">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <span class="eyebrow" data-i18n="buildEyebrow">Self-Host</span>
+            <h2 class="display-lg" data-i18n="buildTitle">3 步，用一张照片部署自己的数字人</h2>
+            <p data-i18n="buildSub">完全开源、本地可控。准备好正脸照片与项目配置即可生成多态角色包并启动服务。</p>
+          </div>
+        </div>
+
+        <div class="steps-grid">
+          <div class="step-card">
+            <span class="step-num">01</span>
+            <h3 data-i18n="step1Title">准备一张正脸照片</h3>
+            <p data-i18n="step1Desc">光线均匀、表情自然的半身或胸像照片，无需绿幕棚拍。</p>
+          </div>
+          <div class="step-card">
+            <span class="step-num">02</span>
+            <h3 data-i18n="step2Title">生成多态角色包</h3>
+            <p data-i18n="step2Desc">使用 avatar-pack 自动生成多角度讲解、迎宾与待机循环动作资产。</p>
+          </div>
+          <div class="step-card">
+            <span class="step-num">03</span>
+            <h3 data-i18n="step3Title">一键启动服务</h3>
+            <p data-i18n="step3Desc">通过 Docker Compose 或本地 Python 启动，随时在体验台填入你的后端地址。</p>
+          </div>
+        </div>
+
+        <div class="cli-card">
+          <pre><code id="homeCliCode" data-cli-allowlist>git clone https://github.com/dingguoliang8-eng/TalkAlive.git
+cd TalkAlive
+docker compose --profile mock up</code></pre>
+          <button id="homeCliCopyBtn" class="cli-copy-btn" type="button">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            <span data-i18n="copyBtn">复制命令</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- CTA Band -->
+    <section class="cta-band">
+      <div class="orb-field" aria-hidden="true">
+        <span class="orb orb-rose"></span>
+        <span class="orb orb-lavender"></span>
+      </div>
+      <div class="container cta-band-inner">
+        <h2 class="display-lg" data-i18n="ctaTitle">打开体验台，立刻开始对话</h2>
+        <p data-i18n="ctaSub">支持文字、半双工录音与持续通话打断；也可在内存态填入自己的 OpenAI 兼容接口自由对话。</p>
+        <a class="btn-pill btn-primary" href="./studio.html" data-i18n="ctaBtn">打开体验台</a>
       </div>
     </section>
   </main>
 
-  <!-- Lightweight Console Modal (BYOK + Dev Inspector & 9-State Clips) -->
-  <div id="consoleModal" class="modal-backdrop hidden" role="presentation">
-    <div class="console-sheet" role="dialog" aria-modal="true" aria-labelledby="consoleModalTitle">
-      <div class="console-header">
-        <h2 id="consoleModalTitle" class="console-title">⚙ 设置与开发者透视</h2>
-        <button id="consoleCloseBtn" type="button" class="console-close" aria-label="关闭">✕</button>
-      </div>
-
-      <div class="console-tabs" role="tablist">
-        <button id="tabByokBtn" type="button" class="console-tab active" role="tab" aria-selected="true" aria-controls="byokPanel" data-tab="byok">🔑 BYOK 自由对话</button>
-        <button id="tabDevBtn" type="button" class="console-tab" role="tab" aria-selected="false" aria-controls="devPanel" data-tab="dev">🛠 开发者透视</button>
-      </div>
-
-      <div class="console-body">
-        <!-- Tab 1: Pure-Frontend BYOK Free Chat (Memory-Only) -->
-        <div id="byokPanel" class="tab-panel" role="tabpanel" aria-labelledby="tabByokBtn">
-          <div class="byok-header">
-            <span id="byokDrawerTitle">纯前端 BYOK 自由对话（浏览器直连 OpenAI 兼容接口）</span>
-            <div class="byok-presets" role="group" aria-label="BYOK Provider Presets">
-              <button type="button" class="btn-preset" data-preset="openai">OpenAI</button>
-              <button type="button" class="btn-preset" data-preset="deepseek">DeepSeek</button>
-              <button type="button" class="btn-preset" data-preset="openrouter">OpenRouter</button>
-              <button type="button" class="btn-preset" data-preset="ollama">Ollama</button>
-            </div>
-          </div>
-
-          <div class="byok-grid">
-            <div class="byok-field">
-              <label for="byokBaseUrl" id="byokBaseUrlLabel">Base URL</label>
-              <input id="byokBaseUrl" type="url" placeholder="https://api.openai.com/v1" autocomplete="off" spellcheck="false" />
-            </div>
-            <div class="byok-field">
-              <label for="byokModel" id="byokModelLabel">Model</label>
-              <input id="byokModel" type="text" placeholder="gpt-4o-mini" autocomplete="off" spellcheck="false" />
-            </div>
-            <div class="byok-field">
-              <label for="byokApiKey" id="byokApiKeyLabel">API Key（本地 Ollama 可留空）</label>
-              <input id="byokApiKey" type="password" placeholder="sk-..." autocomplete="off" spellcheck="false" />
-            </div>
-          </div>
-
-          <div class="byok-footer">
-            <span id="byokPrivacyNote" class="byok-note">
-              🔒 API Key 仅存当前页面内存变量，绝不写入 localStorage / Cookie，也不经任何第三方中转。
-            </span>
-            <div class="byok-actions">
-              <button id="byokDisableBtn" type="button" class="btn-byok-reset">切回预设演练</button>
-              <button id="byokApplyBtn" type="button" class="btn-byok-apply">启用 BYOK</button>
-            </div>
-          </div>
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <div class="brand-wordmark">TalkAlive</div>
+          <p data-i18n="footerTagline">开源实时数字人引擎，连接多态动作编排与自然语音对话。</p>
         </div>
-
-        <!-- Tab 2: Developer Inspector (Raw/Clean Stream + FSM + 9-State Direct Clips) -->
-        <div id="devPanel" class="tab-panel hidden" role="tabpanel" aria-labelledby="tabDevBtn">
-          <div class="sanitizer-grid">
-            <div class="sanitizer-box">
-              <div class="sanitizer-label">
-                <span id="rawLabel">原始 LLM 流（含 [emo:*] 与 Emoji）</span>
-                <span id="strippedCount" class="mono-muted">stripped: 0 tags</span>
-              </div>
-              <div id="rawStreamView" class="sanitizer-raw">—</div>
-            </div>
-            <div class="sanitizer-box">
-              <div class="sanitizer-label">
-                <span id="cleanLabel">净化字幕（0 泄漏到字幕 / TTS）</span>
-                <span id="leakCheckBadge" class="mono-muted">leak: 0</span>
-              </div>
-              <div id="cleanStreamView" class="sanitizer-clean">—</div>
-            </div>
-          </div>
-
-          <div class="dev-clips-block">
-            <div class="dev-clips-header">
-              <span id="nineStateTitle">9 态底片直切</span>
-              <span class="mono-muted">
-                <span id="packInfo">loading...</span> · <span id="clipBadge">demo_idle</span> · <span id="fsmInspector">cur=demo_idle · next=none</span>
-              </span>
-            </div>
-            <div id="nineStateChips" class="chip-group"></div>
-          </div>
+        <div class="footer-col">
+          <h4 data-i18n="footerColProduct">产品体验</h4>
+          <ul>
+            <li><a href="./studio.html" data-i18n="footerStudio">体验台</a></li>
+            <li><a href="./studio.html?view=compare" data-i18n="footerCompare">同态并排对比</a></li>
+            <li><a href="./studio.html?avatar=3d" data-i18n="footer3d">3D 卡通角色</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h4 data-i18n="footerColDocs">文档与源码</h4>
+          <ul>
+            <li><a href="https://github.com/dingguoliang8-eng/TalkAlive" target="_blank" rel="noopener noreferrer">GitHub</a></li>
+            <li><a href="https://github.com/dingguoliang8-eng/TalkAlive/blob/main/README_ZH.md" target="_blank" rel="noopener noreferrer" data-i18n="footerReadme">快速开始指南</a></li>
+            <li><a href="https://github.com/dingguoliang8-eng/TalkAlive/blob/main/docs/deployment.md" target="_blank" rel="noopener noreferrer" data-i18n="footerDeploy">部署文档</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h4 data-i18n="footerColLicense">开源协议</h4>
+          <ul>
+            <li><a href="https://github.com/dingguoliang8-eng/TalkAlive/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Apache-2.0</a></li>
+            <li><a href="https://github.com/dingguoliang8-eng/TalkAlive/blob/main/THIRD_PARTY_LICENSES.md" target="_blank" rel="noopener noreferrer" data-i18n="footerThirdParty">第三方声明</a></li>
+          </ul>
         </div>
       </div>
-
-      <div class="console-footer">
-        <span id="deployLabel">本地运行：</span>
-        <span class="cmd-inline">
-          <code id="deployCmd">docker compose up</code>
-          <button id="copyCmdBtn" type="button" class="btn-copy">复制</button>
-        </span>
+      <div class="footer-bottom">
+        <span>TalkAlive Open Source</span>
+        <span data-i18n="footerNote">纯静态展示站 · 自带 Key 仅存浏览器内存</span>
       </div>
     </div>
-  </div>
+  </footer>
 
-  <script type="module" src="./live-demo.js"></script>
+  <script type="module" src="./home.js"></script>
 </body>
 </html>

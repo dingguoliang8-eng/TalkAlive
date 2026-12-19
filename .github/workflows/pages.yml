@@ -9,6 +9,8 @@ on:
       - "web/webrtc-client.js"
       - "config/emotions.default.json"
       - "assets/demo-avatar/**"
+      - "assets/demo-avatar-male/**"
+      - "assets/demo-avatar-3d/**"
       - "scripts/build_live_demo.py"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
