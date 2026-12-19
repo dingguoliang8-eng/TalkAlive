@@ -36,6 +36,23 @@ def _trim_pcm_edge_silence(
     return pcm_bytes[start * 2 : end * 2]
 
 
+def select_edge_voice(
+    text: str,
+    default_voice: str = "zh-CN-XiaoxiaoNeural",
+    *,
+    en_voice: str = "en-US-AriaNeural",
+    zh_voice: str = "zh-CN-XiaoxiaoNeural",
+) -> str:
+    """Auto-select Chinese or English Edge-TTS voice based on text script."""
+    has_cjk = any("\u4e00" <= ch <= "\u9fff" for ch in text)
+    has_latin = any("a" <= ch.lower() <= "z" for ch in text)
+    if has_cjk and default_voice.lower().startswith("en-"):
+        return zh_voice
+    if not has_cjk and has_latin and default_voice.lower().startswith("zh-"):
+        return en_voice
+    return default_voice
+
+
 class EdgeTTSProvider:
     """Synthesizes speech using edge-tts (zero API key).
 

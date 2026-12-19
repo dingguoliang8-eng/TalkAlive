@@ -52,6 +52,7 @@ class OpenAIWhisperConfig(BaseModel):
 
 class SenseVoiceLocalConfig(BaseModel):
     url: str = "http://127.0.0.1:50000/api/v1/asr"
+    lang: str = "auto"
 
 
 class ASRConfig(BaseModel):
@@ -196,6 +197,10 @@ def load_config(path: str | Path | None = None) -> TalkAliveConfig:
         cfg.asr.enabled = cfg.asr.provider != "off"
     if "ASR_ENABLED" in os.environ:
         cfg.asr.enabled = _env_bool("ASR_ENABLED", cfg.asr.enabled)
+    if "SENSEVOICE_URL" in os.environ and os.environ["SENSEVOICE_URL"].strip():
+        cfg.asr.sensevoice_local.url = os.environ["SENSEVOICE_URL"].strip()
+    if "SENSEVOICE_LANG" in os.environ and os.environ["SENSEVOICE_LANG"].strip():
+        cfg.asr.sensevoice_local.lang = os.environ["SENSEVOICE_LANG"].strip()
 
     if "TTS_PROVIDER" in os.environ:
         cfg.tts.provider = os.environ["TTS_PROVIDER"].strip()

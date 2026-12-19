@@ -1,0 +1,1050 @@
+{
+  "$schema": "./catalog.schema.json",
+  "schema_version": "catalog/1",
+  "generated_at": "2026-12-20",
+  "defaults": {
+    "model": "gflow",
+    "scene": "showroom",
+    "avatar": "female",
+    "view": "stage"
+  },
+  "legacy_avatar_map": {
+    "female": {
+      "model": "gflow",
+      "scene": "showroom",
+      "avatar": "female"
+    },
+    "male": {
+      "model": "gflow",
+      "scene": "showroom",
+      "avatar": "male"
+    },
+    "3d": {
+      "model": "gflow",
+      "scene": "3d",
+      "avatar": "3d"
+    }
+  },
+  "status_order": [
+    "interactive",
+    "clips",
+    "partial",
+    "keyframes",
+    "probe",
+    "missing"
+  ],
+  "models": [
+    {
+      "id": "gflow",
+      "label_zh": "Google Flow",
+      "label_en": "Google Flow (gflow)",
+      "aliases": [
+        "gflow"
+      ],
+      "avatar_pack_provider": "google_gflow",
+      "image_model": "nano3",
+      "video_model": "omni-1.2-flash",
+      "cost": {
+        "tier": "free",
+        "label_zh": "0 现金"
+      },
+      "capabilities": {
+        "video": true,
+        "first_last_frame_lock": true,
+        "native_1080p": false
+      },
+      "tagline_zh": "首尾锁帧 · 720p 原片 + 1080p 升频",
+      "yaml_example": "skills/avatar-pack/examples/project.google_gflow.yaml"
+    },
+    {
+      "id": "muse2api",
+      "label_zh": "Muse2API",
+      "label_en": "Muse2API",
+      "aliases": [
+        "muse",
+        "muse2api"
+      ],
+      "avatar_pack_provider": "muse2api",
+      "image_model": "muse-image",
+      "video_model": null,
+      "cost": {
+        "tier": "free",
+        "label_zh": "0 现金"
+      },
+      "capabilities": {
+        "video": false,
+        "first_last_frame_lock": false,
+        "native_1080p": false
+      },
+      "tagline_zh": "出图快 · 无首尾锁帧 · 关键帧 / 单段探测",
+      "yaml_example": "skills/avatar-pack/examples/project.muse2api.yaml"
+    },
+    {
+      "id": "aliyun",
+      "label_zh": "千问 / 万相",
+      "label_en": "Qwen / Wan (DashScope)",
+      "aliases": [
+        "aliyun",
+        "qwen",
+        "wan",
+        "dashscope"
+      ],
+      "avatar_pack_provider": "aliyun_dashscope",
+      "image_model": "wan2.7-image-pro",
+      "video_model": "wan2.7-i2v",
+      "cost": {
+        "tier": "paid_api",
+        "label_zh": "商用 API（按量付费）"
+      },
+      "capabilities": {
+        "video": true,
+        "first_last_frame_lock": false,
+        "native_1080p": true
+      },
+      "tagline_zh": "原生 1080P · 商用 API",
+      "yaml_example": "skills/avatar-pack/examples/project.aliyun_dashscope.yaml"
+    }
+  ],
+  "scenes": [
+    {
+      "id": "showroom",
+      "preset_id": "showroom_presenter",
+      "label_zh": "展厅主播",
+      "label_en": "Showroom presenter",
+      "aliases": [
+        "showroom",
+        "showroom_presenter"
+      ],
+      "states": [
+        {
+          "id": "idle",
+          "label_zh": "呼吸待机"
+        },
+        {
+          "id": "welcome",
+          "label_zh": "欢迎开场"
+        },
+        {
+          "id": "thinking",
+          "label_zh": "思考"
+        },
+        {
+          "id": "explain_base",
+          "label_zh": "讲解·基础"
+        },
+        {
+          "id": "explain_left",
+          "label_zh": "讲解·向左"
+        },
+        {
+          "id": "explain_right",
+          "label_zh": "讲解·向右"
+        },
+        {
+          "id": "explain",
+          "label_zh": "讲解"
+        },
+        {
+          "id": "happy",
+          "label_zh": "开心"
+        },
+        {
+          "id": "nod",
+          "label_zh": "点头"
+        }
+      ]
+    },
+    {
+      "id": "livestream",
+      "preset_id": "livestream_host",
+      "label_zh": "带货直播",
+      "label_en": "Livestream host",
+      "aliases": [
+        "livestream",
+        "livestream_host"
+      ],
+      "states": [
+        {
+          "id": "idle",
+          "label_zh": "呼吸待机"
+        },
+        {
+          "id": "welcome",
+          "label_zh": "欢迎开场"
+        },
+        {
+          "id": "pitch_a",
+          "label_zh": "话术讲解 A"
+        },
+        {
+          "id": "pitch_b",
+          "label_zh": "话术讲解 B"
+        },
+        {
+          "id": "point_cart",
+          "label_zh": "指向购物车"
+        },
+        {
+          "id": "showcase",
+          "label_zh": "展示商品"
+        },
+        {
+          "id": "heart",
+          "label_zh": "比心"
+        },
+        {
+          "id": "happy",
+          "label_zh": "开心"
+        }
+      ]
+    },
+    {
+      "id": "3d",
+      "preset_id": "stylized_3d",
+      "label_zh": "3D 卡通",
+      "label_en": "Stylized 3D",
+      "aliases": [
+        "3d",
+        "stylized_3d"
+      ],
+      "states": [
+        {
+          "id": "idle",
+          "label_zh": "呼吸待机"
+        },
+        {
+          "id": "welcome",
+          "label_zh": "欢迎开场"
+        },
+        {
+          "id": "thinking",
+          "label_zh": "思考"
+        },
+        {
+          "id": "explain_base",
+          "label_zh": "讲解·基础"
+        },
+        {
+          "id": "explain_left",
+          "label_zh": "讲解·向左"
+        },
+        {
+          "id": "explain_right",
+          "label_zh": "讲解·向右"
+        },
+        {
+          "id": "explain",
+          "label_zh": "讲解"
+        },
+        {
+          "id": "happy",
+          "label_zh": "开心"
+        },
+        {
+          "id": "nod",
+          "label_zh": "点头"
+        }
+      ]
+    }
+  ],
+  "characters": [
+    {
+      "id": "demo",
+      "key": "female",
+      "scene": "showroom",
+      "label_zh": "写实女主播",
+      "style": "realistic",
+      "voice_zh": "zh-CN-XiaoxiaoNeural"
+    },
+    {
+      "id": "demo_male",
+      "key": "male",
+      "scene": "showroom",
+      "label_zh": "写实男主播",
+      "style": "realistic",
+      "voice_zh": "zh-CN-YunxiNeural"
+    },
+    {
+      "id": "demo_3d",
+      "key": "3d",
+      "scene": "3d",
+      "label_zh": "小羽（3D 卡通）",
+      "style": "stylized_3d",
+      "voice_zh": "zh-CN-YunxiNeural"
+    },
+    {
+      "id": "livestream_host",
+      "key": "female",
+      "scene": "livestream",
+      "label_zh": "直播女主播",
+      "style": "realistic",
+      "voice_zh": null
+    }
+  ],
+  "cli_templates": {
+    "gflow": {
+      "yaml": [
+        "schema_version: \"1.0\"",
+        "character_id: \"{character_id}\"",
+        "preset: \"google_gflow\"",
+        "scene_preset: \"{scene_preset}\"",
+        "source_photo: \"./source_photo.jpg\"",
+        "provider:",
+        "  kind: \"google_gflow\"",
+        "  image_model: \"nano3\"",
+        "  video_model: \"omni-1.2-flash\"",
+        "  duration: 4"
+      ],
+      "cmd": [
+        "pip install -e \"./skills/avatar-pack\"",
+        "avatar-pack images --spec my_avatar.yaml --generate-state-images",
+        "avatar-pack videos --spec my_avatar.yaml --confirm-anchor",
+        "avatar-pack build --spec my_avatar.yaml"
+      ]
+    },
+    "muse2api": {
+      "yaml": [
+        "schema_version: \"1.0\"",
+        "character_id: \"{character_id}\"",
+        "scene_preset: \"{scene_preset}\"",
+        "source_photo: \"./source_photo.jpg\"",
+        "image_provider:",
+        "  kind: \"muse2api\"",
+        "  api_key_env: \"MUSE2API_API_KEY\"",
+        "  image_model: \"muse-image\"",
+        "video_provider:",
+        "  kind: \"local_import\"",
+        "  import_dir: \"./input_videos\""
+      ],
+      "cmd": [
+        "pip install -e \"./skills/avatar-pack\"",
+        "export MUSE2API_BASE_URL=\"https://your-muse2api-gateway.example.com\"",
+        "export MUSE2API_API_KEY=\"<your-key>\"",
+        "avatar-pack images --spec my_avatar.yaml --generate-state-images"
+      ]
+    },
+    "aliyun": {
+      "yaml": [
+        "schema_version: \"1.0\"",
+        "character_id: \"{character_id}\"",
+        "preset: \"aliyun_dashscope\"",
+        "scene_preset: \"{scene_preset}\"",
+        "source_photo: \"./source_photo.jpg\"",
+        "max_cost_usd: 8.0",
+        "provider:",
+        "  kind: \"aliyun_dashscope\"",
+        "  region: \"cn\"",
+        "  api_key_env: \"DASHSCOPE_API_KEY\"",
+        "  image_model: \"wan2.7-image-pro\"",
+        "  video_model: \"wan2.7-i2v\"",
+        "  resolution: \"1080P\"",
+        "  duration: 4"
+      ],
+      "cmd": [
+        "pip install -e \"./skills/avatar-pack\"",
+        "export DASHSCOPE_API_KEY=\"<your-key>\"",
+        "avatar-pack images --spec my_avatar.yaml --generate-state-images --max-cost-usd 8",
+        "avatar-pack videos --spec my_avatar.yaml --confirm-anchor --max-cost-usd 8"
+      ]
+    }
+  },
+  "combos": [
+    {
+      "id": "gflow.showroom.demo",
+      "model": "gflow",
+      "scene": "showroom",
+      "character": "demo",
+      "status": "interactive",
+      "badge_zh": null,
+      "lipsync": {
+        "backend": "musetalk-1.5",
+        "label_zh": "口型 MuseTalk 1.5"
+      },
+      "stage": {
+        "mode": "interactive",
+        "manifest_url": "./assets/demo-avatar/manifest.json"
+      },
+      "counts": {
+        "total": 9,
+        "ready": 9
+      },
+      "states_fill": "from_manifest",
+      "cli_template": "gflow",
+      "cli_vars": {
+        "scene_preset": "showroom_presenter",
+        "character_id": "my_showroom_presenter"
+      },
+      "notes_zh": "默认首屏组合：仓内 9 态 MuseTalk 1.5 烘焙片段 + 24 条有声 showcase。"
+    },
+    {
+      "id": "gflow.showroom.demo_male",
+      "model": "gflow",
+      "scene": "showroom",
+      "character": "demo_male",
+      "status": "interactive",
+      "badge_zh": null,
+      "lipsync": {
+        "backend": "musetalk-1.5",
+        "label_zh": "口型 MuseTalk 1.5"
+      },
+      "stage": {
+        "mode": "interactive",
+        "manifest_url": "./assets/demo-avatar-male/manifest.json"
+      },
+      "counts": {
+        "total": 9,
+        "ready": 9
+      },
+      "states_fill": "from_manifest",
+      "cli_template": "gflow",
+      "cli_vars": {
+        "scene_preset": "showroom_presenter",
+        "character_id": "my_showroom_presenter_male"
+      }
+    },
+    {
+      "id": "gflow.3d.demo_3d",
+      "model": "gflow",
+      "scene": "3d",
+      "character": "demo_3d",
+      "status": "interactive",
+      "badge_zh": null,
+      "lipsync": {
+        "backend": "zero_bake_3d",
+        "label_zh": "口型 免烘焙 3D"
+      },
+      "stage": {
+        "mode": "interactive",
+        "manifest_url": "./assets/demo-avatar-3d/manifest.json"
+      },
+      "counts": {
+        "total": 9,
+        "ready": 9
+      },
+      "states_fill": "from_manifest",
+      "cli_template": "gflow",
+      "cli_vars": {
+        "scene_preset": "stylized_3d",
+        "character_id": "my_stylized_3d"
+      },
+      "notes_zh": "assets/demo-avatar-3d/manifest.json（demo_3d_9state, 24fps, 96帧, animated_talk）未记录生成底座；仓库示例 YAML 为 skills/avatar-pack/examples/project.aliyun_stylized_3d.yaml。"
+    },
+    {
+      "id": "gflow.livestream.livestream_host",
+      "model": "gflow",
+      "scene": "livestream",
+      "character": "livestream_host",
+      "status": "clips",
+      "badge_zh": "仅动作预览",
+      "lipsync": {
+        "backend": "none",
+        "label_zh": "口型 未接入（原片）"
+      },
+      "stage": {
+        "mode": "preview",
+        "manifest_url": null
+      },
+      "counts": {
+        "total": 8,
+        "ready": 8,
+        "keyframes": 8,
+        "videos": 8
+      },
+      "states_fill": "full",
+      "states": {
+        "idle": {
+          "qc": "pass",
+          "poster": "previews/gflow/livestream/livestream_host/idle.webp",
+          "preview": "previews/gflow/livestream/livestream_host/idle.mp4",
+          "full": [
+            {
+              "res_tag": "720p 原片",
+              "native": true,
+              "host": "github_release",
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_host_idle_720p.mp4",
+              "bytes": 2286871,
+              "sha256": "e14e05aab52489d1fb9890874a8b7b5bac8f8a00cc4aa831d5de7617fc6f7ff6"
+            },
+            {
+              "res_tag": "1080p 升频",
+              "native": false,
+              "host": "github_release",
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_host_idle_1080p_upscaled.mp4",
+              "bytes": 3252462,
+              "sha256": "ef179bdb34684b0c142ce7038140d45f5a1750d398752366554a9fe7598f29e1"
+            }
+          ]
+        },
+        "welcome": {
+          "qc": "pass",
+          "poster": "previews/gflow/livestream/livestream_host/welcome.webp",
+          "preview": "previews/gflow/livestream/livestream_host/welcome.mp4",
+          "full": [
+            {
+              "res_tag": "720p 原片",
+              "native": true,
+              "host": "github_release",
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_host_welcome_720p.mp4",
+              "bytes": 2732917,
+              "sha256": "217b35c6153436c6fe8b398bd9ecb273e0ac829c991c18a32e4fa9ff6c0f96fb"
+            },
+            {
+              "res_tag": "1080p 升频",
+              "native": false,
+              "host": "github_release",
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_host_welcome_1080p_upscaled.mp4",
+              "bytes": 4190550,
+              "sha256": "dd49b6b7be5a26b8f786303ce199465b28b524ff9325624303c60f7a44c32c11"
+            }
+          ]
+        },
+        "point_cart": {
+          "qc": "pass",
+          "poster": "previews/gflow/livestream/livestream_host/point_cart.webp",
+          "preview": "previews/gflow/livestream/livestream_host/point_cart.mp4",
+          "full": [
+            {
+              "res_tag": "720p 原片",
+              "native": true,
+              "host": "github_release",
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_host_point_cart_720p.mp4",
+              "bytes": 2594256,
+              "sha256": "6453af9f28493896f02b2adf4635c6bc6dafaaf69b70d32e1da5eeb5287f0491"
+            },
+            {
+              "res_tag": "1080p 升频",
+              "native": false,
+              "host": "github_release",
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_host_point_cart_1080p_upscaled.mp4",
+              "bytes": 3921949,
+              "sha256": "17d707dbfc05c722e3ca30cf79caa4cd8947d9269582a4c251f56017d9f0f6ca"
+            }
+          ]
+        },
+        "showcase": {
+          "qc": "pass",
+          "poster": "previews/gflow/livestream/livestream_host/showcase.webp",
+          "preview": "previews/gflow/livestream/livestream_host/showcase.mp4",
+          "full": [
+            {
+              "res_tag": "720p 原片",
+              "native": true,
+              "host": "github_release",
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_host_showcase_720p.mp4",
+              "bytes": 2567823,
+              "sha256": "5d1811497234a76d922f5e4731442a4d3eeb2c710f178e396b3fa43a1323c3a8"
+            },
+            {
+              "res_tag": "1080p 升频",
+              "native": false,
+              "host": "github_release",
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_host_showcase_1080p_upscaled.mp4",
+              "bytes": 3858351,
+              "sha256": "e7bc17937b0077474c26c2948d30612b72fe4e9c57e6a407bcab63cccc0efe57"
+            }
+          ]
+        },
+        "heart": {
+          "qc": "pass",
+          "poster": "previews/gflow/livestream/livestream_host/heart.webp",
+          "preview": "previews/gflow/livestream/livestream_host/heart.mp4",
+          "full": [
+            {
+              "res_tag": "720p 原片",
+              "native": true,
+              "host": "github_release",
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_host_heart_720p.mp4",
+              "bytes": 2709546,
+              "sha256": "f57c511fec61292b958e06612804b798693c0e6bb61ca7959b7bab28fec549fa"
+            },
+            {
+              "res_tag": "1080p 升频",
+              "native": false,
+              "host": "github_release",
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_host_heart_1080p_upscaled.mp4",
+              "bytes": 4158025,
+              "sha256": "997d1212a797d5e227fbfff467ccbe1bee267642857c3e56fb5e7ed9e8d4e1db"
+            }
+          ]
+        },
+        "pitch_a": {
+          "qc": "pass",
+          "poster": "previews/gflow/livestream/livestream_host/pitch_a.webp",
+          "preview": "previews/gflow/livestream/livestream_host/pitch_a.mp4",
+          "full": [
+            {
+              "res_tag": "720p 原片",
+              "native": true,
+              "host": "github_release",
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_host_pitch_a_720p.mp4",
+              "bytes": 2568914,
+              "sha256": "91fa67fa738308cecd5fddeb9599dfe83b7a39a56104e60b0462633093ed1f64"
+            },
+            {
+              "res_tag": "1080p 升频",
+              "native": false,
+              "host": "github_release",
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_host_pitch_a_1080p_upscaled.mp4",
+              "bytes": 3865845,
+              "sha256": "7f659fe42878b545cba303146cf3f0952b4bcb85ae57c21b8bae1b2b1bba8525"
+            }
+          ]
+        },
+        "pitch_b": {
+          "qc": "pass",
+          "poster": "previews/gflow/livestream/livestream_host/pitch_b.webp",
+          "preview": "previews/gflow/livestream/livestream_host/pitch_b.mp4",
+          "full": [
+            {
+              "res_tag": "720p 原片",
+              "native": true,
+              "host": "github_release",
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_host_pitch_b_720p.mp4",
+              "bytes": 2578352,
+              "sha256": "17aa975664bb8f496e01752c9b1fc765722ee7db7e9316ece5d61f5a535e2313"
+            },
+            {
+              "res_tag": "1080p 升频",
+              "native": false,
+              "host": "github_release",
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_host_pitch_b_1080p_upscaled.mp4",
+              "bytes": 3836035,
+              "sha256": "7b7f1c6d95fe663c628c75f709a89fcbae0fd3e8c5c73aa527e22c8ba47ef9c8"
+            }
+          ]
+        },
+        "happy": {
+          "qc": "pass",
+          "poster": "previews/gflow/livestream/livestream_host/happy.webp",
+          "preview": "previews/gflow/livestream/livestream_host/happy.mp4",
+          "full": [
+            {
+              "res_tag": "720p 原片",
+              "native": true,
+              "host": "github_release",
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_host_happy_720p.mp4",
+              "bytes": 2684363,
+              "sha256": "8e42ace1c0f240b5287cbc439f34d4d0c1bffbf183c628b9fde2849458a7fda4"
+            },
+            {
+              "res_tag": "1080p 升频",
+              "native": false,
+              "host": "github_release",
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_host_happy_1080p_upscaled.mp4",
+              "bytes": 4122294,
+              "sha256": "a6b3fb119a9889145ae667246b9cea43a3ac367ae9b25f28c2a285911b019b95"
+            }
+          ]
+        }
+      },
+      "cli_template": "gflow",
+      "cli_vars": {
+        "scene_preset": "livestream_host",
+        "character_id": "my_livestream_host"
+      },
+      "notes_zh": "8 态 720p 原片 + 1080p 升频版均已齐备（高清包待 Release demo-assets-v1 发布）；尚未烘焙口型，仅动作预览。"
+    },
+    {
+      "id": "muse2api.showroom.demo",
+      "model": "muse2api",
+      "scene": "showroom",
+      "character": "demo",
+      "status": "keyframes",
+      "badge_zh": "关键帧预览",
+      "lipsync": {
+        "backend": "none",
+        "label_zh": "口型 未接入"
+      },
+      "stage": {
+        "mode": "keyframes",
+        "manifest_url": null
+      },
+      "counts": {
+        "total": 9,
+        "ready": 9,
+        "keyframes": 9,
+        "videos": 0
+      },
+      "states_fill": "full",
+      "states": {
+        "idle": {
+          "qc": "pass",
+          "poster": "previews/muse2api/showroom/demo/idle.webp",
+          "note_zh": "关键帧静态图（已确认女性形象），暂无视频"
+        },
+        "welcome": {
+          "qc": "pass",
+          "poster": "previews/muse2api/showroom/demo/welcome.webp",
+          "note_zh": "关键帧静态图（已确认女性形象），暂无视频"
+        },
+        "thinking": {
+          "qc": "pass",
+          "poster": "previews/muse2api/showroom/demo/thinking.webp",
+          "note_zh": "关键帧静态图（已确认女性形象），暂无视频"
+        },
+        "explain_base": {
+          "qc": "pass",
+          "poster": "previews/muse2api/showroom/demo/explain_base.webp",
+          "note_zh": "关键帧静态图（已确认女性形象），暂无视频"
+        },
+        "explain_left": {
+          "qc": "pass",
+          "poster": "previews/muse2api/showroom/demo/explain_left.webp",
+          "note_zh": "关键帧静态图（已确认女性形象），暂无视频"
+        },
+        "explain_right": {
+          "qc": "pass",
+          "poster": "previews/muse2api/showroom/demo/explain_right.webp",
+          "note_zh": "关键帧静态图（已确认女性形象），暂无视频"
+        },
+        "explain": {
+          "qc": "pass",
+          "poster": "previews/muse2api/showroom/demo/explain.webp",
+          "note_zh": "关键帧静态图（已确认女性形象），暂无视频"
+        },
+        "happy": {
+          "qc": "pass",
+          "poster": "previews/muse2api/showroom/demo/happy.webp",
+          "note_zh": "关键帧静态图（已确认女性形象），暂无视频"
+        },
+        "nod": {
+          "qc": "pass",
+          "poster": "previews/muse2api/showroom/demo/nod.webp",
+          "note_zh": "关键帧静态图（已确认女性形象），暂无视频"
+        }
+      },
+      "cli_template": "muse2api",
+      "cli_vars": {
+        "scene_preset": "showroom_presenter",
+        "character_id": "my_showroom_presenter"
+      },
+      "notes_zh": "已核验为女性展厅主播 9 态关键帧；muse2api 当前仅产图，暂无视频。"
+    },
+    {
+      "id": "muse2api.showroom.demo_male",
+      "model": "muse2api",
+      "scene": "showroom",
+      "character": "demo_male",
+      "status": "missing",
+      "badge_zh": "待补齐",
+      "disabled_reason_zh": "Muse2API 暂无该男主播的展厅素材",
+      "counts": {
+        "total": 9,
+        "ready": 0
+      },
+      "states_fill": "none",
+      "cli_template": "muse2api",
+      "cli_vars": {
+        "scene_preset": "showroom_presenter",
+        "character_id": "my_showroom_presenter_male"
+      }
+    },
+    {
+      "id": "muse2api.3d.demo_3d",
+      "model": "muse2api",
+      "scene": "3d",
+      "character": "demo_3d",
+      "status": "keyframes",
+      "badge_zh": "关键帧预览",
+      "lipsync": {
+        "backend": "none",
+        "label_zh": "口型 未接入"
+      },
+      "stage": {
+        "mode": "keyframes",
+        "manifest_url": null
+      },
+      "counts": {
+        "total": 9,
+        "ready": 9,
+        "keyframes": 9,
+        "videos": 0
+      },
+      "states_fill": "full",
+      "states": {
+        "idle": {
+          "qc": "pass",
+          "poster": "previews/muse2api/3d/demo_3d/idle.webp",
+          "note_zh": "关键帧静态图，暂无视频"
+        },
+        "welcome": {
+          "qc": "pass",
+          "poster": "previews/muse2api/3d/demo_3d/welcome.webp",
+          "note_zh": "关键帧静态图，暂无视频"
+        },
+        "thinking": {
+          "qc": "pass",
+          "poster": "previews/muse2api/3d/demo_3d/thinking.webp",
+          "note_zh": "关键帧静态图，暂无视频"
+        },
+        "explain_base": {
+          "qc": "pass",
+          "poster": "previews/muse2api/3d/demo_3d/explain_base.webp",
+          "note_zh": "关键帧静态图，暂无视频"
+        },
+        "explain_left": {
+          "qc": "pass",
+          "poster": "previews/muse2api/3d/demo_3d/explain_left.webp",
+          "note_zh": "关键帧静态图，暂无视频"
+        },
+        "explain_right": {
+          "qc": "pass",
+          "poster": "previews/muse2api/3d/demo_3d/explain_right.webp",
+          "note_zh": "关键帧静态图，暂无视频"
+        },
+        "explain": {
+          "qc": "pass",
+          "poster": "previews/muse2api/3d/demo_3d/explain.webp",
+          "note_zh": "关键帧静态图，暂无视频"
+        },
+        "happy": {
+          "qc": "pass",
+          "poster": "previews/muse2api/3d/demo_3d/happy.webp",
+          "note_zh": "关键帧静态图，暂无视频"
+        },
+        "nod": {
+          "qc": "pass",
+          "poster": "previews/muse2api/3d/demo_3d/nod.webp",
+          "note_zh": "关键帧静态图，暂无视频"
+        }
+      },
+      "cli_template": "muse2api",
+      "cli_vars": {
+        "scene_preset": "stylized_3d",
+        "character_id": "my_stylized_3d"
+      },
+      "notes_zh": "3D 卡通 9 态关键帧；暂无视频。"
+    },
+    {
+      "id": "muse2api.livestream.livestream_host",
+      "model": "muse2api",
+      "scene": "livestream",
+      "character": "livestream_host",
+      "status": "probe",
+      "badge_zh": "单段探测",
+      "lipsync": {
+        "backend": "none",
+        "label_zh": "口型 未接入"
+      },
+      "stage": {
+        "mode": "keyframes",
+        "manifest_url": null
+      },
+      "counts": {
+        "total": 8,
+        "ready": 1,
+        "keyframes": 5,
+        "videos": 1
+      },
+      "states_fill": "full",
+      "states": {
+        "idle": {
+          "qc": "probe",
+          "poster": "previews/muse2api/livestream/livestream_host/idle.webp",
+          "preview": "previews/muse2api/livestream/livestream_host/idle.mp4",
+          "full": [
+            {
+              "res_tag": "720p 原片",
+              "native": true,
+              "host": "github_release",
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/muse2api_livestream_host_idle_probe_720p.mp4",
+              "bytes": 3248220,
+              "sha256": "28ee456cee1ca1195bedc4a69861967ba76628ece915f0bbc2514e8a7a492f5b"
+            }
+          ],
+          "note_zh": "单段探测，无首尾锁帧，不保证循环无缝"
+        },
+        "welcome": {
+          "qc": "pass",
+          "poster": "previews/muse2api/livestream/livestream_host/welcome.webp",
+          "note_zh": "关键帧预览（裁自 5 态总览图）"
+        },
+        "point_cart": {
+          "qc": "pass",
+          "poster": "previews/muse2api/livestream/livestream_host/point_cart.webp",
+          "note_zh": "关键帧预览（裁自 5 态总览图）"
+        },
+        "showcase": {
+          "qc": "pass",
+          "poster": "previews/muse2api/livestream/livestream_host/showcase.webp",
+          "note_zh": "关键帧预览（裁自 5 态总览图）"
+        },
+        "heart": {
+          "qc": "pass",
+          "poster": "previews/muse2api/livestream/livestream_host/heart.webp",
+          "note_zh": "关键帧预览（裁自 5 态总览图）"
+        }
+      },
+      "cli_template": "muse2api",
+      "cli_vars": {
+        "scene_preset": "livestream_host",
+        "character_id": "my_livestream_host"
+      },
+      "notes_zh": "5 态关键帧（裁自总览图）+ 1 条 idle 视频探测（无首尾锁帧，不保证无缝循环）。"
+    },
+    {
+      "id": "aliyun.showroom.demo",
+      "model": "aliyun",
+      "scene": "showroom",
+      "character": "demo",
+      "status": "missing",
+      "badge_zh": "待补齐",
+      "disabled_reason_zh": "千问/万相暂无展厅女主播素材",
+      "counts": {
+        "total": 9,
+        "ready": 0
+      },
+      "states_fill": "none",
+      "cli_template": "aliyun",
+      "cli_vars": {
+        "scene_preset": "showroom_presenter",
+        "character_id": "my_showroom_presenter"
+      }
+    },
+    {
+      "id": "aliyun.showroom.demo_male",
+      "model": "aliyun",
+      "scene": "showroom",
+      "character": "demo_male",
+      "status": "missing",
+      "badge_zh": "待补齐",
+      "disabled_reason_zh": "千问/万相暂无展厅男主播素材",
+      "counts": {
+        "total": 9,
+        "ready": 0
+      },
+      "states_fill": "none",
+      "cli_template": "aliyun",
+      "cli_vars": {
+        "scene_preset": "showroom_presenter",
+        "character_id": "my_showroom_presenter_male"
+      }
+    },
+    {
+      "id": "aliyun.3d.demo_3d",
+      "model": "aliyun",
+      "scene": "3d",
+      "character": "demo_3d",
+      "status": "missing",
+      "badge_zh": "待补齐",
+      "disabled_reason_zh": "千问/万相暂无 3D 卡通素材",
+      "counts": {
+        "total": 9,
+        "ready": 0
+      },
+      "states_fill": "none",
+      "cli_template": "aliyun",
+      "cli_vars": {
+        "scene_preset": "stylized_3d",
+        "character_id": "my_stylized_3d"
+      }
+    },
+    {
+      "id": "aliyun.livestream.livestream_host",
+      "model": "aliyun",
+      "scene": "livestream",
+      "character": "livestream_host",
+      "status": "partial",
+      "badge_zh": "4/8 已合格",
+      "lipsync": {
+        "backend": "none",
+        "label_zh": "口型 未接入（原片）"
+      },
+      "stage": {
+        "mode": "preview",
+        "manifest_url": null
+      },
+      "counts": {
+        "total": 8,
+        "ready": 4,
+        "keyframes": 8,
+        "videos": 8
+      },
+      "states_fill": "full",
+      "states": {
+        "idle": {
+          "qc": "pass",
+          "poster": "previews/aliyun/livestream/livestream_host/idle.webp",
+          "preview": "previews/aliyun/livestream/livestream_host/idle.mp4",
+          "full": [
+            {
+              "res_tag": "1080p 原生",
+              "native": true,
+              "host": "github_release",
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/aliyun_livestream_host_idle_1080p_native.mp4",
+              "bytes": 2798836,
+              "sha256": "ae32967c68c6653c44b819cbcf66d3fa10780ea6ffab4a5f7454f3a09e26399f"
+            }
+          ]
+        },
+        "welcome": {
+          "qc": "pass",
+          "poster": "previews/aliyun/livestream/livestream_host/welcome.webp",
+          "preview": "previews/aliyun/livestream/livestream_host/welcome.mp4",
+          "full": [
+            {
+              "res_tag": "1080p 原生",
+              "native": true,
+              "host": "github_release",
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/aliyun_livestream_host_welcome_1080p_native.mp4",
+              "bytes": 4426850,
+              "sha256": "9cf9e816ac951593564caf8229ebc9dfbd5dea1ca9b857aa9f31cf44724b3c9b"
+            }
+          ]
+        },
+        "pitch_a": {
+          "qc": "tbd",
+          "note_zh": "待定向返修重抽，暂不对外展示"
+        },
+        "pitch_b": {
+          "qc": "pass",
+          "poster": "previews/aliyun/livestream/livestream_host/pitch_b.webp",
+          "preview": "previews/aliyun/livestream/livestream_host/pitch_b.mp4",
+          "full": [
+            {
+              "res_tag": "1080p 原生",
+              "native": true,
+              "host": "github_release",
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/aliyun_livestream_host_pitch_b_1080p_native.mp4",
+              "bytes": 4706994,
+              "sha256": "e0a7758b184fe142c193019db18fe550df3c99a56f59f40d76430293b3567214"
+            }
+          ]
+        },
+        "point_cart": {
+          "qc": "tbd",
+          "note_zh": "待定向返修重抽，暂不对外展示"
+        },
+        "showcase": {
+          "qc": "tbd",
+          "note_zh": "待定向返修重抽，暂不对外展示"
+        },
+        "heart": {
+          "qc": "pass",
+          "poster": "previews/aliyun/livestream/livestream_host/heart.webp",
+          "preview": "previews/aliyun/livestream/livestream_host/heart.mp4",
+          "full": [
+            {
+              "res_tag": "1080p 原生",
+              "native": true,
+              "host": "github_release",
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/aliyun_livestream_host_heart_1080p_native.mp4",
+              "bytes": 4210833,
+              "sha256": "5a592ff561c7deaa9ec47548b3d2c7191e9fc1a9d0c6a952fd6515385c9894c7"
+            }
+          ]
+        },
+        "happy": {
+          "qc": "tbd",
+          "note_zh": "待定向返修重抽，暂不对外展示"
+        }
+      },
+      "cli_template": "aliyun",
+      "cli_vars": {
+        "scene_preset": "livestream_host",
+        "character_id": "my_livestream_host"
+      },
+      "notes_zh": "仅对外展示已合格 4 态（idle / welcome / pitch_b / heart，原生 1080P，高清包待 Release demo-assets-v1 发布）；其余 4 态待定向返修重抽。"
+    }
+  ]
+}

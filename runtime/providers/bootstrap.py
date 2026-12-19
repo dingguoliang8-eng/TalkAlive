@@ -44,8 +44,11 @@ def build_registries(config: TalkAliveConfig) -> RuntimeRegistries:
     )
     regs.asr.register(
         "sensevoice_local",
-        lambda: SenseVoiceLocalASR(url=config.asr.sensevoice_local.url),
-        description="Local SenseVoice HTTP ASR endpoint",
+        lambda: SenseVoiceLocalASR(
+            url=config.asr.sensevoice_local.url,
+            lang=config.asr.sensevoice_local.lang,
+        ),
+        description="Local SenseVoice HTTP ASR endpoint (auto zh/en)",
     )
 
     # 2. LLM (app singleton)

@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -79,12 +80,16 @@ def build_live_demo(out_dir: Path, repo_root: Path = REPO_ROOT) -> dict[str, obj
         shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # 1. Static entry HTML + JS
-    for name in ("index.html", "live-demo.js"):
+    # 1. Static entry HTML + JS + catalog + lightweight previews
+    for name in ("index.html", "live-demo.js", "catalog.js", "compare.js", "voice-session.js", "catalog.json", "catalog.schema.json"):
         src = live_demo_src / name
         if not src.is_file():
             raise FileNotFoundError(f"Missing live-demo asset: {src}")
         shutil.copy2(src, out_dir / name)
+
+    previews_src = live_demo_src / "previews"
+    if previews_src.is_dir():
+        shutil.copytree(previews_src, out_dir / "previews", dirs_exist_ok=True)
 
     # 2. Reuse zero-build ES Modules from web/
     web_out = out_dir / "web"
@@ -98,13 +103,23 @@ def build_live_demo(out_dir: Path, repo_root: Path = REPO_ROOT) -> dict[str, obj
     # 2b. Cache-bust ES module imports so GitHub Pages max-age=600 never serves stale JS
     ec_ver = _file_version(web_out / "emotion-controller.js")
     wc_ver = _file_version(web_out / "webrtc-client.js")
+    cat_ver = _file_version(out_dir / "catalog.js")
+    cmp_ver = _file_version(out_dir / "compare.js")
+    voice_ver = _file_version(out_dir / "voice-session.js")
+
+    cmp_js_path = out_dir / "compare.js"
+    cmp_js_text = cmp_js_path.read_text(encoding="utf-8")
+    cmp_js_text = re.sub(r"\./catalog\.js(?=['\"])", f"./catalog.js?v={cat_ver}", cmp_js_text)
+    cmp_js_path.write_text(cmp_js_text, encoding="utf-8")
+    cmp_ver = _file_version(cmp_js_path)
+
     live_js_path = out_dir / "live-demo.js"
     live_js_text = live_js_path.read_text(encoding="utf-8")
-    live_js_text = live_js_text.replace(
-        "./web/emotion-controller.js", f"./web/emotion-controller.js?v={ec_ver}"
-    ).replace(
-        "./web/webrtc-client.js", f"./web/webrtc-client.js?v={wc_ver}"
-    )
+    live_js_text = re.sub(r"\./web/emotion-controller\.js(?=['\"])", f"./web/emotion-controller.js?v={ec_ver}", live_js_text)
+    live_js_text = re.sub(r"\./web/webrtc-client\.js(?=['\"])", f"./web/webrtc-client.js?v={wc_ver}", live_js_text)
+    live_js_text = re.sub(r"\./catalog\.js(?=['\"])", f"./catalog.js?v={cat_ver}", live_js_text)
+    live_js_text = re.sub(r"\./compare\.js(?=['\"])", f"./compare.js?v={cmp_ver}", live_js_text)
+    live_js_text = re.sub(r"\./voice-session\.js(?=['\"])", f"./voice-session.js?v={voice_ver}", live_js_text)
     live_js_path.write_text(live_js_text, encoding="utf-8")
 
     live_ver = _file_version(live_js_path)
