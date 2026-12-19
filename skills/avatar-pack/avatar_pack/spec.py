@@ -11,7 +11,13 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from .dashscope_anchor import GUIDED_MODELS as DASHSCOPE_ANCHOR_MODELS, MODEL as DASHSCOPE_ANCHOR_MODEL
 from .errors import InputError
-from .scenes import DEFAULT_ANCHOR_POSE, DEFAULT_SCENE_PRESET, SUPPORTED_ANCHOR_POSES, scene_state_order
+from .scenes import (
+    DEFAULT_ANCHOR_POSE,
+    DEFAULT_SCENE_PRESET,
+    SUPPORTED_ANCHOR_POSES,
+    resolve_scene_ref,
+    scene_state_order,
+)
 
 COMMON_SPEC_FIELD_TYPOS: dict[str, str] = {
     "output_dir": "output_root",
@@ -90,7 +96,7 @@ SUPPORTED_GEMINI_IMAGE_MODELS = (
 )
 
 CLOUD_REVIEW_DEFAULT_KINDS = frozenset(
-    {"aliyun_dashscope", "google_gemini", "google_gflow", "minimax_h3"}
+    {"aliyun_dashscope", "google_gemini", "google_gflow", "minimax_h3", "muse2api"}
 )
 
 SYNTH_IDLE_FALLBACK_WARNING = (
@@ -150,6 +156,7 @@ class ProviderConfig(BaseModel):
         "aliyun_dashscope",
         "google_gemini",
         "google_gflow",
+        "muse2api",
     ] = "local_import"
     # local_import options
     import_dir: Path | None = None
@@ -196,6 +203,8 @@ class ProviderConfig(BaseModel):
     # optional cost overrides for --max-cost-usd budget gate
     estimated_cost_usd_per_image: float | None = None
     estimated_cost_usd_per_video: float | None = None
+    # muse2api: explicit opt-in for http / loopback / private gateways (env MUSE2API_ALLOW_LOCAL=1 also works)
+    allow_local: bool = False
 
     @model_validator(mode="after")
     def _apply_provider_defaults(self) -> "ProviderConfig":
@@ -261,6 +270,11 @@ class ProviderConfig(BaseModel):
                 self.resolution = "1080P"
             if "duration" not in fields:
                 self.duration = 4
+        elif self.kind == "muse2api":
+            if not self.api_key_env:
+                self.api_key_env = "MUSE2API_API_KEY"
+            if "image_model" not in fields or not self.image_model or self.image_model == "default-image":
+                self.image_model = "muse-image"
         else:
             if not self.api_key_env:
                 self.api_key_env = "AVATAR_PACK_API_KEY"
@@ -288,6 +302,7 @@ class ProjectSpec(BaseModel):
         "google_gemini",
         "google_gflow",
         "minimax_h3",
+        "muse2api",
         "local_import",
     ] | None = None
     agent_goal: Literal["anchor", "sample", "pack"] | None = None
@@ -347,9 +362,10 @@ class ProjectSpec(BaseModel):
     @classmethod
     def _valid_scene_preset(cls, value: str) -> str:
         cleaned = str(value or "").strip()
-        if not re.fullmatch(r"[a-z][a-z0-9_]{1,63}", cleaned):
-            raise ValueError("scene_preset must match ^[a-z][a-z0-9_]{1,63}$")
-        return cleaned
+        if not cleaned:
+            raise ValueError("scene_preset must be a scene id or a scene-pack directory")
+        # Built-in / user-dir id, or a scene-pack directory path (validated and bound to its id).
+        return resolve_scene_ref(cleaned, must_exist=False)
 
     @field_validator("width", "height")
     @classmethod
@@ -553,6 +569,9 @@ def load_spec(path: str | Path) -> ProjectSpec:
     for key in ("source_photo", "background_image", "stage_background", "output_root"):
         if data.get(key):
             data[key] = _resolve_relative(base, data[key])
+    scene_ref = data.get("scene_preset")
+    if isinstance(scene_ref, str) and scene_ref.strip() and ("/" in scene_ref or scene_ref.startswith(("~", "."))):
+        data["scene_preset"] = _resolve_relative(base, scene_ref.strip())
 
     for provider_key in ("provider", "image_provider", "video_provider"):
         provider = data.get(provider_key)

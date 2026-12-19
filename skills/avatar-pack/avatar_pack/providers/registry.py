@@ -9,6 +9,7 @@ from .google_gflow import GoogleGFlowProvider
 from .http_template import HttpTemplateProvider
 from .local_import import LocalImportProvider
 from .minimax_h3 import MiniMaxH3Provider
+from .muse2api import Muse2ApiProvider
 
 
 def create_provider(
@@ -112,6 +113,15 @@ def create_provider(
             duration=cfg.duration,
             width=spec.width,
             height=spec.height,
+            timeout_seconds=cfg.timeout_seconds,
+        )
+    if cfg.kind == "muse2api":
+        return Muse2ApiProvider(
+            base_url=cfg.base_url,
+            api_key_env=cfg.api_key_env or "MUSE2API_API_KEY",
+            image_model=cfg.image_model or "muse-image",
+            allow_local=cfg.allow_local,
+            poll_interval_seconds=cfg.poll_interval_seconds,
             timeout_seconds=cfg.timeout_seconds,
         )
     raise InputError(f"Unsupported provider.kind: {cfg.kind!r}")

@@ -3,11 +3,17 @@
 Adding a new scene preset (e.g. customer_service, livestream_host, lecturer, embodied_agent)
 requires only placing `scene.json` and its `standard_template.jpg` under
 `avatar_pack/resources/scenes/<scene_id>/` — zero changes to core pipeline code.
+
+Scenes are resolved from, in order: built-in presets, a directory passed explicitly in this
+process (`--scene-preset ./my_scene`), then the user directory `~/.talkalive/scenes/<id>/`
+(override with `TALKALIVE_SCENES_DIR`). Everything outside the built-in tree is a pure-data
+`scene-pack/v1` and is strictly validated on load (see `scene_pack.py`).
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -15,6 +21,7 @@ from typing import Any
 from .errors import InputError
 
 SCENES_ROOT = Path(__file__).with_name("resources") / "scenes"
+USER_SCENES_ENV = "TALKALIVE_SCENES_DIR"
 DEFAULT_SCENE_PRESET = "showroom_presenter"
 SUPPORTED_ANCHOR_POSES = ("natural_hands", "folded_hands")
 DEFAULT_ANCHOR_POSE = "natural_hands"
@@ -70,25 +77,136 @@ def _scenes_dir(scenes_root: Path | None = None) -> Path:
     return Path(scenes_root) if scenes_root is not None else SCENES_ROOT
 
 
-def list_scene_presets(*, scenes_root: Path | None = None) -> list[dict[str, Any]]:
-    """Discover all pluggable scene presets under `resources/scenes/<scene_id>/scene.json`."""
-    root = _scenes_dir(scenes_root)
+def user_scenes_dir() -> Path:
+    """User scene directory: `$TALKALIVE_SCENES_DIR` or `~/.talkalive/scenes`."""
+    override = os.environ.get(USER_SCENES_ENV, "").strip()
+    return Path(override).expanduser() if override else Path.home() / ".talkalive" / "scenes"
+
+
+# id -> resolved directory of scenes passed by path in this process (`--scene-preset ./my_scene`).
+_EXTERNAL_SCENES: dict[str, Path] = {}
+# resolved dir -> file signature of the last successful strict validation.
+_VALIDATED: dict[Path, tuple] = {}
+
+
+def _has_scene_json(path: Path) -> bool:
+    return (path / "scene.json").is_file()
+
+
+def _builtin_ids() -> list[str]:
+    root = SCENES_ROOT
+    return [d.name for d in sorted(root.iterdir()) if d.is_dir() and _has_scene_json(d)] if root.is_dir() else []
+
+
+def _user_ids() -> list[str]:
+    root = user_scenes_dir()
     if not root.is_dir():
         return []
-    presets: list[dict[str, Any]] = []
-    for entry in sorted(root.iterdir()):
-        if not entry.is_dir():
-            continue
-        meta_path = entry / "scene.json"
-        if not meta_path.is_file():
-            continue
+    return [d.name for d in sorted(root.iterdir()) if d.is_dir() and _has_scene_json(d)]
+
+
+def _locate_scene_dir(sid: str) -> tuple[Path, str]:
+    """Find a scene dir by id: built-in, then this process' explicit paths, then the user directory."""
+    if _has_scene_json(SCENES_ROOT / sid):
+        return (SCENES_ROOT / sid).resolve(), "builtin"
+    external = _EXTERNAL_SCENES.get(sid)
+    if external is not None and _has_scene_json(external):
+        return external, "external"
+    user_root = user_scenes_dir()
+    candidate = user_root / sid
+    if _has_scene_json(candidate):
+        if candidate.is_symlink():
+            raise InputError(f"user scene {sid!r} must not be a symlink: {candidate}")
+        return candidate.resolve(), "user"
+    available = sorted({*_builtin_ids(), *_user_ids(), *_EXTERNAL_SCENES})
+    raise InputError(f"unknown scene_preset {sid!r}; available scene presets: {available}")
+
+
+def _scene_signature(scene_dir: Path) -> tuple:
+    return tuple(
+        (p.relative_to(scene_dir).as_posix(), p.lstat().st_mtime_ns, p.lstat().st_size)
+        for p in sorted(scene_dir.rglob("*"))
+    )
+
+
+def _assert_valid_scene_pack_cached(scene_dir: Path) -> None:
+    from .scene_pack import assert_valid_scene_pack
+
+    signature = _scene_signature(scene_dir)
+    if _VALIDATED.get(scene_dir) == signature:
+        return
+    assert_valid_scene_pack(scene_dir)
+    _VALIDATED[scene_dir] = signature
+
+
+def register_external_scene(path: str | Path) -> str:
+    """Validate a scene directory given by path, make it resolvable by id in this process, return its id."""
+    from .scene_pack import assert_valid_scene_pack
+
+    raw = Path(path).expanduser()
+    if raw.is_symlink():
+        raise InputError(f"scene directory must not be a symlink: {path}")
+    scene_dir = raw.resolve()
+    if not scene_dir.is_dir() or not _has_scene_json(scene_dir):
+        raise InputError(f"scene directory not found or missing scene.json: {path}")
+    report = assert_valid_scene_pack(scene_dir)
+    sid = str(report["scene_id"])
+    if sid in _builtin_ids():
+        raise InputError(f"scene id {sid!r} in {path} collides with a built-in scene; rename its id")
+    existing = _EXTERNAL_SCENES.get(sid)
+    if existing is not None and existing != scene_dir:
+        raise InputError(f"scene id {sid!r} is already bound to another directory: {existing}")
+    _EXTERNAL_SCENES[sid] = scene_dir
+    _VALIDATED[scene_dir] = _scene_signature(scene_dir)
+    return sid
+
+
+def resolve_scene_ref(ref: str, *, must_exist: bool = True) -> str:
+    """Turn a `--scene-preset` value (built-in id, user-dir id or directory path) into a scene id.
+
+    Directory paths (and ids that only exist as a local directory) are strictly validated and
+    registered for this process. With `must_exist=False` an unknown plain id is returned unchanged.
+    """
+    raw = str(ref or "").strip()
+    if not raw:
+        raise InputError("scene_preset must not be empty")
+    if _SCENE_ID_RE.fullmatch(raw):
         try:
-            preset = load_scene_preset(entry.name, scenes_root=root)
+            scene_dir, origin = _locate_scene_dir(raw)
+        except InputError:
+            if Path(raw).is_dir() and _has_scene_json(Path(raw)):
+                return register_external_scene(raw)
+            if must_exist:
+                raise
+            return raw
+        if origin != "builtin":
+            _assert_valid_scene_pack_cached(scene_dir)
+        return raw
+    return register_external_scene(raw)
+
+
+def list_scene_presets(*, scenes_root: Path | None = None) -> list[dict[str, Any]]:
+    """Discover scene presets: built-in + user dir + explicit paths (or only `scenes_root` when given)."""
+    sources: list[tuple[str, Path | None, str]] = []
+    if scenes_root is not None:
+        custom = Path(scenes_root)
+        if custom.is_dir():
+            sources = [(d.name, custom, "custom_root") for d in sorted(custom.iterdir()) if d.is_dir() and _has_scene_json(d)]
+    else:
+        builtin = _builtin_ids()
+        sources = [(sid, None, "builtin") for sid in builtin]
+        sources += [(sid, None, "external") for sid in sorted(_EXTERNAL_SCENES) if sid not in builtin]
+        sources += [(sid, None, "user") for sid in _user_ids() if sid not in builtin and sid not in _EXTERNAL_SCENES]
+    presets: list[dict[str, Any]] = []
+    for sid, root, source in sources:
+        try:
+            preset = load_scene_preset(sid, scenes_root=root)
         except InputError:
             continue
         presets.append(
             {
                 "id": preset["id"],
+                "source": source,
                 "name_zh": preset.get("name_zh", preset["id"]),
                 "name_en": preset.get("name_en", preset["id"]),
                 "description_zh": preset.get("description_zh", ""),
@@ -222,18 +340,26 @@ def load_scene_preset(
     *,
     scenes_root: Path | None = None,
 ) -> dict[str, Any]:
-    """Load and validate a scene preset package from `resources/scenes/<scene_id>/scene.json`."""
+    """Load and validate a scene preset by id.
+
+    With `scenes_root` the id is looked up only there (legacy behaviour). Otherwise it is resolved
+    from built-in presets, explicit paths registered via `resolve_scene_ref`, then the user directory;
+    anything outside the built-in tree must pass strict `scene-pack/v1` validation.
+    """
     sid = _validate_scene_id(scene_id)
-    root = _scenes_dir(scenes_root)
-    scene_dir = (root / sid).resolve()
-    if root.resolve() not in scene_dir.parents:
-        raise InputError(f"scene_preset path escapes scenes root: {scene_id!r}")
+    if scenes_root is not None:
+        root = _scenes_dir(scenes_root)
+        scene_dir = (root / sid).resolve()
+        if root.resolve() not in scene_dir.parents:
+            raise InputError(f"scene_preset path escapes scenes root: {scene_id!r}")
+        if not (scene_dir / "scene.json").is_file():
+            available = [d.name for d in sorted(root.iterdir()) if d.is_dir() and (d / "scene.json").is_file()] if root.is_dir() else []
+            raise InputError(f"unknown scene_preset {sid!r}; available scene presets: {available}")
+    else:
+        scene_dir, origin = _locate_scene_dir(sid)
+        if origin != "builtin":
+            _assert_valid_scene_pack_cached(scene_dir)
     meta_path = scene_dir / "scene.json"
-    if not meta_path.is_file():
-        available = [d.name for d in sorted(root.iterdir()) if d.is_dir() and (d / "scene.json").is_file()] if root.is_dir() else []
-        raise InputError(
-            f"unknown scene_preset {sid!r}; available scene presets: {available}"
-        )
     try:
         data = json.loads(meta_path.read_text(encoding="utf-8"))
     except Exception as exc:

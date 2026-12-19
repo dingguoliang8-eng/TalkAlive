@@ -123,6 +123,33 @@ PRESET_REGISTRY: dict[str, dict[str, Any]] = {
         "example_spec": "examples/project.minimax_h3.yaml",
         "notes": "MiniMax Video Generation V2 async API (intl / cn).",
     },
+    "muse2api": {
+        "id": "muse2api",
+        "label": "muse2api Gateway (Image Generation / Reference Edit)",
+        "status": "experimental",
+        "tier": "gateway_image_only",
+        "provider_kind": "muse2api",
+        "image_model": "muse-image",
+        "supported_image_models": ["muse-image"],
+        "video_model": None,
+        "supported_video_models": [],
+        "region": "intl",
+        "duration": 4,
+        "frames": 96,
+        "resolution": "1080P",
+        "review": True,
+        "api_key_env": "MUSE2API_API_KEY",
+        "env_vars": ["MUSE2API_BASE_URL", "MUSE2API_API_KEY", "MUSE2API_ALLOW_LOCAL"],
+        "estimated_cost_usd_per_image": 0.0,
+        "estimated_cost_usd_per_video": 0.0,
+        "example_spec": "examples/project.muse2api.yaml",
+        "notes": (
+            "Image-only: async POST /v1/images/tasks -> poll -> GET /v1/media/<file>. "
+            "muse-video is not verified and refuses explicitly; pair with a separate video_provider. "
+            "Plain http / loopback gateways require allow_local: true or MUSE2API_ALLOW_LOCAL=1. "
+            "Unit cost is pool-billed outside avatar-pack, so the budget gate sees 0."
+        ),
+    },
     "local_import": {
         "id": "local_import",
         "label": "Local Import (Zero-Cost Offline / Verified Packaging Route)",
@@ -146,7 +173,7 @@ PRESET_REGISTRY: dict[str, dict[str, Any]] = {
     },
 }
 
-CLOUD_PAID_PRESETS = frozenset({"aliyun_dashscope", "google_gemini", "google_gflow", "minimax_h3"})
+CLOUD_PAID_PRESETS = frozenset({"aliyun_dashscope", "google_gemini", "google_gflow", "minimax_h3", "muse2api"})
 
 
 def get_preset(name: str) -> dict[str, Any]:

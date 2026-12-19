@@ -1,0 +1,38 @@
+# TalkAlive avatar-pack — muse2api gateway (Step 0 image generation / reference-image edit)
+# Status: experimental. muse2api is IMAGE-ONLY here: `muse-video` is not verified and refuses explicitly,
+# so pair it with another video route (this example uses zero-cost local_import clips).
+#
+# Environment (never write the key into this file):
+#   export MUSE2API_BASE_URL="https://your-muse2api-gateway.example.com"   # or set provider.base_url
+#   export MUSE2API_API_KEY="<your key>"
+#   # Plain http / loopback / private gateways (e.g. http://127.0.0.1:18610) are blocked by default to avoid
+#   # accidental SSRF; opt in explicitly with `allow_local: true` below or MUSE2API_ALLOW_LOCAL=1.
+#
+# Dry check:   avatar-pack doctor --spec ./skills/avatar-pack/examples/project.muse2api.yaml
+#              avatar-pack images --spec ./skills/avatar-pack/examples/project.muse2api.yaml --dry-run
+
+schema_version: "1.0"
+character_id: "my_avatar_muse2api"
+anchor_mode: "generate"
+source_photo: "./source_photo.jpg"
+output_root: "./dist"
+framing: "half_body"
+background_preset: "studio_light"
+review: true
+
+image_provider:
+  kind: "muse2api"
+  # base_url: "https://your-muse2api-gateway.example.com"   # falls back to $MUSE2API_BASE_URL
+  # allow_local: true                                       # required for http / 127.0.0.1 / private hosts
+  api_key_env: "MUSE2API_API_KEY"
+  image_model: "muse-image"
+  poll_interval_seconds: 5
+  timeout_seconds: 300
+
+video_provider:
+  kind: "local_import"
+  import_dir: "./input_videos"
+
+bake:
+  engine: "musetalk"
+  worker_root: "../../backends/livetalking"
