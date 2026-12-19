@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TalkAlive Studio — 实时数字人体验台</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:wght@300;400&family=Inter:wght@400;500;600&family=Noto+Serif+SC:wght@300;400&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./theme.css" />
+</head>
+<body class="studio-body">
+  <!-- Top Nav (64px) -->
+  <header class="top-nav">
+    <div class="container top-nav-inner">
+      <a class="brand-wordmark" href="./index.html">
+        <span class="brand-wordmark-back" aria-hidden="true">
+          <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M19 12H5m6 6-6-6 6-6"/></svg>
+        </span>
+        <span>TalkAlive</span>
+      </a>
+
+      <div class="segmented-nav" role="tablist" aria-label="视图切换">
+        <button id="viewStageBtn" class="segmented-btn active" type="button" role="tab" aria-selected="true">舞台</button>
+        <button id="viewCompareBtn" class="segmented-btn" type="button" role="tab" aria-selected="false">同态对比</button>
+      </div>
+
+      <div class="nav-actions">
+        <button id="langToggleBtn" class="btn-pill btn-sm" type="button" title="切换为英文">EN</button>
+        <button id="consoleToggleBtn" class="btn-pill btn-outline btn-sm" type="button" title="配置与开发者透视">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="consoleBtnText">配置</span>
+        </button>
+        <a id="linkRepo" class="btn-pill btn-sm hide-mobile" href="https://github.com/dingguoliang8-eng/TalkAlive" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="studio-main">
+    <!-- Interactive Stage View -->
+    <div id="stageView" class="studio-grid">
+      <!-- Left: 9:16 Cinema Frame -->
+      <section class="studio-stage-col" aria-label="数字人舞台">
+        <div class="cinema-frame studio-cinema">
+          <video id="avatarVideo" autoplay loop muted playsinline></video>
+          <canvas id="avatarCanvas" class="hidden" width="720" height="1280"></canvas>
+          <img id="previewPosterImg" class="hidden" alt="Action preview frame" />
+          <video id="previewClipVideo" class="hidden" autoplay loop muted playsinline></video>
+
+          <div class="cinema-top-overlay">
+            <span id="emoBadge" class="badge-pill badge-pill-dark">待机</span>
+            <span id="latencyBadge" class="badge-pill badge-pill-dark">HD</span>
+          </div>
+
+          <button id="soundToggleBtn" class="icon-circle-btn stage-sound" type="button" aria-label="声音开关" aria-pressed="true" title="声音已开启（点击静音）">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+          </button>
+        </div>
+
+        <span id="clipBadge" class="sr-only"></span>
+        <div id="stageBadges" class="studio-stage-badges"></div>
+        <div id="previewStateBar" class="preview-state-bar hidden"></div>
+      </section>
+
+      <!-- Right: Selector + Chat + Dual-mode Voice -->
+      <section class="studio-panel" aria-label="交互控制台">
+        <!-- Mobile Compact Filter Trigger -->
+        <div class="mobile-filter-bar">
+          <button id="mobileFilterBtn" class="btn-pill btn-outline btn-sm" style="flex:1;justify-content:space-between;" type="button">选择组合</button>
+          <button id="mobileCopyCliBtn" class="btn-pill btn-subtle btn-sm" type="button">CLI</button>
+        </div>
+
+        <!-- Desktop 3-level Selector (empty combos hidden) -->
+        <div id="cascadeBar" class="cascade-bar">
+          <div class="cascade-row">
+            <span id="lblModel" class="cascade-label">模型</span>
+            <div id="modelPills" class="pill-group"></div>
+          </div>
+          <div class="cascade-row">
+            <span id="lblScene" class="cascade-label">场景</span>
+            <div id="scenePills" class="pill-group"></div>
+          </div>
+          <div class="cascade-row">
+            <span id="lblCharacter" class="cascade-label">人物</span>
+            <div id="characterPills" class="pill-group"></div>
+          </div>
+          <div class="cascade-footer-row">
+            <div id="legacyAvatarSwitcher" class="hidden" aria-hidden="true">
+              <button id="avatarFemaleBtn" data-avatar="female" type="button">女主播</button>
+              <button id="avatarMaleBtn" data-avatar="male" type="button">男主播</button>
+              <button id="avatar3dBtn" data-avatar="3d" type="button">3D</button>
+            </div>
+            <button id="copyCliBtn" class="btn-pill btn-subtle btn-sm" type="button">复制 CLI / YAML</button>
+            <button id="llmConfigChipBtn" class="btn-pill btn-outline btn-sm" type="button">配置 LLM</button>
+          </div>
+        </div>
+
+        <div id="nonInteractiveBanner" class="non-interactive-banner hidden"></div>
+
+        <!-- Quick Prompts -->
+        <div id="scenarioLeft" class="scenario-bar">
+          <div class="scenario-left">
+            <button id="inlineRehearsalBtn" class="quick-chip primary" type="button">完整演示</button>
+            <button id="quickHappyBtn" class="quick-chip" type="button" data-prompt="做个开心的表情，并介绍一下 TalkAlive">微笑打招呼</button>
+            <button id="quickTimeBtn" class="quick-chip" type="button" data-prompt="帮我查一下当前时间">查时间</button>
+            <button id="quickExplainBtn" class="quick-chip" type="button" data-prompt="讲解一下 TalkAlive 的 9 态动作与打断机制">聊原理</button>
+          </div>
+        </div>
+
+        <!-- Chat Log -->
+        <div id="chatLog" class="chat-log" aria-live="polite">
+          <div class="msg-row assistant">
+            <div id="welcomeNotice" class="bubble assistant">点击「<strong>完整演示</strong>」或使用下方「<strong>文字 / 录音 / 通话</strong>」对话，随时「<strong>打断</strong>」秒回待机。</div>
+          </div>
+        </div>
+
+        <!-- Dual-mode Voice & Text Composer -->
+        <div class="composer-dock">
+          <div class="voice-mode-row">
+            <div class="segmented-nav" role="group" aria-label="输入模式">
+              <button id="modeTextBtn" class="segmented-btn active" type="button">文字</button>
+              <button id="modeRecordBtn" class="segmented-btn" type="button">录音</button>
+              <button id="modeCallBtn" class="segmented-btn" type="button">通话</button>
+            </div>
+            <span class="voice-status-line"><span id="voiceStatusDot" class="status-dot" aria-hidden="true"></span><span id="voiceStatusText">文字模式 · 支持中英朗读</span></span>
+          </div>
+
+          <div id="voiceErrorBanner" class="voice-error-banner hidden"></div>
+          <div id="voiceInterimBox" class="voice-interim-text hidden"></div>
+
+          <!-- Text Composer -->
+          <div id="textControlsRow" class="composer-row">
+            <input id="chatInput" type="text" placeholder="输入想说的话，回车发送..." />
+            <button id="sendBtn" class="btn-pill btn-primary btn-sm" type="button">发送</button>
+            <button id="interruptBtn" class="btn-pill btn-outline btn-sm hidden" type="button">打断</button>
+          </div>
+
+          <!-- Half-duplex Record Controls -->
+          <div id="recordControlsRow" class="voice-panel-row hidden">
+            <button id="recordActionBtn" class="btn-pill btn-primary btn-sm" type="button">点击开始录音</button>
+            <button id="recordInterruptBtn" class="btn-pill btn-outline btn-sm hidden" type="button">打断播报</button>
+          </div>
+
+          <!-- Full-duplex Call Controls -->
+          <div id="callControlsRow" class="voice-panel-row hidden">
+            <button id="callToggleBtn" class="btn-pill btn-primary btn-sm" type="button">连接持续通话</button>
+            <button id="callMuteBtn" class="btn-pill btn-outline btn-sm hidden" type="button">静音</button>
+            <button id="callHangupBtn" class="btn-pill btn-outline btn-sm hidden" type="button">挂断</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Side-by-side Compare View -->
+    <div id="compareView" class="hidden"></div>
+  </main>
+
+  <!-- Config & Inspector Modal (Collapsed by default) -->
+  <div id="consoleModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="consoleModalTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="consoleModalTitle">配置与开发者透视</h2>
+        <button id="consoleCloseBtn" class="btn-pill btn-subtle btn-sm" type="button">关闭</button>
+      </div>
+
+      <div class="modal-tabs">
+        <button id="tabByokBtn" class="seg-pill-btn active" type="button">BYOK 自由对话</button>
+        <button id="tabDevBtn" class="seg-pill-btn" type="button">开发者透视</button>
+      </div>
+
+      <div id="byokPanel" class="modal-body">
+        <p id="byokDrawerTitle" style="margin:0;font-size:14px;color:var(--body);">自带 Key 浏览器直连 OpenAI 兼容接口</p>
+
+        <div class="preset-row">
+          <button class="btn-preset" type="button" data-preset="openai">OpenAI</button>
+          <button class="btn-preset" type="button" data-preset="deepseek">DeepSeek</button>
+          <button class="btn-preset" type="button" data-preset="openrouter">OpenRouter</button>
+          <button class="btn-preset" type="button" data-preset="ollama">Ollama</button>
+        </div>
+
+        <div class="field-group">
+          <label id="byokBaseUrlLabel" for="byokBaseUrl">Base URL</label>
+          <input id="byokBaseUrl" type="url" placeholder="https://api.openai.com/v1" />
+        </div>
+        <div class="field-group">
+          <label id="byokModelLabel" for="byokModel">Model</label>
+          <input id="byokModel" type="text" placeholder="gpt-4o-mini" />
+        </div>
+        <div class="field-group">
+          <label id="byokApiKeyLabel" for="byokApiKey">API Key（本地 Ollama 可留空）</label>
+          <input id="byokApiKey" type="password" placeholder="仅存当前标签页内存，关闭即焚" autocomplete="off" />
+        </div>
+
+        <div class="field-group">
+          <label id="cpuBackendUrlLabel" for="cpuBackendUrl">自建语音后端地址（可选，SenseVoice + Edge-TTS）</label>
+          <input id="cpuBackendUrl" type="url" placeholder="http://127.0.0.1:8000" />
+        </div>
+
+        <p id="byokPrivacyNote" class="privacy-note">API Key 仅存当前标签页内存，关闭即焚，绝不写入 localStorage / sessionStorage / Cookie。</p>
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button id="byokApplyBtn" class="btn-pill btn-primary btn-sm" type="button">启用 BYOK</button>
+          <button id="byokDisableBtn" class="btn-pill btn-outline btn-sm" type="button">切回固定回答</button>
+        </div>
+      </div>
+
+      <div id="devPanel" class="modal-body hidden">
+        <div style="display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--muted);">
+          <span id="packInfo"></span>
+          <span id="fsmInspector"></span>
+        </div>
+
+        <div>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;font-size:12px;color:var(--muted);">
+            <span id="rawLabel">原始流（含控制标签）</span>
+            <span id="strippedCount">stripped: 0 tags</span>
+          </div>
+          <div id="rawStreamView" class="dev-box"></div>
+        </div>
+
+        <div>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;font-size:12px;color:var(--muted);">
+            <span id="cleanLabel">净化字幕</span>
+            <span id="leakCheckBadge">leak: 0</span>
+          </div>
+          <div id="cleanStreamView" class="dev-box"></div>
+        </div>
+
+        <div>
+          <div id="nineStateTitle" style="margin-bottom:6px;font-size:12px;font-weight:600;color:var(--muted);">9 态底片直切</div>
+          <div id="nineStateChips" class="nine-state-chips"></div>
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:4px;border-top:1px solid var(--hairline);">
+          <code id="deployCmd" data-cli-allowlist style="font-size:12px;color:var(--body);">docker compose --profile mock up</code>
+          <button id="copyCmdBtn" class="btn-pill btn-subtle btn-sm" type="button">复制</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mobile Filter Bottom Sheet -->
+  <div id="mobileFilterSheet" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="mobileSheetTitle">选择组合</h2>
+        <button id="mobileSheetCloseBtn" class="btn-pill btn-subtle btn-sm" type="button">关闭</button>
+      </div>
+      <div class="modal-body">
+        <div class="field-group">
+          <label>模型</label>
+          <div id="modelPillsMob" class="pill-group"></div>
+        </div>
+        <div class="field-group">
+          <label>场景</label>
+          <div id="scenePillsMob" class="pill-group"></div>
+        </div>
+        <div class="field-group">
+          <label>人物</label>
+          <div id="characterPillsMob" class="pill-group"></div>
+        </div>
+        <button id="mobileSheetDoneBtn" class="btn-pill btn-primary btn-sm" type="button">应用</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CLI Fallback Modal -->
+  <div id="cliModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>CLI / YAML</h2>
+        <button id="cliModalCloseBtn" class="btn-pill btn-subtle btn-sm" type="button">关闭</button>
+      </div>
+      <div class="modal-body">
+        <textarea id="cliFallbackText" class="cli-textarea" readonly></textarea>
+      </div>
+    </div>
+  </div>
+
+  <div id="toastRegion" class="toast-region" aria-live="polite"></div>
+
+  <script type="module" src="./live-demo.js"></script>
+</body>
+</html>

@@ -144,8 +144,37 @@ def test_live_demo_byok_mode_and_memory_only_key_guard(tmp_path: Path) -> None:
     out_dir = tmp_path / "_site"
     build_live_demo(out_dir, repo_root=REPO_ROOT)
 
-    html = (out_dir / "index.html").read_text(encoding="utf-8")
+    # Dual-page A+B outputs must all exist with theme.css & exact ?v= cache-busting
+    for rel in (
+        "index.html",
+        "home.js",
+        "studio.html",
+        "studio/index.html",
+        "theme.css",
+        "catalog.json",
+        "catalog.schema.json",
+        "catalog.js",
+        "compare.js",
+        "voice-session.js",
+        "live-demo.js",
+    ):
+        assert (out_dir / rel).is_file(), f"Missing bundled file: {rel}"
+
+    index_html = (out_dir / "index.html").read_text(encoding="utf-8")
+    assert "./theme.css?v=" in index_html
+    assert "./home.js?v=" in index_html
+    assert "studio.html" in index_html
+    assert "data-cli-allowlist" in index_html
+
+    html = (out_dir / "studio.html").read_text(encoding="utf-8")
+    assert "./theme.css?v=" in html
+    assert "./live-demo.js?v=" in html
     js = (out_dir / "live-demo.js").read_text(encoding="utf-8")
+
+    # Guard against cache-buster regex corrupting './catalog.json' into './catalog.js?v=...on'
+    assert "'./catalog.json'" in js
+    assert "./catalog.js?v=" in js
+    assert "catalog.js?v=" in js and "on'" not in js.split("catalog.js?v=")[1][:16]
 
     # Console modal collapsed by default (BYOK + Dev tabs), 4 quick presets, password input for key
     assert 'id="consoleModal" class="modal-backdrop hidden"' in html
@@ -157,6 +186,9 @@ def test_live_demo_byok_mode_and_memory_only_key_guard(tmp_path: Path) -> None:
     for preset in ("openai", "deepseek", "openrouter", "ollama"):
         assert f'data-preset="{preset}"' in html
     assert 'id="byokApiKey" type="password"' in html
+
+    # URL scheme guard in enableByokMode (only http: / https:)
+    assert "parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:'" in js
 
     # Streaming SSE, AbortController barge-in, [emo:*] system prompt, CORS & auth fallback
     assert "new AbortController()" in js
@@ -191,7 +223,7 @@ def test_live_demo_dual_avatar_switcher_and_male_showcase_packaging(tmp_path: Pa
     out_dir = tmp_path / "_site"
     build_live_demo(out_dir, repo_root=REPO_ROOT)
 
-    html = (out_dir / "index.html").read_text(encoding="utf-8")
+    html = (out_dir / "studio.html").read_text(encoding="utf-8")
     js = (out_dir / "live-demo.js").read_text(encoding="utf-8")
 
     # Three-avatar UI controls in header (female | male | 3d)

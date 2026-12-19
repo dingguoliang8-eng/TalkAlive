@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "talkalive/live-demo/catalog.schema.json",
+  "title": "TalkAlive Live Demo catalog/1",
+  "type": "object",
+  "required": ["schema_version", "defaults", "legacy_avatar_map", "models", "scenes", "characters", "combos"],
+  "properties": {
+    "$schema": {"type": "string"},
+    "schema_version": {"const": "catalog/1"},
+    "generated_at": {"type": "string"},
+    "defaults": {
+      "type": "object",
+      "required": ["model", "scene", "avatar", "view"],
+      "properties": {"model": {"type": "string"}, "scene": {"type": "string"}, "avatar": {"type": "string"}, "view": {"enum": ["stage", "compare"]}}
+    },
+    "legacy_avatar_map": {
+      "description": "Maps legacy ?avatar=female|male|3d queries to the 3-tuple selector.",
+      "type": "object",
+      "additionalProperties": {"type": "object", "required": ["model", "scene", "avatar"], "properties": {"model": {"type": "string"}, "scene": {"type": "string"}, "avatar": {"type": "string"}}}
+    },
+    "status_order": {"type": "array", "items": {"$ref": "#/$defs/status"}},
+    "models": {"type": "array", "items": {"$ref": "#/$defs/model"}},
+    "scenes": {"type": "array", "items": {"$ref": "#/$defs/scene"}},
+    "characters": {"type": "array", "items": {"$ref": "#/$defs/character"}},
+    "cli_templates": {"type": "object", "additionalProperties": {"$ref": "#/$defs/cliTemplate"}},
+    "combos": {"type": "array", "items": {"$ref": "#/$defs/combo"}}
+  },
+  "$defs": {
+    "status": {"enum": ["interactive", "clips"]},
+    "model": {
+      "type": "object",
+      "required": ["id", "label_zh", "capabilities"],
+      "properties": {
+        "id": {"type": "string"}, "label_zh": {"type": "string"}, "label_en": {"type": "string"},
+        "aliases": {"type": "array", "items": {"type": "string"}},
+        "avatar_pack_provider": {"type": "string"},
+        "image_model": {"type": ["string", "null"]}, "video_model": {"type": ["string", "null"]},
+        "capabilities": {"type": "object", "properties": {"video": {"type": "boolean"}, "first_last_frame_lock": {"type": "boolean"}, "native_1080p": {"type": "boolean"}}},
+        "tagline_zh": {"type": "string"},
+        "tagline_en": {"type": "string"},
+        "spec_tag": {"type": "string"},
+        "yaml_example": {"type": "string"}
+      }
+    },
+    "scene": {
+      "type": "object",
+      "required": ["id", "preset_id", "label_zh", "states"],
+      "properties": {
+        "id": {"type": "string"}, "preset_id": {"type": "string"}, "label_zh": {"type": "string"}, "label_en": {"type": "string"},
+        "aliases": {"type": "array", "items": {"type": "string"}},
+        "states": {"type": "array", "items": {"type": "object", "required": ["id", "label_zh"], "properties": {"id": {"type": "string"}, "label_zh": {"type": "string"}, "label_en": {"type": "string"}}}}
+      }
+    },
+    "character": {
+      "type": "object",
+      "required": ["id", "key", "scene", "label_zh", "style"],
+      "properties": {"id": {"type": "string"}, "key": {"type": "string"}, "scene": {"type": "string"}, "label_zh": {"type": "string"}, "label_en": {"type": "string"}, "style": {"enum": ["realistic", "stylized_3d"]}, "voice_zh": {"type": ["string", "null"]}}
+    },
+    "cliTemplate": {
+      "type": "object", "required": ["yaml", "cmd"],
+      "properties": {"yaml": {"type": "array", "items": {"type": "string"}}, "cmd": {"type": "array", "items": {"type": "string"}}}
+    },
+    "mediaRef": {
+      "type": "object",
+      "required": ["res_tag", "native", "host"],
+      "properties": {
+        "res_tag": {"enum": ["720p 原片", "1080p 升频", "1080p 原生", "HD"]},
+        "native": {"type": "boolean"},
+        "host": {"enum": ["github_release", "object_storage", "repo"]},
+        "url": {"type": ["string", "null"]}, "bytes": {"type": ["integer", "null"]}, "sha256": {"type": ["string", "null"]}
+      }
+    },
+    "stateEntry": {
+      "type": "object",
+      "properties": {
+        "poster": {"type": "string"},
+        "preview": {"type": "string"},
+        "full": {"type": "array", "items": {"$ref": "#/$defs/mediaRef"}},
+        "note_zh": {"type": "string"},
+        "note_en": {"type": "string"}
+      }
+    },
+    "combo": {
+      "type": "object",
+      "required": ["id", "model", "scene", "character", "status"],
+      "properties": {
+        "id": {"type": "string"},
+        "model": {"type": "string"}, "scene": {"type": "string"}, "character": {"type": "string"},
+        "status": {"$ref": "#/$defs/status"},
+        "badge_zh": {"type": ["string", "null"]},
+        "badge_en": {"type": ["string", "null"]},
+        "spec_label": {"type": "string"},
+        "lipsync": {"type": "object", "required": ["backend", "label_zh"], "properties": {"backend": {"enum": ["musetalk-1.5", "stylized_3d", "none"]}, "label_zh": {"type": "string"}, "label_en": {"type": "string"}}},
+        "stage": {"type": "object", "required": ["mode"], "properties": {"mode": {"enum": ["interactive", "preview"]}, "manifest_url": {"type": ["string", "null"]}}},
+        "counts": {"type": "object", "required": ["total", "ready"], "properties": {"total": {"type": "integer"}, "ready": {"type": "integer"}, "videos": {"type": "integer"}}},
+        "states_fill": {"enum": ["full", "from_manifest"]},
+        "states": {"type": "object", "additionalProperties": {"$ref": "#/$defs/stateEntry"}},
+        "cli_template": {"type": "string"},
+        "cli_vars": {"type": "object", "additionalProperties": {"type": "string"}},
+        "notes_zh": {"type": "string"},
+        "notes_en": {"type": "string"}
+      }
+    }
+  }
+}

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Build TalkAlive's zero-backend static Live Demo bundle (GitHub Pages ready).
 
-Copies docs/live-demo/, reusable web/ ES modules, config/emotions.default.json,
-assets/demo-avatar/, assets/demo-avatar-male/, and assets/demo-avatar-3d/
-(when present, including each pack's optional showcase/*.mp4) into a single
+Copies docs/live-demo/ (Route A index.html + Route B studio.html + studio/index.html
++ theme.css + ES modules + catalog + lightweight previews), reusable web/ ES modules,
+config/emotions.default.json, and assets/demo-avatar* packs into a single
 self-contained static directory.
 All asset references remain relative so GitHub Pages subpath hosting works.
 """
@@ -13,8 +13,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import shutil
-import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -79,12 +79,34 @@ def build_live_demo(out_dir: Path, repo_root: Path = REPO_ROOT) -> dict[str, obj
         shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # 1. Static entry HTML + JS
-    for name in ("index.html", "live-demo.js"):
+    # 1. Static dual-page HTML + CSS + JS + catalog + lightweight previews
+    for name in (
+        "index.html",
+        "home.js",
+        "studio.html",
+        "theme.css",
+        "live-demo.js",
+        "catalog.js",
+        "compare.js",
+        "voice-session.js",
+        "catalog.json",
+        "catalog.schema.json",
+    ):
         src = live_demo_src / name
         if not src.is_file():
             raise FileNotFoundError(f"Missing live-demo asset: {src}")
         shutil.copy2(src, out_dir / name)
+
+    # Optional /studio/ fallback redirect page
+    studio_dir_src = live_demo_src / "studio" / "index.html"
+    if studio_dir_src.is_file():
+        studio_dir_out = out_dir / "studio"
+        studio_dir_out.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(studio_dir_src, studio_dir_out / "index.html")
+
+    previews_src = live_demo_src / "previews"
+    if previews_src.is_dir():
+        shutil.copytree(previews_src, out_dir / "previews", dirs_exist_ok=True)
 
     # 2. Reuse zero-build ES Modules from web/
     web_out = out_dir / "web"
@@ -95,23 +117,41 @@ def build_live_demo(out_dir: Path, repo_root: Path = REPO_ROOT) -> dict[str, obj
             raise FileNotFoundError(f"Missing web module: {src}")
         shutil.copy2(src, web_out / name)
 
-    # 2b. Cache-bust ES module imports so GitHub Pages max-age=600 never serves stale JS
+    # 2b. Cache-bust CSS & ES module imports (exact delimiters prevent corrupting './catalog.json')
+    css_ver = _file_version(out_dir / "theme.css")
+    home_ver = _file_version(out_dir / "home.js")
     ec_ver = _file_version(web_out / "emotion-controller.js")
     wc_ver = _file_version(web_out / "webrtc-client.js")
+    cat_ver = _file_version(out_dir / "catalog.js")
+    voice_ver = _file_version(out_dir / "voice-session.js")
+
+    cmp_js_path = out_dir / "compare.js"
+    cmp_js_text = cmp_js_path.read_text(encoding="utf-8")
+    cmp_js_text = re.sub(r"\./catalog\.js(?=['\"])", f"./catalog.js?v={cat_ver}", cmp_js_text)
+    cmp_js_path.write_text(cmp_js_text, encoding="utf-8")
+    cmp_ver = _file_version(cmp_js_path)
+
     live_js_path = out_dir / "live-demo.js"
     live_js_text = live_js_path.read_text(encoding="utf-8")
-    live_js_text = live_js_text.replace(
-        "./web/emotion-controller.js", f"./web/emotion-controller.js?v={ec_ver}"
-    ).replace(
-        "./web/webrtc-client.js", f"./web/webrtc-client.js?v={wc_ver}"
-    )
+    live_js_text = re.sub(r"\./web/emotion-controller\.js(?=['\"])", f"./web/emotion-controller.js?v={ec_ver}", live_js_text)
+    live_js_text = re.sub(r"\./web/webrtc-client\.js(?=['\"])", f"./web/webrtc-client.js?v={wc_ver}", live_js_text)
+    live_js_text = re.sub(r"\./catalog\.js(?=['\"])", f"./catalog.js?v={cat_ver}", live_js_text)
+    live_js_text = re.sub(r"\./compare\.js(?=['\"])", f"./compare.js?v={cmp_ver}", live_js_text)
+    live_js_text = re.sub(r"\./voice-session\.js(?=['\"])", f"./voice-session.js?v={voice_ver}", live_js_text)
     live_js_path.write_text(live_js_text, encoding="utf-8")
-
     live_ver = _file_version(live_js_path)
+
     index_path = out_dir / "index.html"
     index_text = index_path.read_text(encoding="utf-8")
-    index_text = index_text.replace("./live-demo.js", f"./live-demo.js?v={live_ver}")
+    index_text = re.sub(r"\./theme\.css(?=['\"])", f"./theme.css?v={css_ver}", index_text)
+    index_text = re.sub(r"\./home\.js(?=['\"])", f"./home.js?v={home_ver}", index_text)
     index_path.write_text(index_text, encoding="utf-8")
+
+    studio_path = out_dir / "studio.html"
+    studio_text = studio_path.read_text(encoding="utf-8")
+    studio_text = re.sub(r"\./theme\.css(?=['\"])", f"./theme.css?v={css_ver}", studio_text)
+    studio_text = re.sub(r"\./live-demo\.js(?=['\"])", f"./live-demo.js?v={live_ver}", studio_text)
+    studio_path.write_text(studio_text, encoding="utf-8")
 
     # 3. Emotion schema config
     cfg_out = out_dir / "config"
