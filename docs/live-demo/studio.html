@@ -122,7 +122,7 @@
               <button id="modeRecordBtn" class="segmented-btn" type="button">录音</button>
               <button id="modeCallBtn" class="segmented-btn" type="button">通话</button>
             </div>
-            <span class="voice-status-line"><span id="voiceStatusDot" class="status-dot" aria-hidden="true"></span><span id="voiceStatusText">文字模式 · 支持中英朗读</span></span>
+            <span class="voice-status-line"><span id="voiceStatusDot" class="status-dot" aria-hidden="true"></span><span id="voiceStatusText">文字模式 · 浏览器预览语音（建议连接本地后端体验 edge-tts）</span><span id="voiceSourceBadge" class="voice-source-badge">浏览器预览语音</span><span id="voiceAecBadge" class="voice-aec-badge hidden"></span></span>
           </div>
 
           <div id="voiceErrorBanner" class="voice-error-banner hidden"></div>
@@ -192,7 +192,7 @@
         </div>
 
         <div class="field-group">
-          <label id="cpuBackendUrlLabel" for="cpuBackendUrl">自建语音后端地址（可选，SenseVoice + Edge-TTS）</label>
+          <label id="cpuBackendUrlLabel" for="cpuBackendUrl">自建语音后端地址（可选，SenseVoice + edge-tts）</label>
           <input id="cpuBackendUrl" type="url" placeholder="http://127.0.0.1:8000" />
         </div>
 

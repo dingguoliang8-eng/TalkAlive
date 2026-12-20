@@ -41,17 +41,15 @@ def test_bootstrap_registers_all_6_slots_and_placeholders():
         "off": True,
         "edge_tts": True,
         "openai_tts": True,
-        "f5_tts": False,
-        "qwen3_tts": False,
+        "f5_tts": True,
+        "qwen3_tts": True,
     }
     assert summary["lipsync"] == {"mock": True, "livetalking": True}
     assert summary["knowledge"] == {"off": True, "local_docs": True}
     assert summary["tools"] == {"off": True, "default": True}
 
-    with pytest.raises(NotImplementedError):
-        regs.create_tts("f5_tts")
-    with pytest.raises(NotImplementedError):
-        regs.create_tts("qwen3_tts")
+    assert regs.create_tts("f5_tts") is not None
+    assert regs.create_tts("qwen3_tts") is not None
 
 
 async def _single_chunk_stream():

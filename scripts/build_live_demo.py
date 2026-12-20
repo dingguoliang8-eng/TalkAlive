@@ -88,6 +88,7 @@ def build_live_demo(out_dir: Path, repo_root: Path = REPO_ROOT) -> dict[str, obj
         "live-demo.js",
         "catalog.js",
         "compare.js",
+        "vad.js",
         "voice-session.js",
         "catalog.json",
         "catalog.schema.json",
@@ -123,7 +124,13 @@ def build_live_demo(out_dir: Path, repo_root: Path = REPO_ROOT) -> dict[str, obj
     ec_ver = _file_version(web_out / "emotion-controller.js")
     wc_ver = _file_version(web_out / "webrtc-client.js")
     cat_ver = _file_version(out_dir / "catalog.js")
-    voice_ver = _file_version(out_dir / "voice-session.js")
+    vad_ver = _file_version(out_dir / "vad.js")
+
+    voice_js_path = out_dir / "voice-session.js"
+    voice_js_text = voice_js_path.read_text(encoding="utf-8")
+    voice_js_text = re.sub(r"\./vad\.js(?=['\"])", f"./vad.js?v={vad_ver}", voice_js_text)
+    voice_js_path.write_text(voice_js_text, encoding="utf-8")
+    voice_ver = _file_version(voice_js_path)
 
     cmp_js_path = out_dir / "compare.js"
     cmp_js_text = cmp_js_path.read_text(encoding="utf-8")

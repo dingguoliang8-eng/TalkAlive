@@ -91,11 +91,47 @@ class OpenAITTSConfig(BaseModel):
     voice: str = "alloy"
 
 
+class F5TTSConfig(BaseModel):
+    base_url: str = ""
+    api_key_env: str = ""
+    model: str = "F5-TTS"
+    ref_audio_path: str = ""
+    ref_audio_root: str = ""
+    ref_text: str = ""
+    speaker: str = ""
+    speed: float = 1.0
+    timeout_s: float = 30.0
+    allowed_hosts: list[str] = Field(default_factory=list)
+    allow_private_hosts: bool = False
+    max_ref_audio_bytes: int = 10 * 1024 * 1024
+    endpoint_path: str = "/v1/tts"
+
+
+class Qwen3TTSConfig(BaseModel):
+    base_url: str = ""
+    api_key_env: str = ""
+    model: str = "qwen3-tts"
+    ref_audio_path: str = ""
+    ref_audio_root: str = ""
+    ref_text: str = ""
+    speaker: str = ""
+    speed: float = 1.0
+    language: str = "auto"
+    instruct: str = ""
+    timeout_s: float = 30.0
+    allowed_hosts: list[str] = Field(default_factory=list)
+    allow_private_hosts: bool = False
+    max_ref_audio_bytes: int = 10 * 1024 * 1024
+    endpoint_path: str = "/v1/audio/speech"
+
+
 class TTSConfig(BaseModel):
     enabled: bool = True
     provider: str = "edge_tts"
     edge_tts: EdgeTTSConfig = Field(default_factory=EdgeTTSConfig)
     openai_tts: OpenAITTSConfig = Field(default_factory=OpenAITTSConfig)
+    f5_tts: F5TTSConfig = Field(default_factory=F5TTSConfig)
+    qwen3_tts: Qwen3TTSConfig = Field(default_factory=Qwen3TTSConfig)
 
 
 class LiveTalkingClientConfig(BaseModel):
@@ -209,6 +245,44 @@ def load_config(path: str | Path | None = None) -> TalkAliveConfig:
         cfg.tts.enabled = _env_bool("TTS_ENABLED", cfg.tts.enabled)
     if "EDGE_TTS_VOICE" in os.environ and os.environ["EDGE_TTS_VOICE"].strip():
         cfg.tts.edge_tts.voice = os.environ["EDGE_TTS_VOICE"].strip()
+
+    if "F5_TTS_BASE_URL" in os.environ:
+        cfg.tts.f5_tts.base_url = os.environ["F5_TTS_BASE_URL"].strip()
+    if "F5_TTS_API_KEY_ENV" in os.environ:
+        cfg.tts.f5_tts.api_key_env = os.environ["F5_TTS_API_KEY_ENV"].strip()
+    if "F5_TTS_MODEL" in os.environ and os.environ["F5_TTS_MODEL"].strip():
+        cfg.tts.f5_tts.model = os.environ["F5_TTS_MODEL"].strip()
+    if "F5_TTS_REF_AUDIO_PATH" in os.environ:
+        cfg.tts.f5_tts.ref_audio_path = os.environ["F5_TTS_REF_AUDIO_PATH"].strip()
+    if "F5_TTS_REF_AUDIO_ROOT" in os.environ:
+        cfg.tts.f5_tts.ref_audio_root = os.environ["F5_TTS_REF_AUDIO_ROOT"].strip()
+    if "F5_TTS_REF_TEXT" in os.environ:
+        cfg.tts.f5_tts.ref_text = os.environ["F5_TTS_REF_TEXT"].strip()
+    if "F5_TTS_SPEAKER" in os.environ:
+        cfg.tts.f5_tts.speaker = os.environ["F5_TTS_SPEAKER"].strip()
+    if "F5_TTS_ALLOW_PRIVATE_HOSTS" in os.environ:
+        cfg.tts.f5_tts.allow_private_hosts = _env_bool(
+            "F5_TTS_ALLOW_PRIVATE_HOSTS", cfg.tts.f5_tts.allow_private_hosts
+        )
+
+    if "QWEN3_TTS_BASE_URL" in os.environ:
+        cfg.tts.qwen3_tts.base_url = os.environ["QWEN3_TTS_BASE_URL"].strip()
+    if "QWEN3_TTS_API_KEY_ENV" in os.environ:
+        cfg.tts.qwen3_tts.api_key_env = os.environ["QWEN3_TTS_API_KEY_ENV"].strip()
+    if "QWEN3_TTS_MODEL" in os.environ and os.environ["QWEN3_TTS_MODEL"].strip():
+        cfg.tts.qwen3_tts.model = os.environ["QWEN3_TTS_MODEL"].strip()
+    if "QWEN3_TTS_REF_AUDIO_PATH" in os.environ:
+        cfg.tts.qwen3_tts.ref_audio_path = os.environ["QWEN3_TTS_REF_AUDIO_PATH"].strip()
+    if "QWEN3_TTS_REF_AUDIO_ROOT" in os.environ:
+        cfg.tts.qwen3_tts.ref_audio_root = os.environ["QWEN3_TTS_REF_AUDIO_ROOT"].strip()
+    if "QWEN3_TTS_REF_TEXT" in os.environ:
+        cfg.tts.qwen3_tts.ref_text = os.environ["QWEN3_TTS_REF_TEXT"].strip()
+    if "QWEN3_TTS_SPEAKER" in os.environ:
+        cfg.tts.qwen3_tts.speaker = os.environ["QWEN3_TTS_SPEAKER"].strip()
+    if "QWEN3_TTS_ALLOW_PRIVATE_HOSTS" in os.environ:
+        cfg.tts.qwen3_tts.allow_private_hosts = _env_bool(
+            "QWEN3_TTS_ALLOW_PRIVATE_HOSTS", cfg.tts.qwen3_tts.allow_private_hosts
+        )
 
     if "LIPSYNC_BACKEND" in os.environ:
         cfg.lipsync.backend = os.environ["LIPSYNC_BACKEND"].strip()

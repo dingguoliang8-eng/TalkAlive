@@ -286,11 +286,14 @@ class RuntimeState:
 
     def build_pipeline(self) -> TurnPipeline:
         tts_name = self.config.active_tts_provider
-        tts_voice = (
-            self.config.tts.edge_tts.voice
-            if tts_name == "edge_tts"
-            else self.config.tts.openai_tts.voice
-        )
+        if tts_name == "edge_tts":
+            tts_voice = self.config.tts.edge_tts.voice
+        elif tts_name == "f5_tts":
+            tts_voice = self.config.tts.f5_tts.speaker
+        elif tts_name == "qwen3_tts":
+            tts_voice = self.config.tts.qwen3_tts.speaker
+        else:
+            tts_voice = self.config.tts.openai_tts.voice
         return TurnPipeline(
             llm=self.llm,
             tts_factory=lambda: self.registries.create_tts(tts_name),
@@ -748,6 +751,13 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
                     return Response(content=mp3_bytes, media_type="audio/mpeg")
             except Exception as exc:
                 raise HTTPException(502, f"Edge-TTS synthesis failed: {exc}") from exc
+        elif hasattr(tts, "synthesize_mp3"):
+            try:
+                mp3_bytes = await tts.synthesize_mp3(body.text, voice=body.voice)
+                if mp3_bytes:
+                    return Response(content=mp3_bytes, media_type="audio/mpeg")
+            except Exception as exc:
+                raise HTTPException(502, f"TTS synthesis failed: {exc}") from exc
         return Response(status_code=204)
 
     @app.post("/api/v1/chat/fallback")

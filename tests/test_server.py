@@ -33,8 +33,8 @@ def test_health_status_emotions_and_static_index():
         data = st.json()
         assert data["active"]["lipsync"] == "mock"
         assert data["active"]["asr"] == "off"
-        assert data["providers"]["tts"]["f5_tts"] is False
-        assert data["providers"]["tts"]["qwen3_tts"] is False
+        assert data["providers"]["tts"]["f5_tts"] is True
+        assert data["providers"]["tts"]["qwen3_tts"] is True
         assert "profile" in data
 
         em = client.get("/api/v1/emotions")

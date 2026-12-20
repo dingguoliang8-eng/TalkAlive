@@ -1317,6 +1317,32 @@ button, input, textarea, select {
   font-weight: 500;
 }
 
+.voice-source-badge,
+.voice-aec-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: var(--r-pill);
+  font-size: 11px;
+  line-height: 1.3;
+  border: 1px solid var(--hairline-strong);
+  background: var(--surface-strong);
+  color: var(--body);
+  white-space: nowrap;
+}
+
+.voice-source-badge.is-backend {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+  color: #166534;
+}
+
+.voice-aec-badge.is-degraded {
+  border-color: #fde68a;
+  background: #fffbeb;
+  color: #92400e;
+}
+
 .composer-row {
   display: flex;
   align-items: center;
