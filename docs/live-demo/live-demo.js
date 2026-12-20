@@ -1134,16 +1134,26 @@ function updateInputModeUi(modeKey) {
 function renderVoiceState(snap) {
   if (!snap) return;
   updateInputModeUi(snap.mode);
-  const transportLabel = snap.voiceSource === 'edge_tts'
-    ? t('voiceTransportBackend')
+  const sourceNames = {
+    edge_tts: 'edge-tts',
+    f5_tts: 'f5_tts',
+    qwen3_tts: 'qwen3_tts',
+    backend_tts: currentLang === 'en' ? 'Local backend TTS' : '本地后端 TTS',
+  };
+  const isBackendVoice = Boolean(sourceNames[snap.voiceSource]);
+  const transportLabel = isBackendVoice
+    ? (currentLang === 'en' ? `${sourceNames[snap.voiceSource]} (local backend)` : `${sourceNames[snap.voiceSource]}（本地后端）`)
     : t('voiceTransportStatic');
 
   if (els.voiceStatusDot) {
     els.voiceStatusDot.className = `voice-dot ${snap.state}`;
   }
   if (els.voiceSourceBadge) {
-    els.voiceSourceBadge.textContent = snap.voiceSource === 'edge_tts' ? 'edge-tts' : (currentLang === 'en' ? 'Browser preview' : '浏览器预览语音');
-    els.voiceSourceBadge.classList.toggle('is-backend', snap.voiceSource === 'edge_tts');
+    const degradedLabel = currentLang === 'en' ? 'Browser preview (fallback)' : '浏览器预览语音（已降级）';
+    els.voiceSourceBadge.textContent = isBackendVoice
+      ? sourceNames[snap.voiceSource]
+      : (snap.voiceSourceDegraded ? degradedLabel : (currentLang === 'en' ? 'Browser preview' : '浏览器预览语音'));
+    els.voiceSourceBadge.classList.toggle('is-backend', isBackendVoice);
     els.voiceSourceBadge.title = transportLabel;
   }
   if (els.voiceAecBadge) {

@@ -767,3 +767,146 @@ test('speakText lifecycle callbacks (onStart / onEnd / onError), avatar mapping,
   assert.ok(liveDemoSrc.includes('immediate: false'));
   session.dispose();
 });
+
+test('Call mode with active SpeechRecognition does not double-transcribe via VAD recorder', async () => {
+  FakeSpeechRecognition.instances = [];
+  let asrCalls = 0;
+  let vadOpts = null;
+  let recorderStarted = false;
+
+  class FakeMediaRecorder {
+    constructor() { this.state = 'inactive'; }
+    start() { recorderStarted = true; this.state = 'recording'; }
+    stop() { this.state = 'inactive'; this.onstop?.(); }
+  }
+  const track = {
+    stop() {},
+    getSettings: () => ({ echoCancellation: true, noiseSuppression: true, autoGainControl: true }),
+  };
+
+  const session = createVoiceSession({
+    getLang: () => 'zh',
+    getBackendUrl: () => 'http://127.0.0.1:8000',
+    SpeechRecognitionCtor: FakeSpeechRecognition,
+    mediaDevicesApi: {
+      getUserMedia: async () => ({ getAudioTracks: () => [track], getTracks: () => [track] }),
+    },
+    MediaRecorderCtor: FakeMediaRecorder,
+    fetchFn: async (url) => {
+      if (url.endsWith('/asr/transcribe')) asrCalls += 1;
+      return { ok: true, json: async () => ({ text: 'dup' }) };
+    },
+    attachVadFn: (opts) => {
+      vadOpts = opts;
+      return { stop() {}, setEchoCancellationActive() {}, isUsingExternalEngine: () => false };
+    },
+  });
+
+  session.setMode('call');
+  assert.equal(session.connectCall(), true);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.ok(vadOpts);
+  vadOpts.onSpeechStart({ rms: 0.2, duringPlayback: false });
+  vadOpts.onSpeechEnd({ durationMs: 500 });
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(recorderStarted, false);
+  assert.equal(asrCalls, 0);
+  session.dispose();
+});
+
+test('voiceSource truthfully degrades to browser_preview on backend TTS failure and reads X-TalkAlive-TTS-Provider header', async () => {
+  const origCreate = URL.createObjectURL;
+  const origRevoke = URL.revokeObjectURL;
+  URL.createObjectURL = () => 'blob:ok-audio';
+  URL.revokeObjectURL = () => {};
+
+  const synth = makeFakeSynthesis();
+  let modeBehavior = 'fail_503';
+
+  class FakeAudio {
+    constructor(src) { this.src = src; this.onended = null; this.onerror = null; }
+    pause() {}
+    async play() {
+      if (modeBehavior === 'play_throw') throw new Error('NotAllowedError');
+    }
+  }
+
+  try {
+    const session = createVoiceSession({
+      getLang: () => 'zh',
+      getBackendUrl: () => 'http://127.0.0.1:8000',
+      AudioCtor: FakeAudio,
+      speechSynthesisApi: synth,
+      SpeechSynthesisUtteranceCtor: FakeUtterance,
+      fetchFn: async () => {
+        if (modeBehavior === 'fail_503') return { ok: false, status: 503 };
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: (k) => (k.toLowerCase() === 'x-talkalive-tts-provider' ? 'f5_tts' : null) },
+          blob: async () => new Blob([new Uint8Array([1, 2])], { type: 'audio/mpeg' }),
+        };
+      },
+    });
+
+    // 1) HTTP 503 falls back to browser preview -> badge source MUST flip to browser_preview + degraded
+    const p1 = session.speakText('后端失败降级测试');
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(session.snapshot().voiceSource, 'browser_preview');
+    assert.equal(session.snapshot().voiceSourceDegraded, true);
+    synth.state.spoken.at(-1).onend();
+    await p1;
+
+    // 2) audio.play() throws -> falls back to browser preview + degraded
+    modeBehavior = 'play_throw';
+    const p2 = session.speakText('播放异常降级测试');
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(session.snapshot().voiceSource, 'browser_preview');
+    assert.equal(session.snapshot().voiceSourceDegraded, true);
+    synth.state.spoken.at(-1).onend();
+    await p2;
+
+    // 3) Backend succeeds with X-TalkAlive-TTS-Provider: f5_tts -> reports real provider
+    modeBehavior = 'ok';
+    await session.speakText('克隆声音成功测试');
+    assert.equal(session.snapshot().voiceSource, 'f5_tts');
+    assert.equal(session.snapshot().voiceSourceDegraded, false);
+    session.dispose();
+  } finally {
+    URL.createObjectURL = origCreate;
+    URL.revokeObjectURL = origRevoke;
+  }
+});
+
+test('startBackendRecording stops leaked mic tracks if mode switched while getUserMedia is pending', async () => {
+  let trackStopped = 0;
+  let resolveStream;
+  const pendingStream = new Promise((resolve) => { resolveStream = resolve; });
+
+  class FakeMediaRecorder {
+    constructor() { this.state = 'inactive'; }
+    start() { this.state = 'recording'; }
+    stop() { this.state = 'inactive'; }
+  }
+
+  const session = createVoiceSession({
+    getLang: () => 'zh',
+    getBackendUrl: () => 'http://127.0.0.1:8000',
+    mediaDevicesApi: { getUserMedia: () => pendingStream },
+    MediaRecorderCtor: FakeMediaRecorder,
+  });
+
+  session.setMode('record');
+  const startPromise = session.startRecording();
+  // User switches back to text before permission prompt resolves
+  session.setMode('text');
+  resolveStream({
+    getAudioTracks: () => [{ stop: () => { trackStopped += 1; }, getSettings: () => ({}) }],
+    getTracks: () => [{ stop: () => { trackStopped += 1; } }],
+  });
+  const ok = await startPromise;
+  assert.equal(ok, false);
+  assert.equal(trackStopped, 1);
+  assert.equal(session.getState(), 'idle');
+  session.dispose();
+});

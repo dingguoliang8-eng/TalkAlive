@@ -57,13 +57,13 @@ tts:
     api_key_env: "${F5_TTS_API_KEY_ENV:-}"
     model: "${F5_TTS_MODEL:-F5-TTS}"
     ref_audio_path: "${F5_TTS_REF_AUDIO_PATH:-}"
-    ref_audio_root: "${F5_TTS_REF_AUDIO_ROOT:-}"
+    ref_audio_root: "${F5_TTS_REF_AUDIO_ROOT:-}"  # 生产环境建议显式配置 ref_audio_root 锁定参考音频目录边界
     ref_text: "${F5_TTS_REF_TEXT:-}"
     speaker: "${F5_TTS_SPEAKER:-}"
     speed: 1.0
     timeout_s: 30.0
     allowed_hosts: []
-    allow_private_hosts: false        # 本地 127.0.0.1 / 内网端点需显式设 true 或加入 allowed_hosts
+    allow_private_hosts: "${F5_TTS_ALLOW_PRIVATE_HOSTS:-false}"  # 本地 127.0.0.1 / 内网端点需显式设 true 或加入 allowed_hosts
     endpoint_path: "/v1/tts"
   qwen3_tts:
     # 声音克隆插件（零权重入仓）：连接自建或远程 Qwen3-TTS HTTP 端点
@@ -71,7 +71,7 @@ tts:
     api_key_env: "${QWEN3_TTS_API_KEY_ENV:-}"
     model: "${QWEN3_TTS_MODEL:-qwen3-tts}"
     ref_audio_path: "${QWEN3_TTS_REF_AUDIO_PATH:-}"
-    ref_audio_root: "${QWEN3_TTS_REF_AUDIO_ROOT:-}"
+    ref_audio_root: "${QWEN3_TTS_REF_AUDIO_ROOT:-}"  # 生产环境建议显式配置 ref_audio_root 锁定参考音频目录边界
     ref_text: "${QWEN3_TTS_REF_TEXT:-}"
     speaker: "${QWEN3_TTS_SPEAKER:-}"
     speed: 1.0
@@ -79,7 +79,7 @@ tts:
     instruct: ""
     timeout_s: 30.0
     allowed_hosts: []
-    allow_private_hosts: false        # 本地 127.0.0.1 / 内网端点需显式设 true 或加入 allowed_hosts
+    allow_private_hosts: "${QWEN3_TTS_ALLOW_PRIVATE_HOSTS:-false}"  # 本地 127.0.0.1 / 内网端点需显式设 true 或加入 allowed_hosts
     endpoint_path: "/v1/audio/speech"
 
 # 4. LipSync — defaults to CPU-only mock for 60s zero-GPU quickstart

@@ -56,9 +56,19 @@ def test_bootstrap_registers_f5_and_qwen3_as_implemented_and_keeps_edge_tts_defa
         "http://10.0.0.5:8080",
         "http://192.168.1.10:8080",
         "http://[::1]:8080",
+        "http://localhost:9880",
+        "http://localhost.:9880",
+        "http://127.0.0.1.nip.io:9880",
+        "http://0177.0.0.1:9880",
+        "http://2130706433:9880",
+        "http://0x7f000001:9880",
+        "http://[::ffff:169.254.169.254]/latest/meta-data",
+        "http://[::ffff:127.0.0.1]:9880",
+        "https://nonexistent-talkalive-ssrf-check.invalid/v1",
     ],
 )
 async def test_ssrf_and_scheme_validation_blocks_dangerous_urls(bad_url: str):
+    """Uses default real DNS resolution (no mock resolve_host) and fails closed."""
     from runtime.providers.tts.clone_common import TTSProviderError
     from runtime.providers.tts.f5_tts import F5TTSProvider
     from runtime.providers.tts.qwen3_tts import Qwen3TTSProvider
@@ -68,6 +78,144 @@ async def test_ssrf_and_scheme_validation_blocks_dangerous_urls(bad_url: str):
         with pytest.raises(TTSProviderError) as exc_info:
             _ = [c async for c in provider.synthesize("你好", "")]
         assert exc_info.value.code in {"invalid_config", "ssrf_blocked"}
+
+
+@pytest.mark.parametrize(
+    "metadata_url",
+    [
+        "http://169.254.169.254/latest/meta-data",
+        "http://[::ffff:169.254.169.254]/latest/meta-data",
+        "http://metadata.google.internal/computeMetadata/v1",
+    ],
+)
+async def test_allow_private_hosts_still_blocks_cloud_metadata_and_link_local(metadata_url: str):
+    from runtime.providers.tts.clone_common import TTSProviderError
+    from runtime.providers.tts.f5_tts import F5TTSProvider
+
+    provider = F5TTSProvider(base_url=metadata_url, allow_private_hosts=True)
+    with pytest.raises(TTSProviderError) as exc_info:
+        _ = [c async for c in provider.synthesize("hi", "")]
+    assert exc_info.value.code == "ssrf_blocked"
+
+
+async def test_default_dns_resolution_blocks_hostname_resolving_to_private_or_mapped_ipv6(monkeypatch):
+    import socket
+
+    from runtime.providers.tts.clone_common import TTSProviderError, validate_endpoint_url
+
+    # Simulate real getaddrinfo returning IPv4-mapped metadata IPv6 without passing mock resolve_host
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda *_a, **_kw: [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("::ffff:169.254.169.254", 0, 0, 0))],
+    )
+    with pytest.raises(TTSProviderError) as exc_info:
+        validate_endpoint_url("https://mapped.example.test", allow_private_hosts=True)
+    assert exc_info.value.code == "ssrf_blocked"
+
+    # Empty DNS result must fail closed
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *_a, **_kw: [])
+    with pytest.raises(TTSProviderError) as exc_empty:
+        validate_endpoint_url("https://empty.example.test")
+    assert exc_empty.value.code == "ssrf_blocked"
+
+
+async def test_redirect_302_and_oversized_response_are_blocked():
+    from runtime.providers.tts.clone_common import TTSProviderError, post_tts_request
+
+    def redirect_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(302, headers={"location": "http://169.254.169.254/latest/meta-data"})
+
+    with pytest.raises(TTSProviderError) as e_redir:
+        await post_tts_request(
+            url="https://tts.example.test/v1/tts",
+            headers={},
+            payload={},
+            timeout_s=5.0,
+            api_key="",
+            provider="f5_tts",
+            transport=httpx.MockTransport(redirect_handler),
+        )
+    assert e_redir.value.code == "ssrf_blocked"
+    assert e_redir.value.status_code == 302
+
+    # Oversized Content-Length rejected
+    def big_cl_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"x" * 2048, headers={"content-length": "2048"})
+
+    with pytest.raises(TTSProviderError) as e_big:
+        await post_tts_request(
+            url="https://tts.example.test/v1/tts",
+            headers={},
+            payload={},
+            timeout_s=5.0,
+            api_key="",
+            provider="f5_tts",
+            max_response_bytes=1024,
+            transport=httpx.MockTransport(big_cl_handler),
+        )
+    assert e_big.value.code == "response_too_large"
+
+    # Chunked stream exceeding cap without Content-Length rejected mid-stream
+    class BigStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            for _ in range(10):
+                yield b"a" * 300
+
+    def big_stream_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, stream=BigStream())
+
+    with pytest.raises(TTSProviderError) as e_stream:
+        await post_tts_request(
+            url="https://tts.example.test/v1/tts",
+            headers={},
+            payload={},
+            timeout_s=5.0,
+            api_key="",
+            provider="qwen3_tts",
+            max_response_bytes=1024,
+            transport=httpx.MockTransport(big_stream_handler),
+        )
+    assert e_stream.value.code == "response_too_large"
+
+
+async def test_ffmpeg_timeout_kills_process_and_raises_structured_error(monkeypatch):
+    import asyncio
+
+    from runtime.providers.tts.clone_common import TTSProviderError, normalize_audio_to_pcm16le
+
+    killed = False
+
+    class HangingProc:
+        returncode = None
+
+        async def communicate(self, _data: bytes):
+            await asyncio.sleep(5.0)
+            return b"", b""
+
+        def kill(self):
+            nonlocal killed
+            killed = True
+
+        async def wait(self):
+            return -9
+
+    async def fake_exec(*_args, **_kwargs):
+        return HangingProc()
+
+    monkeypatch.setattr("shutil.which", lambda _name: "/usr/bin/ffmpeg")
+    monkeypatch.setattr("asyncio.create_subprocess_exec", fake_exec)
+
+    with pytest.raises(TTSProviderError) as exc_info:
+        await normalize_audio_to_pcm16le(
+            b"fake-mp3-data",
+            content_type="audio/mpeg",
+            target_format=PCMFormat(),
+            provider="f5_tts",
+            ffmpeg_timeout_s=0.05,
+        )
+    assert exc_info.value.code == "timeout"
+    assert killed is True
 
 
 async def test_allowed_hosts_and_allow_private_hosts_permit_explicit_local_endpoint():
@@ -102,6 +250,7 @@ async def test_allowed_hosts_and_allow_private_hosts_permit_explicit_local_endpo
     p_deny = F5TTSProvider(
         base_url="https://other.example.test",
         allowed_hosts=["tts.example.test"],
+        resolve_host=lambda _h: ["93.184.216.34"],
         transport=httpx.MockTransport(handler),
     )
     with pytest.raises(TTSProviderError) as exc_info:
@@ -154,6 +303,7 @@ async def test_ref_audio_path_traversal_extension_and_size_guards(tmp_path: Path
         base_url="https://tts.example.test",
         ref_audio_path=str(voices_dir / ".." / "secret.wav"),
         ref_audio_root=str(voices_dir),
+        resolve_host=lambda _h: ["93.184.216.34"],
         transport=httpx.MockTransport(handler),
     )
     with pytest.raises(TTSProviderError) as e1:
@@ -165,6 +315,7 @@ async def test_ref_audio_path_traversal_extension_and_size_guards(tmp_path: Path
         base_url="https://tts.example.test",
         ref_audio_path=str(bad_ext),
         ref_audio_root=str(voices_dir),
+        resolve_host=lambda _h: ["93.184.216.34"],
         transport=httpx.MockTransport(handler),
     )
     with pytest.raises(TTSProviderError) as e2:
@@ -177,6 +328,7 @@ async def test_ref_audio_path_traversal_extension_and_size_guards(tmp_path: Path
         ref_audio_path=str(too_big),
         ref_audio_root=str(voices_dir),
         max_ref_audio_bytes=1024,
+        resolve_host=lambda _h: ["93.184.216.34"],
         transport=httpx.MockTransport(handler),
     )
     with pytest.raises(TTSProviderError) as e3:
@@ -197,6 +349,7 @@ async def test_ref_audio_path_traversal_extension_and_size_guards(tmp_path: Path
         ref_text="这是参考文本",
         speaker="demo_clone",
         speed=1.1,
+        resolve_host=lambda _h: ["93.184.216.34"],
         transport=httpx.MockTransport(cap_handler),
     )
     chunks = [c async for c in p_ok.synthesize("克隆测试", "")]
@@ -232,6 +385,7 @@ async def test_f5_tts_and_qwen3_tts_wav_and_pcm_contract_and_error_redaction(mon
         model="qwen3-tts-flash",
         language="zh",
         speaker="vivian",
+        resolve_host=lambda _h: ["93.184.216.34"],
         transport=httpx.MockTransport(qwen_handler),
     )
     chunks = [c async for c in qwen.synthesize("你好 Qwen3 声音克隆", "")]
@@ -250,6 +404,7 @@ async def test_f5_tts_and_qwen3_tts_wav_and_pcm_contract_and_error_redaction(mon
     p_to = F5TTSProvider(
         base_url="https://tts.example.test",
         api_key_env="TEST_CLONE_TTS_KEY",
+        resolve_host=lambda _h: ["93.184.216.34"],
         transport=httpx.MockTransport(timeout_handler),
     )
     with pytest.raises(TTSProviderError) as eto:
@@ -264,6 +419,7 @@ async def test_f5_tts_and_qwen3_tts_wav_and_pcm_contract_and_error_redaction(mon
     p_err = Qwen3TTSProvider(
         base_url="https://tts.example.test",
         api_key_env="TEST_CLONE_TTS_KEY",
+        resolve_host=lambda _h: ["93.184.216.34"],
         transport=httpx.MockTransport(err500_handler),
     )
     with pytest.raises(TTSProviderError) as e500:
@@ -274,7 +430,11 @@ async def test_f5_tts_and_qwen3_tts_wav_and_pcm_contract_and_error_redaction(mon
     assert secret not in json.dumps(e500.value.to_dict())
 
     # Invalid speed parameter rejected cleanly
-    p_bad_speed = F5TTSProvider(base_url="https://tts.example.test", speed=5.0)
+    p_bad_speed = F5TTSProvider(
+        base_url="https://tts.example.test",
+        speed=5.0,
+        resolve_host=lambda _h: ["93.184.216.34"],
+    )
     with pytest.raises(TTSProviderError) as espeed:
         _ = [c async for c in p_bad_speed.synthesize("hello", "")]
     assert espeed.value.code == "invalid_config"

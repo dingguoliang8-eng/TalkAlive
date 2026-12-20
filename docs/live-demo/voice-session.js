@@ -192,6 +192,10 @@ export function createVoiceSession(options = {}) {
   let speakingEndedAt = 0;
   let pendingInterim = '';
   let lastSpokenNorm = '';
+  let recordingToken = 0;
+  let lastBackendUrlSeen = '';
+  let activeVoiceSource = null; // null => derive from backend URL
+  let voiceSourceDegraded = false;
   let aecState = {
     measured: false,
     echoCancellation: null,
@@ -204,16 +208,30 @@ export function createVoiceSession(options = {}) {
     return String(getBackendUrl() || '').trim().replace(/\/+$/, '');
   }
 
+  function resolveCurrentVoiceSource(backendUrl) {
+    if (backendUrl !== lastBackendUrlSeen) {
+      lastBackendUrlSeen = backendUrl;
+      activeVoiceSource = backendUrl ? 'edge_tts' : 'browser_preview';
+      voiceSourceDegraded = false;
+    }
+    if (!backendUrl) {
+      return 'browser_preview';
+    }
+    return activeVoiceSource || 'edge_tts';
+  }
+
   function snapshot() {
     const backendUrl = getActiveBackendUrl();
     const activeTransport = backendUrl ? 'cpu_backend' : 'web_speech';
+    const voiceSource = resolveCurrentVoiceSource(backendUrl);
     return {
       mode,
       state,
       muted,
       connected,
       transport: activeTransport,
-      voiceSource: backendUrl ? 'edge_tts' : 'browser_preview',
+      voiceSource,
+      voiceSourceDegraded: Boolean(backendUrl && voiceSourceDegraded),
       elapsedSec: recordStartedAt ? Math.max(0, Math.floor((nowFn() - recordStartedAt) / 1000)) : 0,
       lastError,
       supportsWebSpeech: Boolean(getSpeechRecCtor()),
@@ -560,10 +578,12 @@ export function createVoiceSession(options = {}) {
           if (state === 'speaking') {
             triggerBargeIn('[vad]');
           }
-          if (allowSegmentRecording || !activeRecognition) {
+          // Only trigger VAD segment recording when SpeechRecognition is NOT active (prevents double ASR)
+          const shouldUseVadSegment = allowSegmentRecording && !activeRecognition;
+          if (shouldUseVadSegment) {
             if (getActiveBackendUrl()) {
               startCallSegmentRecording();
-            } else if (!activeRecognition && !info?.duringPlayback) {
+            } else if (!info?.duringPlayback) {
               reportError('vad_no_asr');
             }
           }
@@ -697,9 +717,19 @@ export function createVoiceSession(options = {}) {
     if (!mediaDevices?.getUserMedia || !RecorderCtor) {
       return startWebSpeechRecognition({ continuous: false });
     }
+    const token = ++recordingToken;
     transport = 'cpu_backend';
     try {
       const stream = await mediaDevices.getUserMedia(DEFAULT_AUDIO_CONSTRAINTS);
+      // Guard against mode switch / cancel while permission prompt was pending
+      if (token !== recordingToken || mode !== 'record') {
+        if (typeof stream?.getTracks === 'function') {
+          for (const track of stream.getTracks()) {
+            try { track.stop(); } catch { /* ignore */ }
+          }
+        }
+        return false;
+      }
       activeMediaStream = stream;
       aecState = readTrackAecSettings(stream);
       recordedChunks = [];
@@ -739,6 +769,7 @@ export function createVoiceSession(options = {}) {
       emit();
       return;
     }
+    recordingToken += 1;
     stopTimer();
     stopRecognition();
     if (activeMediaRecorder && activeMediaRecorder.state !== 'inactive') {
@@ -818,14 +849,15 @@ export function createVoiceSession(options = {}) {
       return false;
     }
 
-    // Parallel AEC + VAD monitoring when getUserMedia is available (graceful no-op if unavailable)
+    // Parallel AEC + VAD monitoring when getUserMedia is available (no segment upload while SpeechRecognition owns ASR)
     if (hasMedia) {
-      void acquireCallAudioAndVad({ allowSegmentRecording: Boolean(getActiveBackendUrl()) });
+      void acquireCallAudioAndVad({ allowSegmentRecording: false });
     }
     return true;
   }
 
   function disconnectCall() {
+    recordingToken += 1;
     connected = false;
     muted = false;
     stopTimer();
@@ -857,11 +889,21 @@ export function createVoiceSession(options = {}) {
     speakingStartedAt = nowFn();
     const bcp47 = detectVoiceLang(clean, getLang());
     const backendUrl = getActiveBackendUrl();
-    const voiceSource = backendUrl ? 'edge_tts' : 'browser_preview';
+    const initialSource = resolveCurrentVoiceSource(backendUrl);
+    let startedNotified = false;
+    const notifyStart = (source, activeTransport) => {
+      if (startedNotified) return;
+      startedNotified = true;
+      onStart?.({ bcp47, transport: activeTransport, voiceSource: source });
+    };
     setState('speaking');
-    onStart?.({ bcp47, transport: backendUrl ? 'cpu_backend' : 'web_speech', voiceSource });
+    if (!backendUrl) {
+      activeVoiceSource = 'browser_preview';
+      voiceSourceDegraded = false;
+      notifyStart('browser_preview', 'web_speech');
+    }
 
-    // Try local backend Edge-TTS first when configured
+    // Try local backend TTS first when configured
     if (backendUrl && fetchFn) {
       const ctrl = new AbortController();
       ttsAbortController = ctrl;
@@ -879,6 +921,10 @@ export function createVoiceSession(options = {}) {
           if (ctrl.signal.aborted) return false;
           const AudioCtor = getAudioCtor();
           if (AudioCtor && typeof URL?.createObjectURL === 'function') {
+            const rawProvider = String(resp.headers?.get?.('X-TalkAlive-TTS-Provider') || '').trim().toLowerCase();
+            const resolvedProvider = ['edge_tts', 'f5_tts', 'qwen3_tts'].includes(rawProvider)
+              ? rawProvider
+              : (rawProvider ? 'backend_tts' : 'edge_tts');
             createdUrl = URL.createObjectURL(blob);
             createdAudio = new AudioCtor(createdUrl);
             activeAudioEl = createdAudio;
@@ -897,12 +943,16 @@ export function createVoiceSession(options = {}) {
               speakingEndedAt = nowFn();
               if (ttsAbortController === ctrl) ttsAbortController = null;
               setState(mode === 'call' && connected ? 'listening' : 'idle');
-              if (failed) onSpeakError?.({ reason: errDetail || 'audio_playback_error', voiceSource: 'edge_tts' });
+              if (failed) onSpeakError?.({ reason: errDetail || 'audio_playback_error', voiceSource: resolvedProvider });
               else onEnd?.();
             };
             createdAudio.onended = () => cleanup(false);
             createdAudio.onerror = (ev) => cleanup(true, ev?.error || 'audio_error');
             await createdAudio.play();
+            activeVoiceSource = resolvedProvider;
+            voiceSourceDegraded = false;
+            emit();
+            notifyStart(resolvedProvider, 'cpu_backend');
             return true;
           }
         }
@@ -917,6 +967,16 @@ export function createVoiceSession(options = {}) {
       } finally {
         if (ttsAbortController === ctrl) ttsAbortController = null;
       }
+      // Backend request failed, returned non-200/204, or autoplay threw -> truthfully mark degraded preview
+      activeVoiceSource = 'browser_preview';
+      voiceSourceDegraded = true;
+      emit();
+      notifyStart('browser_preview', 'web_speech');
+    } else if (backendUrl && !fetchFn) {
+      activeVoiceSource = 'browser_preview';
+      voiceSourceDegraded = true;
+      emit();
+      notifyStart('browser_preview', 'web_speech');
     }
 
     // Fallback / default: Browser preview SpeechSynthesis
@@ -964,6 +1024,7 @@ export function createVoiceSession(options = {}) {
   }
 
   function dispose() {
+    recordingToken += 1;
     stopTimer();
     stopRecognition();
     cleanupMediaStream();

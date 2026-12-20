@@ -9,6 +9,7 @@ import io
 import ipaddress
 import os
 import shutil
+import socket
 import sys
 import wave
 from collections.abc import Callable
@@ -22,6 +23,8 @@ from runtime.contracts import AudioChunk, PCMFormat
 
 ALLOWED_REF_AUDIO_SUFFIXES = frozenset({".wav", ".mp3", ".flac", ".ogg", ".m4a"})
 DEFAULT_MAX_REF_AUDIO_BYTES = 10 * 1024 * 1024  # 10 MiB
+DEFAULT_MAX_RESPONSE_BYTES = 16 * 1024 * 1024  # 16 MiB
+DEFAULT_FFMPEG_TIMEOUT_S = 15.0
 
 _BLOCKED_METADATA_HOSTS = frozenset(
     {
@@ -76,6 +79,35 @@ def resolve_api_key(*, api_key: str = "", api_key_env: str = "") -> str:
     return ""
 
 
+def _default_resolve_host(host: str) -> list[str]:
+    infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    ips: list[str] = []
+    for info in infos:
+        sockaddr = info[4]
+        if sockaddr and sockaddr[0]:
+            ip_text = str(sockaddr[0]).split("%", 1)[0]
+            if ip_text not in ips:
+                ips.append(ip_text)
+    return ips
+
+
+def _try_parse_ip_literal(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """Parse standard IPv4/IPv6 plus legacy octal/hex/integer IPv4 forms (e.g. 0177.0.0.1, 2130706433)."""
+    try:
+        ip = ipaddress.ip_address(host)
+        return getattr(ip, "ipv4_mapped", None) or ip
+    except ValueError:
+        pass
+    # socket.inet_aton parses dotted octal/hex/short-form/integer IPv4 literals on POSIX & Windows
+    if host and all(ch in "0123456789abcdefABCDEFxX." for ch in host):
+        try:
+            packed = socket.inet_aton(host)
+            return ipaddress.IPv4Address(packed)
+        except OSError:
+            pass
+    return None
+
+
 def _check_ip_safety(
     ip: ipaddress.IPv4Address | ipaddress.IPv6Address,
     *,
@@ -83,13 +115,14 @@ def _check_ip_safety(
     allow_private_hosts: bool,
     host_explicitly_allowed: bool,
 ) -> None:
-    if ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip.is_reserved:
+    normalized = getattr(ip, "ipv4_mapped", None) or ip
+    if normalized.is_link_local or normalized.is_multicast or normalized.is_unspecified or normalized.is_reserved:
         raise TTSProviderError(
             code="ssrf_blocked",
             provider=provider,
-            message=f"Blocked disallowed target IP address ({ip.version == 6 and 'ipv6' or 'ipv4'} restricted range).",
+            message=f"Blocked disallowed target IP address ({'ipv6' if normalized.version == 6 else 'ipv4'} restricted range).",
         )
-    if (ip.is_private or ip.is_loopback) and not (allow_private_hosts or host_explicitly_allowed):
+    if (normalized.is_private or normalized.is_loopback) and not (allow_private_hosts or host_explicitly_allowed):
         raise TTSProviderError(
             code="ssrf_blocked",
             provider=provider,
@@ -105,7 +138,7 @@ def validate_endpoint_url(
     allow_private_hosts: bool = False,
     resolve_host: Callable[[str], list[str]] | None = None,
 ) -> str:
-    """Validate TTS endpoint URL against scheme, credential, allowlist, and SSRF rules."""
+    """Validate TTS endpoint URL against scheme, credential, allowlist, and DNS-backed SSRF rules."""
     raw = str(base_url or "").strip().rstrip("/")
     if not raw:
         raise TTSProviderError(
@@ -145,11 +178,14 @@ def validate_endpoint_url(
         )
     host_explicitly_allowed = host in allow_set
 
-    try:
-        literal_ip = ipaddress.ip_address(host)
-    except ValueError:
-        literal_ip = None
+    if (host == "localhost" or host.endswith(".localhost")) and not (allow_private_hosts or host_explicitly_allowed):
+        raise TTSProviderError(
+            code="ssrf_blocked",
+            provider=provider,
+            message="Loopback hostname 'localhost' blocked by default; set allow_private_hosts=true or add host to allowed_hosts.",
+        )
 
+    literal_ip = _try_parse_ip_literal(host)
     if literal_ip is not None:
         _check_ip_safety(
             literal_ip,
@@ -157,18 +193,48 @@ def validate_endpoint_url(
             allow_private_hosts=allow_private_hosts,
             host_explicitly_allowed=host_explicitly_allowed,
         )
-    elif resolve_host is not None:
-        for ip_text in resolve_host(host):
-            try:
-                resolved_ip = ipaddress.ip_address(ip_text)
-            except ValueError:
-                continue
-            _check_ip_safety(
-                resolved_ip,
+        return raw
+
+    resolver = resolve_host or _default_resolve_host
+    try:
+        resolved_list = list(resolver(host) or [])
+    except OSError as exc:
+        raise TTSProviderError(
+            code="ssrf_blocked",
+            provider=provider,
+            message=f"DNS resolution failed for {provider} host ({exc.__class__.__name__}); request rejected (fail-closed).",
+        ) from exc
+
+    if not resolved_list:
+        raise TTSProviderError(
+            code="ssrf_blocked",
+            provider=provider,
+            message=f"DNS resolution returned no addresses for {provider} host; request rejected (fail-closed).",
+        )
+
+    checked_any = False
+    for ip_text in resolved_list:
+        parsed_ip = _try_parse_ip_literal(str(ip_text).split("%", 1)[0])
+        if parsed_ip is None:
+            raise TTSProviderError(
+                code="ssrf_blocked",
                 provider=provider,
-                allow_private_hosts=allow_private_hosts,
-                host_explicitly_allowed=host_explicitly_allowed,
+                message=f"DNS resolution returned invalid IP for {provider} host; request rejected (fail-closed).",
             )
+        _check_ip_safety(
+            parsed_ip,
+            provider=provider,
+            allow_private_hosts=allow_private_hosts,
+            host_explicitly_allowed=host_explicitly_allowed,
+        )
+        checked_any = True
+
+    if not checked_any:
+        raise TTSProviderError(
+            code="ssrf_blocked",
+            provider=provider,
+            message=f"DNS resolution produced no verifiable IP for {provider} host.",
+        )
 
     return raw
 
@@ -320,6 +386,7 @@ async def normalize_audio_to_pcm16le(
     content_type: str,
     target_format: PCMFormat,
     provider: str,
+    ffmpeg_timeout_s: float = DEFAULT_FFMPEG_TIMEOUT_S,
 ) -> bytes:
     """Normalize raw PCM, WAV, or compressed audio (via ffmpeg) to 16 kHz mono PCM16LE."""
     if not audio_bytes:
@@ -378,7 +445,19 @@ async def normalize_audio_to_pcm16le(
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
-    pcm_bytes, _ = await proc.communicate(audio_bytes)
+    try:
+        pcm_bytes, _ = await asyncio.wait_for(proc.communicate(audio_bytes), timeout=ffmpeg_timeout_s)
+    except TimeoutError as exc:
+        try:
+            proc.kill()
+        except ProcessLookupError:
+            pass
+        await proc.wait()
+        raise TTSProviderError(
+            code="timeout",
+            provider=provider,
+            message=f"ffmpeg decode timed out after {ffmpeg_timeout_s}s for {provider}.",
+        ) from exc
     if proc.returncode != 0 or not pcm_bytes:
         raise TTSProviderError(
             code="invalid_audio",
@@ -389,7 +468,13 @@ async def normalize_audio_to_pcm16le(
     return pcm_bytes[:aligned_len]
 
 
-async def pcm16le_to_mp3(pcm_bytes: bytes, *, fmt: PCMFormat, provider: str) -> bytes:
+async def pcm16le_to_mp3(
+    pcm_bytes: bytes,
+    *,
+    fmt: PCMFormat,
+    provider: str,
+    ffmpeg_timeout_s: float = DEFAULT_FFMPEG_TIMEOUT_S,
+) -> bytes:
     if not pcm_bytes:
         return b""
     ffmpeg_bin = shutil.which("ffmpeg")
@@ -419,7 +504,19 @@ async def pcm16le_to_mp3(pcm_bytes: bytes, *, fmt: PCMFormat, provider: str) -> 
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
-    mp3_bytes, _ = await proc.communicate(pcm_bytes)
+    try:
+        mp3_bytes, _ = await asyncio.wait_for(proc.communicate(pcm_bytes), timeout=ffmpeg_timeout_s)
+    except TimeoutError as exc:
+        try:
+            proc.kill()
+        except ProcessLookupError:
+            pass
+        await proc.wait()
+        raise TTSProviderError(
+            code="timeout",
+            provider=provider,
+            message=f"ffmpeg encode timed out after {ffmpeg_timeout_s}s for {provider}.",
+        ) from exc
     if proc.returncode != 0 or not mp3_bytes:
         raise TTSProviderError(
             code="invalid_audio",
@@ -459,16 +556,60 @@ async def post_tts_request(
     timeout_s: float,
     api_key: str,
     provider: str,
+    max_response_bytes: int = DEFAULT_MAX_RESPONSE_BYTES,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> tuple[bytes, str]:
-    """Perform HTTP POST with redirect disabled and structured secret-safe error mapping."""
+    """Perform streaming HTTP POST with redirects disabled, size cap, and secret-safe error mapping."""
     try:
         async with httpx.AsyncClient(
             timeout=timeout_s,
             transport=transport,
             follow_redirects=False,
         ) as client:
-            resp = await client.post(url, headers=headers, json=payload)
+            async with client.stream("POST", url, headers=headers, json=payload) as resp:
+                if 300 <= resp.status_code < 400:
+                    raise TTSProviderError(
+                        code="ssrf_blocked",
+                        provider=provider,
+                        status_code=resp.status_code,
+                        message=f"{provider} endpoint returned disallowed HTTP redirect ({resp.status_code}).",
+                    )
+                if resp.status_code >= 400:
+                    err_buf = bytearray()
+                    async for chunk in resp.aiter_bytes():
+                        err_buf.extend(chunk)
+                        if len(err_buf) >= 2048:
+                            break
+                    detail = mask_secret_value(err_buf[:240].decode("utf-8", errors="replace"), api_key)
+                    raise TTSProviderError(
+                        code="http_error",
+                        provider=provider,
+                        status_code=resp.status_code,
+                        message=f"{provider} returned HTTP {resp.status_code}: {detail}",
+                    )
+                content_length = resp.headers.get("content-length")
+                if content_length:
+                    try:
+                        if int(content_length) > max_response_bytes:
+                            raise TTSProviderError(
+                                code="response_too_large",
+                                provider=provider,
+                                message=f"{provider} response Content-Length exceeds limit ({max_response_bytes} bytes).",
+                            )
+                    except ValueError:
+                        pass
+                body = bytearray()
+                async for chunk in resp.aiter_bytes():
+                    body.extend(chunk)
+                    if len(body) > max_response_bytes:
+                        raise TTSProviderError(
+                            code="response_too_large",
+                            provider=provider,
+                            message=f"{provider} response exceeded maximum allowed size ({max_response_bytes} bytes).",
+                        )
+                return bytes(body), resp.headers.get("content-type", "")
+    except TTSProviderError:
+        raise
     except httpx.TimeoutException as exc:
         raise TTSProviderError(
             code="timeout",
@@ -481,20 +622,3 @@ async def post_tts_request(
             provider=provider,
             message=mask_secret_value(f"{provider} endpoint unreachable ({exc.__class__.__name__}).", api_key),
         ) from exc
-
-    if 300 <= resp.status_code < 400:
-        raise TTSProviderError(
-            code="ssrf_blocked",
-            provider=provider,
-            status_code=resp.status_code,
-            message=f"{provider} endpoint returned disallowed HTTP redirect ({resp.status_code}).",
-        )
-    if resp.status_code >= 400:
-        detail = mask_secret_value(resp.text[:240], api_key)
-        raise TTSProviderError(
-            code="http_error",
-            provider=provider,
-            status_code=resp.status_code,
-            message=f"{provider} returned HTTP {resp.status_code}: {detail}",
-        )
-    return resp.content, resp.headers.get("content-type", "")

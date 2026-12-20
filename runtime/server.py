@@ -488,6 +488,7 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["X-TalkAlive-TTS-Provider"],
     )
 
     @app.get("/api/v1/health")
@@ -748,14 +749,22 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
                 resolved_voice = body.voice or select_edge_voice(body.text, tts.default_voice)
                 mp3_bytes = await tts.synthesize_mp3(body.text, voice=resolved_voice)
                 if mp3_bytes:
-                    return Response(content=mp3_bytes, media_type="audio/mpeg")
+                    return Response(
+                        content=mp3_bytes,
+                        media_type="audio/mpeg",
+                        headers={"X-TalkAlive-TTS-Provider": tts_name},
+                    )
             except Exception as exc:
                 raise HTTPException(502, f"Edge-TTS synthesis failed: {exc}") from exc
         elif hasattr(tts, "synthesize_mp3"):
             try:
                 mp3_bytes = await tts.synthesize_mp3(body.text, voice=body.voice)
                 if mp3_bytes:
-                    return Response(content=mp3_bytes, media_type="audio/mpeg")
+                    return Response(
+                        content=mp3_bytes,
+                        media_type="audio/mpeg",
+                        headers={"X-TalkAlive-TTS-Provider": tts_name},
+                    )
             except Exception as exc:
                 raise HTTPException(502, f"TTS synthesis failed: {exc}") from exc
         return Response(status_code=204)
