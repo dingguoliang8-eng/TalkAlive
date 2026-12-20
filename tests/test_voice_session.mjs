@@ -758,12 +758,13 @@ test('speakText lifecycle callbacks (onStart / onEnd / onError), avatar mapping,
     { ev: 'error', reason: 'synthesis-failed' },
   ]);
 
-  // Verify live-demo.js no longer uses immediate:true or setTimeout estimate in speakViaTts branch
+  // Verify static showcase page uses pre-rendered spoken clips (no browser mic/SpeechSynthesis) while preserving core voice-session guard
   const fs = await import('node:fs');
   const path = await import('node:path');
   const liveDemoSrc = fs.readFileSync(path.resolve(process.cwd(), 'docs/live-demo/live-demo.js'), 'utf8');
   assert.ok(!liveDemoSrc.includes('setTimeout(advanceToNext, Math.max(900, chunkOffset + 150))'));
-  assert.ok(liveDemoSrc.includes("voiceSession?.getState() === 'speaking'") || liveDemoSrc.includes('shouldGuardEmotionSwitch'));
+  assert.ok(liveDemoSrc.includes('_isPlayingSpokenClip'));
+  assert.ok(!liveDemoSrc.includes("from './voice-session.js'"));
   assert.ok(liveDemoSrc.includes('immediate: false'));
   session.dispose();
 });

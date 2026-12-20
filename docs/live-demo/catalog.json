@@ -1,7 +1,7 @@
 {
   "$schema": "./catalog.schema.json",
   "schema_version": "catalog/1",
-  "generated_at": "2026-12-20",
+  "generated_at": "2026-12-21",
   "defaults": {
     "model": "gflow",
     "scene": "showroom",
@@ -85,15 +85,51 @@
         "showroom_presenter"
       ],
       "states": [
-        { "id": "idle", "label_zh": "呼吸待机", "label_en": "Idle" },
-        { "id": "welcome", "label_zh": "欢迎开场", "label_en": "Welcome" },
-        { "id": "thinking", "label_zh": "思考", "label_en": "Thinking" },
-        { "id": "explain_base", "label_zh": "讲解·基础", "label_en": "Explain Base" },
-        { "id": "explain_left", "label_zh": "讲解·向左", "label_en": "Explain Left" },
-        { "id": "explain_right", "label_zh": "讲解·向右", "label_en": "Explain Right" },
-        { "id": "explain", "label_zh": "讲解", "label_en": "Explain" },
-        { "id": "happy", "label_zh": "开心", "label_en": "Happy" },
-        { "id": "nod", "label_zh": "点头", "label_en": "Nod" }
+        {
+          "id": "idle",
+          "label_zh": "呼吸待机",
+          "label_en": "Idle"
+        },
+        {
+          "id": "welcome",
+          "label_zh": "欢迎开场",
+          "label_en": "Welcome"
+        },
+        {
+          "id": "thinking",
+          "label_zh": "思考",
+          "label_en": "Thinking"
+        },
+        {
+          "id": "explain_base",
+          "label_zh": "讲解·基础",
+          "label_en": "Explain Base"
+        },
+        {
+          "id": "explain_left",
+          "label_zh": "讲解·向左",
+          "label_en": "Explain Left"
+        },
+        {
+          "id": "explain_right",
+          "label_zh": "讲解·向右",
+          "label_en": "Explain Right"
+        },
+        {
+          "id": "explain",
+          "label_zh": "讲解",
+          "label_en": "Explain"
+        },
+        {
+          "id": "happy",
+          "label_zh": "开心",
+          "label_en": "Happy"
+        },
+        {
+          "id": "nod",
+          "label_zh": "点头",
+          "label_en": "Nod"
+        }
       ]
     },
     {
@@ -106,14 +142,46 @@
         "livestream_host"
       ],
       "states": [
-        { "id": "idle", "label_zh": "呼吸待机", "label_en": "Idle" },
-        { "id": "welcome", "label_zh": "欢迎开场", "label_en": "Welcome" },
-        { "id": "pitch_a", "label_zh": "话术讲解 A", "label_en": "Pitch A" },
-        { "id": "pitch_b", "label_zh": "话术讲解 B", "label_en": "Pitch B" },
-        { "id": "point_cart", "label_zh": "指向购物车", "label_en": "Point Cart" },
-        { "id": "showcase", "label_zh": "展示商品", "label_en": "Showcase" },
-        { "id": "heart", "label_zh": "比心", "label_en": "Heart" },
-        { "id": "happy", "label_zh": "开心", "label_en": "Happy" }
+        {
+          "id": "idle",
+          "label_zh": "呼吸待机",
+          "label_en": "Idle"
+        },
+        {
+          "id": "welcome",
+          "label_zh": "欢迎开场",
+          "label_en": "Welcome"
+        },
+        {
+          "id": "pitch_a",
+          "label_zh": "话术讲解 A",
+          "label_en": "Pitch A"
+        },
+        {
+          "id": "pitch_b",
+          "label_zh": "话术讲解 B",
+          "label_en": "Pitch B"
+        },
+        {
+          "id": "point_cart",
+          "label_zh": "指向购物车",
+          "label_en": "Point Cart"
+        },
+        {
+          "id": "showcase",
+          "label_zh": "展示商品",
+          "label_en": "Showcase"
+        },
+        {
+          "id": "heart",
+          "label_zh": "比心",
+          "label_en": "Heart"
+        },
+        {
+          "id": "happy",
+          "label_zh": "开心",
+          "label_en": "Happy"
+        }
       ]
     },
     {
@@ -126,15 +194,51 @@
         "stylized_3d"
       ],
       "states": [
-        { "id": "idle", "label_zh": "呼吸待机", "label_en": "Idle" },
-        { "id": "welcome", "label_zh": "欢迎开场", "label_en": "Welcome" },
-        { "id": "thinking", "label_zh": "思考", "label_en": "Thinking" },
-        { "id": "explain_base", "label_zh": "讲解·基础", "label_en": "Explain Base" },
-        { "id": "explain_left", "label_zh": "讲解·向左", "label_en": "Explain Left" },
-        { "id": "explain_right", "label_zh": "讲解·向右", "label_en": "Explain Right" },
-        { "id": "explain", "label_zh": "讲解", "label_en": "Explain" },
-        { "id": "happy", "label_zh": "开心", "label_en": "Happy" },
-        { "id": "nod", "label_zh": "点头", "label_en": "Nod" }
+        {
+          "id": "idle",
+          "label_zh": "呼吸待机",
+          "label_en": "Idle"
+        },
+        {
+          "id": "welcome",
+          "label_zh": "欢迎开场",
+          "label_en": "Welcome"
+        },
+        {
+          "id": "thinking",
+          "label_zh": "思考",
+          "label_en": "Thinking"
+        },
+        {
+          "id": "explain_base",
+          "label_zh": "讲解·基础",
+          "label_en": "Explain Base"
+        },
+        {
+          "id": "explain_left",
+          "label_zh": "讲解·向左",
+          "label_en": "Explain Left"
+        },
+        {
+          "id": "explain_right",
+          "label_zh": "讲解·向右",
+          "label_en": "Explain Right"
+        },
+        {
+          "id": "explain",
+          "label_zh": "讲解",
+          "label_en": "Explain"
+        },
+        {
+          "id": "happy",
+          "label_zh": "开心",
+          "label_en": "Happy"
+        },
+        {
+          "id": "nod",
+          "label_zh": "点头",
+          "label_en": "Nod"
+        }
       ]
     }
   ],
@@ -325,9 +429,9 @@
       "badge_en": "720p / 1080p",
       "spec_label": "720p 原片 / 1080p 升频",
       "lipsync": {
-        "backend": "none",
-        "label_zh": "动作演绎",
-        "label_en": "Motion Preview"
+        "backend": "musetalk-1.5",
+        "label_zh": "MuseTalk 1.5",
+        "label_en": "MuseTalk 1.5"
       },
       "stage": {
         "mode": "preview",
@@ -344,64 +448,192 @@
           "poster": "previews/gflow/livestream/livestream_host/idle.webp",
           "preview": "previews/gflow/livestream/livestream_host/idle.mp4",
           "full": [
-            { "res_tag": "720p 原片", "native": true, "host": "repo", "url": null },
-            { "res_tag": "1080p 升频", "native": false, "host": "repo", "url": null }
+            {
+              "res_tag": "720p 原片",
+              "native": true,
+              "host": "github_release",
+              "voiced": false,
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_livestream_host_idle_720p.mp4",
+              "bytes": 617399,
+              "sha256": "d2693391be83342003bcf5b956b548e6cae33d6e57cccc0d0f92b96562955898"
+            },
+            {
+              "res_tag": "1080p 升频",
+              "native": false,
+              "host": "github_release",
+              "voiced": false,
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_livestream_host_idle_1080p.mp4",
+              "bytes": 1435289,
+              "sha256": "d8cd50b3a05a61731c5d8bf92d6bb1af1e293ae807d99b588431391186a5f827"
+            }
           ]
         },
         "welcome": {
           "poster": "previews/gflow/livestream/livestream_host/welcome.webp",
           "preview": "previews/gflow/livestream/livestream_host/welcome.mp4",
           "full": [
-            { "res_tag": "720p 原片", "native": true, "host": "repo", "url": null },
-            { "res_tag": "1080p 升频", "native": false, "host": "repo", "url": null }
+            {
+              "res_tag": "720p 原片",
+              "native": true,
+              "host": "github_release",
+              "voiced": false,
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_livestream_host_welcome_720p.mp4",
+              "bytes": 887362,
+              "sha256": "961b9193331e1a6eee844ef0da254240c476cbebf8e6f29ad03e3be91f4d1fd0"
+            },
+            {
+              "res_tag": "1080p 升频",
+              "native": false,
+              "host": "github_release",
+              "voiced": true,
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_livestream_host_welcome_voiced_1080p.mp4",
+              "bytes": 2785784,
+              "sha256": "0db969fa06f7090b52da71fe2532c2b1e67a281164b9b7e710c3d3e62865e9ef"
+            }
           ]
         },
         "pitch_a": {
           "poster": "previews/gflow/livestream/livestream_host/pitch_a.webp",
           "preview": "previews/gflow/livestream/livestream_host/pitch_a.mp4",
           "full": [
-            { "res_tag": "720p 原片", "native": true, "host": "repo", "url": null },
-            { "res_tag": "1080p 升频", "native": false, "host": "repo", "url": null }
+            {
+              "res_tag": "720p 原片",
+              "native": true,
+              "host": "github_release",
+              "voiced": false,
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_livestream_host_pitch_a_720p.mp4",
+              "bytes": 788650,
+              "sha256": "69c48e8021cfc596ec755ec67e57c7badd4d0c2d0f142ebe8b8b975e98dbda13"
+            },
+            {
+              "res_tag": "1080p 升频",
+              "native": false,
+              "host": "github_release",
+              "voiced": true,
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_livestream_host_pitch_a_voiced_1080p.mp4",
+              "bytes": 2684302,
+              "sha256": "367fd05c5f72f32fecd75373b59ac01b0ef20fd25701904e716c2b499ff8dd10"
+            }
           ]
         },
         "pitch_b": {
           "poster": "previews/gflow/livestream/livestream_host/pitch_b.webp",
           "preview": "previews/gflow/livestream/livestream_host/pitch_b.mp4",
           "full": [
-            { "res_tag": "720p 原片", "native": true, "host": "repo", "url": null },
-            { "res_tag": "1080p 升频", "native": false, "host": "repo", "url": null }
+            {
+              "res_tag": "720p 原片",
+              "native": true,
+              "host": "github_release",
+              "voiced": false,
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_livestream_host_pitch_b_720p.mp4",
+              "bytes": 819592,
+              "sha256": "895d953f14778d90aaba612a1477241fb5eee80777815543115599efb448a9c1"
+            },
+            {
+              "res_tag": "1080p 升频",
+              "native": false,
+              "host": "github_release",
+              "voiced": true,
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_livestream_host_pitch_b_voiced_1080p.mp4",
+              "bytes": 2757549,
+              "sha256": "a7dc1e938e12e37f6c482726cb149c890ea055d0fb9d2f697059e7e90e0c228e"
+            }
           ]
         },
         "point_cart": {
           "poster": "previews/gflow/livestream/livestream_host/point_cart.webp",
           "preview": "previews/gflow/livestream/livestream_host/point_cart.mp4",
           "full": [
-            { "res_tag": "720p 原片", "native": true, "host": "repo", "url": null },
-            { "res_tag": "1080p 升频", "native": false, "host": "repo", "url": null }
+            {
+              "res_tag": "720p 原片",
+              "native": true,
+              "host": "github_release",
+              "voiced": false,
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_livestream_host_point_cart_720p.mp4",
+              "bytes": 822019,
+              "sha256": "201337adf2686ee075e0efce63c9d28a885d89e36f8791f504140a85a6a55c1b"
+            },
+            {
+              "res_tag": "1080p 升频",
+              "native": false,
+              "host": "github_release",
+              "voiced": true,
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_livestream_host_point_cart_voiced_1080p.mp4",
+              "bytes": 2550987,
+              "sha256": "16902e8e87b30a82741e4b706f3f81cc0265ce5f183e58c397a5f8098c9732c5"
+            }
           ]
         },
         "showcase": {
           "poster": "previews/gflow/livestream/livestream_host/showcase.webp",
           "preview": "previews/gflow/livestream/livestream_host/showcase.mp4",
           "full": [
-            { "res_tag": "720p 原片", "native": true, "host": "repo", "url": null },
-            { "res_tag": "1080p 升频", "native": false, "host": "repo", "url": null }
+            {
+              "res_tag": "720p 原片",
+              "native": true,
+              "host": "github_release",
+              "voiced": false,
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_livestream_host_showcase_720p.mp4",
+              "bytes": 787518,
+              "sha256": "871abb7f64bb1f9508d5b3b6b1950540c214a88f4f83967826a4276f4094530a"
+            },
+            {
+              "res_tag": "1080p 升频",
+              "native": false,
+              "host": "github_release",
+              "voiced": true,
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_livestream_host_showcase_voiced_1080p.mp4",
+              "bytes": 2713446,
+              "sha256": "1340aa6039e938bda9d4c56feda3068daf20c7f46175738405c5b0936f6eae6f"
+            }
           ]
         },
         "heart": {
           "poster": "previews/gflow/livestream/livestream_host/heart.webp",
           "preview": "previews/gflow/livestream/livestream_host/heart.mp4",
           "full": [
-            { "res_tag": "720p 原片", "native": true, "host": "repo", "url": null },
-            { "res_tag": "1080p 升频", "native": false, "host": "repo", "url": null }
+            {
+              "res_tag": "720p 原片",
+              "native": true,
+              "host": "github_release",
+              "voiced": false,
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_livestream_host_heart_720p.mp4",
+              "bytes": 894620,
+              "sha256": "b7153ae369eb2486533750c295a858a9d979f97dd8bc0e4004a441a8f21bf617"
+            },
+            {
+              "res_tag": "1080p 升频",
+              "native": false,
+              "host": "github_release",
+              "voiced": false,
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_livestream_host_heart_1080p.mp4",
+              "bytes": 1713074,
+              "sha256": "c927d32ab1d23a73ed239a68ceae49c4efd588b89a88bb64693ad84752a96d83"
+            }
           ]
         },
         "happy": {
           "poster": "previews/gflow/livestream/livestream_host/happy.webp",
           "preview": "previews/gflow/livestream/livestream_host/happy.mp4",
           "full": [
-            { "res_tag": "720p 原片", "native": true, "host": "repo", "url": null },
-            { "res_tag": "1080p 升频", "native": false, "host": "repo", "url": null }
+            {
+              "res_tag": "720p 原片",
+              "native": true,
+              "host": "github_release",
+              "voiced": false,
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_livestream_host_happy_720p.mp4",
+              "bytes": 876057,
+              "sha256": "f7a689009fc83006638c7fdb0785216129656106bc07ac12a333911ddf2c0192"
+            },
+            {
+              "res_tag": "1080p 升频",
+              "native": false,
+              "host": "github_release",
+              "voiced": true,
+              "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_livestream_host_happy_voiced_1080p.mp4",
+              "bytes": 2300842,
+              "sha256": "7cb83287d2e1ec14fcf7957f2aed37496e94cda45fb21a198fc70b28504cb29f"
+            }
           ]
         }
       },
@@ -410,8 +642,8 @@
         "scene_preset": "livestream_host",
         "character_id": "my_livestream_host"
       },
-      "notes_zh": "8 态带货直播动作预览（720p 原片 / 1080p 升频规格）。",
-      "notes_en": "8-state livestream motion preview (720p / 1080p upscaled)."
+      "notes_zh": "8 态带货直播高清动作与 6 条自然人声口型演示（720p 原片 / 1080p 升频）。",
+      "notes_en": "8-state livestream HD motion with 6 voiced lip-sync clips (720p / 1080p upscaled)."
     },
     {
       "id": "aliyun.livestream.livestream_host",
@@ -442,28 +674,48 @@
           "poster": "previews/aliyun/livestream/livestream_host/idle.webp",
           "preview": "previews/aliyun/livestream/livestream_host/idle.mp4",
           "full": [
-            { "res_tag": "1080p 原生", "native": true, "host": "repo", "url": null }
+            {
+              "res_tag": "1080p 原生",
+              "native": true,
+              "host": "repo",
+              "url": null
+            }
           ]
         },
         "welcome": {
           "poster": "previews/aliyun/livestream/livestream_host/welcome.webp",
           "preview": "previews/aliyun/livestream/livestream_host/welcome.mp4",
           "full": [
-            { "res_tag": "1080p 原生", "native": true, "host": "repo", "url": null }
+            {
+              "res_tag": "1080p 原生",
+              "native": true,
+              "host": "repo",
+              "url": null
+            }
           ]
         },
         "pitch_b": {
           "poster": "previews/aliyun/livestream/livestream_host/pitch_b.webp",
           "preview": "previews/aliyun/livestream/livestream_host/pitch_b.mp4",
           "full": [
-            { "res_tag": "1080p 原生", "native": true, "host": "repo", "url": null }
+            {
+              "res_tag": "1080p 原生",
+              "native": true,
+              "host": "repo",
+              "url": null
+            }
           ]
         },
         "heart": {
           "poster": "previews/aliyun/livestream/livestream_host/heart.webp",
           "preview": "previews/aliyun/livestream/livestream_host/heart.mp4",
           "full": [
-            { "res_tag": "1080p 原生", "native": true, "host": "repo", "url": null }
+            {
+              "res_tag": "1080p 原生",
+              "native": true,
+              "host": "repo",
+              "url": null
+            }
           ]
         }
       },

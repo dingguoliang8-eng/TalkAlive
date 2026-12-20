@@ -188,12 +188,29 @@ export function createCompareController({
     return isMobile ? finalIds.slice(0, 2) : finalIds.slice(0, 3);
   }
 
+function pickPreferredHdMedia(fullList) {
+  if (!Array.isArray(fullList)) return null;
+  const withUrl = fullList.filter((item) => item && typeof item.url === 'string' && item.url.trim().length > 0);
+  if (withUrl.length === 0) return null;
+  const rank = (item) => {
+    const tag = String(item.res_tag || '');
+    const hostBonus = item.host === 'github_release' ? 10 : 0;
+    if (tag === '1080p 原生') return hostBonus + 4;
+    if (tag === '1080p 升频') return hostBonus + 3;
+    if (tag === '720p 原片') return hostBonus + 2;
+    return hostBonus + 1;
+  };
+  return [...withUrl].sort((a, b) => rank(b) - rank(a))[0];
+}
+
   function renderColumnFooterText(model, combo, stateEntry, lang) {
     if (!combo || combo.status === 'missing') {
       return {
         resTag: model?.spec_tag || 'HD',
         badge: lang === 'en' ? 'HD' : '高清',
         badgeClass: 'is-missing',
+        fullList: [],
+        primaryHd: null,
       };
     }
     if (!stateEntry || !isPublicStateEntry(stateEntry)) {
@@ -201,16 +218,26 @@ export function createCompareController({
         resTag: model?.spec_tag || 'HD',
         badge: lang === 'en' ? 'Unavailable' : '暂无该动作',
         badgeClass: 'is-missing',
+        fullList: [],
+        primaryHd: null,
       };
     }
     const fullList = Array.isArray(stateEntry.full) ? stateEntry.full : [];
-    const primaryFull = fullList[fullList.length - 1] || fullList[0] || null;
-    const resTag = primaryFull?.res_tag || combo.spec_label || (lang === 'en' ? 'HD' : 'HD');
-    const badge = primaryFull?.native
+    const primaryHd = pickPreferredHdMedia(fullList);
+    if (!primaryHd) {
+      return {
+        resTag: lang === 'en' ? '360p preview' : '360p 预览',
+        badge: lang === 'en' ? 'Preview' : '轻预览',
+        badgeClass: 'is-pass',
+        fullList,
+        primaryHd: null,
+      };
+    }
+    const resTag = primaryHd.res_tag || combo.spec_label || 'HD';
+    const badge = primaryHd.native
       ? (lang === 'en' ? 'Native' : '原生')
       : (lang === 'en' ? 'Upscaled' : '升频');
-    const badgeClass = 'is-pass';
-    return { resTag, badge, badgeClass, fullList };
+    return { resTag, badge, badgeClass: 'is-pass', fullList, primaryHd };
   }
 
   function render() {
@@ -390,16 +417,26 @@ export function createCompareController({
             videoRefs.push({ modelId, videoEl: vid, hasAudio: false, failed: false });
           })
           .catch(() => {});
-      } else if (stateEntry && isPublicStateEntry(stateEntry) && stateEntry.preview) {
+      } else if (stateEntry && isPublicStateEntry(stateEntry) && (stateEntry.preview || footerInfo.primaryHd)) {
         const vid = document.createElement('video');
-        vid.src = `./${stateEntry.preview}`;
+        const initialHd = footerInfo.primaryHd;
+        vid.src = initialHd ? initialHd.url : `./${stateEntry.preview}`;
         if (stateEntry.poster) vid.poster = `./${stateEntry.poster}`;
         vid.muted = true;
         vid.playsInline = true;
         vid.preload = 'metadata';
         vid.setAttribute('aria-label', `${model.label_zh} ${state.actionState} 视频`);
-        const refObj = { modelId, videoEl: vid, hasAudio: false, failed: false };
+        const refObj = { modelId, videoEl: vid, hasAudio: Boolean(initialHd?.voiced), failed: false, usingFallback: !initialHd };
         vid.addEventListener('error', () => {
+          if (initialHd && !refObj.usingFallback && stateEntry.preview) {
+            refObj.usingFallback = true;
+            refObj.hasAudio = false;
+            vid.src = `./${stateEntry.preview}`;
+            const metaSpans = col.querySelectorAll('.cmp-col-meta span');
+            if (metaSpans[0]) metaSpans[0].textContent = lang === 'en' ? '360p preview' : '360p 预览';
+            if (metaSpans[1]) metaSpans[1].textContent = lang === 'en' ? 'Fallback' : '回退预览';
+            return;
+          }
           refObj.failed = true;
           if (stateEntry.poster) {
             mediaBox.innerHTML = '';
@@ -442,9 +479,9 @@ export function createCompareController({
       meta.appendChild(badgeSpan);
       foot.appendChild(meta);
 
-      // Load HD button when remote full[] URL exists (match primary full item displayed in footer)
+      // Offer secondary HD / voiced toggle only when an alternative URL differs from the auto-loaded primary HD src
       const hdCandidates = Array.isArray(footerInfo.fullList)
-        ? footerInfo.fullList.filter((x) => x && x.url)
+        ? footerInfo.fullList.filter((x) => x && x.url && (!footerInfo.primaryHd || x.url !== footerInfo.primaryHd.url))
         : [];
       const hdItem = hdCandidates.length > 0 ? hdCandidates[hdCandidates.length - 1] : null;
       if (hdItem && stateEntry?.preview) {
