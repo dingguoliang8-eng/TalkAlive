@@ -22,7 +22,11 @@ import {
   resolveCascadeSelection,
 } from './catalog.js';
 import { createCompareController } from './compare.js';
-import { createVoiceSession } from './voice-session.js';
+import {
+  createVoiceSession,
+  mapVoiceStateToAvatarState,
+  shouldGuardEmotionSwitch,
+} from './voice-session.js';
 
 const LANG_STORAGE_KEY = 'talkalive_live_demo_lang';
 const AVATAR_STORAGE_KEY = 'talkalive_live_demo_avatar';
@@ -166,16 +170,20 @@ const I18N = {
     callMuteBtn: '静音',
     callUnmuteBtn: '取消静音',
     callHangupBtn: '挂断',
-    voiceIdleText: '文字模式 · 支持中英朗读',
+    voiceIdleText: '文字模式 · 浏览器预览语音（建议连接本地后端体验 edge-tts）',
     voiceIdleRecord: '录音模式（半双工）· {transport}',
     voiceRecording: '录音中 {sec}s · 点击结束并转写',
     voiceTranscribing: '正在识别并生成回复…',
-    voiceSpeaking: '播报中（建议佩戴耳机减少回声）…',
+    voiceSpeaking: '播报中（{transport}，建议佩戴耳机减少回声）…',
     voiceConnecting: '正在连接语音通道…',
-    voiceListening: '持续倾听中（支持随时开口打断，建议佩戴耳机）',
+    voiceListening: '持续倾听中（支持音频 VAD 打断，建议佩戴耳机）',
     voiceMuted: '已静音 · 点击取消静音继续说话',
-    voiceTransportStatic: 'Web Speech',
-    voiceTransportBackend: 'SenseVoice + Edge-TTS',
+    voiceTransportStatic: '浏览器预览语音（建议连接本地后端体验 edge-tts）',
+    voiceTransportBackend: 'edge-tts（本地后端）',
+    voiceAecActive: 'AEC/NS/AGC 已开启',
+    voiceAecDegraded: 'AEC 已降级（建议佩戴耳机）',
+    voiceAecUnknown: 'AEC 状态未上报',
+    voiceVadLabel: 'VAD 已就绪',
     deployLabel: '快速启动：',
     copyBtn: '复制',
     copiedBtn: '已复制',
@@ -268,16 +276,20 @@ const I18N = {
     callMuteBtn: 'Mute',
     callUnmuteBtn: 'Unmute',
     callHangupBtn: 'Hang up',
-    voiceIdleText: 'Text mode · ZH/EN speech ready',
+    voiceIdleText: 'Text mode · Browser preview voice (connect local backend for edge-tts)',
     voiceIdleRecord: 'Record mode (half-duplex) · {transport}',
     voiceRecording: 'Recording {sec}s · Tap to stop',
     voiceTranscribing: 'Transcribing & replying…',
-    voiceSpeaking: 'Speaking (headphones recommended)…',
+    voiceSpeaking: 'Speaking ({transport}; headphones recommended)…',
     voiceConnecting: 'Connecting voice channel…',
-    voiceListening: 'Listening continuously (barge-in enabled; headphones recommended)',
+    voiceListening: 'Listening continuously (audio VAD barge-in enabled; headphones recommended)',
     voiceMuted: 'Muted · Unmute to speak',
-    voiceTransportStatic: 'Web Speech',
-    voiceTransportBackend: 'SenseVoice + Edge-TTS',
+    voiceTransportStatic: 'Browser preview voice (connect local backend for edge-tts)',
+    voiceTransportBackend: 'edge-tts (local backend)',
+    voiceAecActive: 'AEC/NS/AGC active',
+    voiceAecDegraded: 'AEC degraded (headphones recommended)',
+    voiceAecUnknown: 'AEC status unavailable',
+    voiceVadLabel: 'VAD ready',
     deployLabel: 'Quickstart:',
     copyBtn: 'Copy',
     copiedBtn: 'Copied',
@@ -416,6 +428,8 @@ const els = {
   modeCallBtn: document.getElementById('modeCallBtn'),
   voiceStatusDot: document.getElementById('voiceStatusDot'),
   voiceStatusText: document.getElementById('voiceStatusText'),
+  voiceSourceBadge: document.getElementById('voiceSourceBadge'),
+  voiceAecBadge: document.getElementById('voiceAecBadge'),
   voiceInterimBox: document.getElementById('voiceInterimBox'),
   textControlsRow: document.getElementById('textControlsRow'),
   recordControlsRow: document.getElementById('recordControlsRow'),
@@ -1120,26 +1134,76 @@ function updateInputModeUi(modeKey) {
 function renderVoiceState(snap) {
   if (!snap) return;
   updateInputModeUi(snap.mode);
-  const transportLabel = snap.transport === 'cpu_backend' ? t('voiceTransportBackend') : t('voiceTransportStatic');
+  const sourceNames = {
+    edge_tts: 'edge-tts',
+    f5_tts: 'f5_tts',
+    qwen3_tts: 'qwen3_tts',
+    backend_tts: currentLang === 'en' ? 'Local backend TTS' : '本地后端 TTS',
+  };
+  const isBackendVoice = Boolean(sourceNames[snap.voiceSource]);
+  const transportLabel = isBackendVoice
+    ? (currentLang === 'en' ? `${sourceNames[snap.voiceSource]} (local backend)` : `${sourceNames[snap.voiceSource]}（本地后端）`)
+    : t('voiceTransportStatic');
 
   if (els.voiceStatusDot) {
     els.voiceStatusDot.className = `voice-dot ${snap.state}`;
   }
+  if (els.voiceSourceBadge) {
+    const degradedLabel = currentLang === 'en' ? 'Browser preview (fallback)' : '浏览器预览语音（已降级）';
+    els.voiceSourceBadge.textContent = isBackendVoice
+      ? sourceNames[snap.voiceSource]
+      : (snap.voiceSourceDegraded ? degradedLabel : (currentLang === 'en' ? 'Browser preview' : '浏览器预览语音'));
+    els.voiceSourceBadge.classList.toggle('is-backend', isBackendVoice);
+    els.voiceSourceBadge.title = transportLabel;
+  }
+  if (els.voiceAecBadge) {
+    if (snap.aec?.measured) {
+      els.voiceAecBadge.classList.remove('hidden');
+      const aecOk = snap.aec.echoCancellation === true && !snap.aec.degraded;
+      els.voiceAecBadge.textContent = aecOk ? t('voiceAecActive') : t('voiceAecDegraded');
+      els.voiceAecBadge.classList.toggle('is-degraded', !aecOk);
+    } else if (snap.vadActive) {
+      els.voiceAecBadge.classList.remove('hidden');
+      els.voiceAecBadge.textContent = `${t('voiceAecUnknown')} · ${t('voiceVadLabel')}`;
+      els.voiceAecBadge.classList.add('is-degraded');
+    } else {
+      els.voiceAecBadge.classList.add('hidden');
+    }
+  }
   if (els.voiceStatusText) {
     if (snap.mode === 'text') {
-      els.voiceStatusText.textContent = t('voiceIdleText');
+      els.voiceStatusText.textContent = snap.voiceSource === 'edge_tts'
+        ? (currentLang === 'en' ? 'Text mode · edge-tts connected' : '文字模式 · 已连接 edge-tts')
+        : t('voiceIdleText');
     } else if (snap.state === 'recording') {
       els.voiceStatusText.textContent = t('voiceRecording').replace('{sec}', String(snap.elapsedSec));
     } else if (snap.state === 'transcribing') {
       els.voiceStatusText.textContent = t('voiceTranscribing');
     } else if (snap.state === 'speaking') {
-      els.voiceStatusText.textContent = t('voiceSpeaking');
+      els.voiceStatusText.textContent = t('voiceSpeaking').replace('{transport}', transportLabel);
     } else if (snap.state === 'connecting') {
       els.voiceStatusText.textContent = t('voiceConnecting');
     } else if (snap.state === 'listening') {
       els.voiceStatusText.textContent = snap.muted ? t('voiceMuted') : t('voiceListening');
     } else {
       els.voiceStatusText.textContent = t('voiceIdleRecord').replace('{transport}', transportLabel);
+    }
+  }
+  // Smooth voice-state -> avatar action mapping when no scripted turn owns the stage
+  if (media && profile && isInteractiveCombo && !activeTurnId && !isUserInterrupting) {
+    if (snap.state === 'recording' || snap.state === 'transcribing') {
+      const targetState = mapVoiceStateToAvatarState(snap.state, manifest?.states);
+      const targetId = resolveStateAvatarId(targetState, targetState === 'thinking' ? 'thinking' : 'neutral');
+      if (targetId && media.currentAvatarId !== targetId) {
+        media.setMockAvatar(targetId, { immediate: false });
+        setStatusDisplay(targetState === 'thinking' ? 'thinking' : 'neutral', targetId);
+      }
+    } else if (snap.state === 'listening' || snap.state === 'idle') {
+      const idleId = getIdleAvatarId();
+      if (media.currentAvatarId !== idleId && !media._isPlayingSpokenClip) {
+        media.setMockAvatar(idleId, { immediate: false });
+        setStatusDisplay('neutral', idleId);
+      }
     }
   }
   if (els.recordActionBtn) {
@@ -1307,15 +1371,12 @@ function runSimulatedTurn(userText, rawSteps, { speakViaTts = false } = {}) {
     }
     clearStreamTimers();
     activeTurnId = null;
-    media.setMockAvatar(profile.idle_avatar_id, { immediate: true });
-    setStatusDisplay('neutral', profile.idle_avatar_id);
+    const idleId = getIdleAvatarId();
+    media.setMockAvatar(idleId, { immediate: false });
+    setStatusDisplay('neutral', idleId);
     els.latencyBadge.textContent = getStageTrackLabel();
-    els.fsmInspector.textContent = `cur=${profile.idle_avatar_id} · next=none`;
-    if (speakViaTts && soundEnabled && cleanAcc.trim()) {
-      void voiceSession?.speakText(cleanAcc.trim());
-    } else {
-      voiceSession?.finishTurn();
-    }
+    els.fsmInspector.textContent = `cur=${idleId} · next=none`;
+    voiceSession?.finishTurn();
   };
 
   const playStep = (idx) => {
@@ -1415,9 +1476,32 @@ function runSimulatedTurn(userText, rawSteps, { speakViaTts = false } = {}) {
         onError: fallbackToBaseClip,
       });
     } else if (speakViaTts) {
-      // For custom voice Q&A without pre-baked clip audio, show base motion & speak dynamic TTS after text completes
-      media.setMockAvatar(avatarId, { immediate: true });
-      streamTimers.push(setTimeout(advanceToNext, Math.max(900, chunkOffset + 150)));
+      // Bind motion switch and step completion strictly to voiceSession.speak() playback lifecycle
+      const stepFilter = new EmotionTextFilter();
+      const stepCleanText = step.chunks
+        .map((c) => stepFilter.feed(c, { final: false }))
+        .join('')
+        .concat(stepFilter.feed('', { final: true }))
+        .trim();
+      if (soundEnabled && stepCleanText && voiceSession) {
+        voiceSession.speakText(stepCleanText, {
+          onStart: () => {
+            if (activeTurnId !== turnId || stepAdvanced) return;
+            media.setMockAvatar(avatarId, { immediate: false });
+            setStatusDisplay(step.emo, avatarId);
+          },
+          onEnd: () => {
+            if (activeTurnId !== turnId || stepAdvanced) return;
+            advanceToNext();
+          },
+          onError: () => {
+            if (activeTurnId !== turnId || stepAdvanced) return;
+            fallbackToBaseClip();
+          },
+        });
+      } else {
+        fallbackToBaseClip();
+      }
     } else {
       fallbackToBaseClip();
     }
@@ -1732,11 +1816,24 @@ async function runByokTurn(userText, { speakViaTts = false } = {}) {
     }
     clearStreamTimers();
     activeTurnId = null;
-    controller.ended(turnId);
     els.latencyBadge.textContent = getStageTrackLabel();
-    if (speakViaTts && soundEnabled && cleanAcc.trim()) {
-      void voiceSession?.speakText(cleanAcc.trim());
+    if (speakViaTts && soundEnabled && cleanAcc.trim() && voiceSession) {
+      const doneTurn = () => {
+        controller.ended(turnId);
+        const idleId = getIdleAvatarId();
+        media?.setMockAvatar(idleId, { immediate: false });
+        setStatusDisplay('neutral', idleId);
+      };
+      const speakingAvatarId = controller.snapshot().currentAvatarId || resolveStateAvatarId('explain', 'explain');
+      void voiceSession.speakText(cleanAcc.trim(), {
+        onStart: () => {
+          media?.setMockAvatar(speakingAvatarId, { immediate: false });
+        },
+        onEnd: doneTurn,
+        onError: doneTurn,
+      });
     } else {
+      controller.ended(turnId);
       voiceSession?.finishTurn();
     }
   } catch (err) {
@@ -1836,12 +1933,21 @@ async function loadManifestForAvatar(avatarKey) {
 function createEmotionController(activeProfile) {
   return new EmotionController(activeProfile, {
     setAvatar: async (avatarId) => {
-      if (media?._isPlayingSpokenClip && !isUserInterrupting && !isManualEmotionPick) return;
+      if (
+        shouldGuardEmotionSwitch({
+          isPlayingSpokenClip: media?._isPlayingSpokenClip,
+          voiceState: voiceSession?.getState() || 'idle',
+          isUserInterrupting,
+          isManualEmotionPick,
+        })
+      ) {
+        return;
+      }
       const fromIdle = media.currentAvatarId === getIdleAvatarId();
       media.setMockAvatar(avatarId, { immediate: isUserInterrupting || isManualEmotionPick || fromIdle });
     },
     onStateChange: (snap) => {
-      if (activeTurnId) return;
+      if (activeTurnId || voiceSession?.getState() === 'speaking') return;
       const pending = media?.pendingAvatarId || snap.queuedAvatarId || 'none';
       els.fsmInspector.textContent = `cur=${media?.currentAvatarId || snap.currentAvatarId} · next=${pending}`;
       setStatusDisplay(snap.currentEmo, media?.currentAvatarId || snap.currentAvatarId);

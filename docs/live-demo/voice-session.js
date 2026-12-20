@@ -1,5 +1,5 @@
 /**
- * TalkAlive Live Demo — Dual-mode Voice Dialogue Controller (Record + Continuous Call with Barge-In).
+ * TalkAlive Live Demo — Dual-mode Voice Dialogue Controller (Record + Continuous Call with Web Audio VAD & AEC).
  *
  * Modes:
  *   - text   : Standard text input (default)
@@ -7,11 +7,17 @@
  *   - call   : Full-duplex continuous call with barge-in (idle -> connecting -> listening -> transcribing -> speaking -> listening)
  *
  * Transports:
- *   - Static Pages mode (default): Web Speech API (zh-CN / en-US) + Web Speech Synthesis
- *   - CPU Backend mode (optional runtimeUrl): POST /api/v1/asr/transcribe (sensevoice_local) + POST /api/v1/tts/preview (edge_tts)
+ *   - Browser preview (default): Web Speech API (zh-CN / en-US) + Web Speech Synthesis
+ *   - Local backend (optional runtimeUrl): POST /api/v1/asr/transcribe (sensevoice_local) + POST /api/v1/tts/preview (edge_tts)
  *
- * Pure ES module with dependency injection for deterministic `node --test` unit testing.
+ * Audio VAD & AEC:
+ *   - Requests { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+ *   - Reads back real track.getSettings() values honestly without fabricating enabled flags
+ *   - Attaches pure-frontend Web Audio AnalyserNode VAD (or optional external `vadEngine` plugin)
+ *   - Supports full-duplex call barge-in even when browser lacks Web SpeechRecognition
  */
+
+import { attachMediaStreamVad } from './vad.js';
 
 export const VOICE_MODES = ['text', 'record', 'call'];
 
@@ -35,26 +41,93 @@ export function pickSpeechVoice(voices, bcp47) {
   );
 }
 
+/**
+ * Map a voice session lifecycle state to an avatar manifest state key with safe idle fallback.
+ */
+export function mapVoiceStateToAvatarState(voiceState, manifestStates = {}) {
+  const hasState = (key) => Boolean(manifestStates && Object.prototype.hasOwnProperty.call(manifestStates, key));
+  if (voiceState === 'recording' || voiceState === 'transcribing') {
+    return hasState('thinking') ? 'thinking' : 'idle';
+  }
+  if (voiceState === 'speaking') {
+    if (hasState('explain')) return 'explain';
+    if (hasState('explain_base')) return 'explain_base';
+    return 'idle';
+  }
+  return 'idle';
+}
+
+/**
+ * Guard EmotionController from overriding active spoken clips or voice-session TTS playback.
+ */
+export function shouldGuardEmotionSwitch({
+  isPlayingSpokenClip = false,
+  voiceState = 'idle',
+  isUserInterrupting = false,
+  isManualEmotionPick = false,
+} = {}) {
+  if (isUserInterrupting || isManualEmotionPick) return false;
+  return Boolean(isPlayingSpokenClip) || voiceState === 'speaking';
+}
+
+export function readTrackAecSettings(stream) {
+  const tracks = typeof stream?.getAudioTracks === 'function'
+    ? stream.getAudioTracks()
+    : (typeof stream?.getTracks === 'function' ? stream.getTracks() : []);
+  const track = tracks?.[0] || null;
+  if (!track || typeof track.getSettings !== 'function') {
+    return {
+      measured: false,
+      echoCancellation: null,
+      noiseSuppression: null,
+      autoGainControl: null,
+      degraded: false,
+    };
+  }
+  const s = track.getSettings() || {};
+  const echoCancellation = typeof s.echoCancellation === 'boolean' ? s.echoCancellation : null;
+  const noiseSuppression = typeof s.noiseSuppression === 'boolean' ? s.noiseSuppression : null;
+  const autoGainControl = typeof s.autoGainControl === 'boolean' ? s.autoGainControl : null;
+  const degraded = echoCancellation === false || noiseSuppression === false || autoGainControl === false;
+  return {
+    measured: echoCancellation !== null || noiseSuppression !== null || autoGainControl !== null,
+    echoCancellation,
+    noiseSuppression,
+    autoGainControl,
+    degraded,
+  };
+}
+
 export function getVoiceErrorMessage(code, lang = 'zh') {
   const en = {
     permission_denied: 'Microphone permission denied. Allow mic access in browser settings or switch back to Text.',
     unsupported: 'This browser does not support Web Speech recognition (recommend Chrome / Edge). You can still use Text or connect a self-hosted SenseVoice backend.',
-    unsupported_call: 'Continuous Call mode requires Web Speech continuous recognition. Please switch to Record or Text mode.',
+    unsupported_call: 'Continuous Call mode needs either Web Speech recognition or microphone audio access (Web Audio VAD). Please switch to Record or Text mode.',
+    vad_no_asr: 'Speech detected via audio VAD (barge-in active), but this browser lacks SpeechRecognition. Connect a SenseVoice backend to transcribe voice turns.',
     no_speech: 'No speech detected. Try speaking closer to the mic or switch to Text.',
-    backend_unavailable: 'Voice backend unreachable. Check the runtime URL in Settings, or switch back to browser Web Speech / Text.',
+    backend_unavailable: 'Voice backend unreachable. Check the runtime URL in Settings, or switch back to browser preview voice / Text.',
     network: 'Speech recognition network error. Retry or switch to Text mode.',
   };
   const zh = {
     permission_denied: '麦克风权限被拒绝，请在浏览器设置中开启权限，或切回「文字」输入。',
     unsupported: '当前浏览器不支持语音识别（推荐 Chrome / Edge），可切回「文字」输入，或在设置中连接自建 SenseVoice 后端。',
-    unsupported_call: '当前浏览器不支持持续通话所需的连续语音识别，建议切换为「录音」或「文字」模式。',
+    unsupported_call: '持续通话模式需要浏览器支持语音识别或麦克风音频访问（Web Audio VAD），建议切换为「录音」或「文字」模式。',
+    vad_no_asr: '音频 VAD 已检测到开口并支持抢断打断；当前浏览器缺少内置语音识别，请连接自建 SenseVoice 后端完成转写。',
     no_speech: '未检测到有效语音，请靠近麦克风重试或切回「文字」输入。',
-    backend_unavailable: '语音后端暂不可达，请检查设置中的后端地址，或切回浏览器原生语音 / 文字模式。',
+    backend_unavailable: '语音后端暂不可达，请检查设置中的后端地址，或切回浏览器预览语音 / 文字模式。',
     network: '语音识别网络异常，请重试或切回「文字」输入。',
   };
   const dict = lang === 'en' ? en : zh;
   return dict[code] || dict.network;
 }
+
+const DEFAULT_AUDIO_CONSTRAINTS = {
+  audio: {
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl: true,
+  },
+};
 
 export function createVoiceSession(options = {}) {
   const getLang = options.getLang || (() => 'zh');
@@ -89,6 +162,9 @@ export function createVoiceSession(options = {}) {
     options.AudioCtor !== undefined
       ? options.AudioCtor
       : (globalThis.Audio || null);
+  const attachVadFn = options.attachVadFn || attachMediaStreamVad;
+  const vadEngine = options.vadEngine || null;
+  const vadConfig = options.vadConfig || {};
   const nowFn = options.nowFn || (() => Date.now());
   const echoCooldownMs = Number.isFinite(options.echoCooldownMs) ? options.echoCooldownMs : 350;
 
@@ -103,6 +179,11 @@ export function createVoiceSession(options = {}) {
   let activeRecognition = null;
   let activeMediaRecorder = null;
   let activeMediaStream = null;
+  let activeVadHandle = null;
+  let vadSpeaking = false;
+  let vadUsingExternalEngine = false;
+  let callSegmentRecorder = null;
+  let callSegmentChunks = [];
   let recordedChunks = [];
   let ttsAbortController = null;
   let activeAudioEl = null;
@@ -111,21 +192,55 @@ export function createVoiceSession(options = {}) {
   let speakingEndedAt = 0;
   let pendingInterim = '';
   let lastSpokenNorm = '';
+  let recordingToken = 0;
+  let lastBackendUrlSeen = '';
+  let activeVoiceSource = null; // null => derive from backend URL
+  let voiceSourceDegraded = false;
+  let aecState = {
+    measured: false,
+    echoCancellation: null,
+    noiseSuppression: null,
+    autoGainControl: null,
+    degraded: false,
+  };
+
+  function getActiveBackendUrl() {
+    return String(getBackendUrl() || '').trim().replace(/\/+$/, '');
+  }
+
+  function resolveCurrentVoiceSource(backendUrl) {
+    if (backendUrl !== lastBackendUrlSeen) {
+      lastBackendUrlSeen = backendUrl;
+      activeVoiceSource = backendUrl ? 'edge_tts' : 'browser_preview';
+      voiceSourceDegraded = false;
+    }
+    if (!backendUrl) {
+      return 'browser_preview';
+    }
+    return activeVoiceSource || 'edge_tts';
+  }
 
   function snapshot() {
-    const backendUrl = String(getBackendUrl() || '').trim().replace(/\/+$/, '');
+    const backendUrl = getActiveBackendUrl();
     const activeTransport = backendUrl ? 'cpu_backend' : 'web_speech';
+    const voiceSource = resolveCurrentVoiceSource(backendUrl);
     return {
       mode,
       state,
       muted,
       connected,
       transport: activeTransport,
+      voiceSource,
+      voiceSourceDegraded: Boolean(backendUrl && voiceSourceDegraded),
       elapsedSec: recordStartedAt ? Math.max(0, Math.floor((nowFn() - recordStartedAt) / 1000)) : 0,
       lastError,
       supportsWebSpeech: Boolean(getSpeechRecCtor()),
       supportsSynthesis: Boolean(getSynthesis()),
       supportsMediaRecorder: Boolean(getMediaDevices()?.getUserMedia && getMediaRecorderCtor()),
+      vadActive: Boolean(activeVadHandle),
+      vadSpeaking,
+      vadEngine: vadUsingExternalEngine ? 'external' : (activeVadHandle ? 'webaudio' : 'none'),
+      aec: { ...aecState },
     };
   }
 
@@ -178,7 +293,42 @@ export function createVoiceSession(options = {}) {
     }
   }
 
+  function stopVad() {
+    const handle = activeVadHandle;
+    activeVadHandle = null;
+    vadSpeaking = false;
+    vadUsingExternalEngine = false;
+    if (handle) {
+      try {
+        handle.stop?.();
+      } catch {
+        // ignore stop errors
+      }
+    }
+  }
+
+  function stopCallSegmentRecorder({ upload = false } = {}) {
+    const rec = callSegmentRecorder;
+    callSegmentRecorder = null;
+    if (!rec) {
+      callSegmentChunks = [];
+      return;
+    }
+    if (!upload) {
+      rec.ondataavailable = null;
+      rec.onstop = null;
+      callSegmentChunks = [];
+    }
+    try {
+      if (rec.state !== 'inactive') rec.stop();
+    } catch {
+      callSegmentChunks = [];
+    }
+  }
+
   function cleanupMediaStream() {
+    stopVad();
+    stopCallSegmentRecorder({ upload: false });
     if (activeMediaStream && typeof activeMediaStream.getTracks === 'function') {
       for (const track of activeMediaStream.getTracks()) {
         try {
@@ -191,6 +341,13 @@ export function createVoiceSession(options = {}) {
     activeMediaStream = null;
     activeMediaRecorder = null;
     recordedChunks = [];
+    aecState = {
+      measured: false,
+      echoCancellation: null,
+      noiseSuppression: null,
+      autoGainControl: null,
+      degraded: false,
+    };
   }
 
   function releaseActiveAudio() {
@@ -250,7 +407,6 @@ export function createVoiceSession(options = {}) {
     if (spoken.includes(candidate)) return true;
     const prefixLen = Math.min(8, spoken.length);
     if (candidate.length >= prefixLen && candidate.includes(spoken.slice(0, prefixLen))) return true;
-    // Check 4-char window overlap to catch mid-sentence bleed during long utterances
     if (candidate.length >= 4 && spoken.length >= 4) {
       let matches = 0;
       const step = Math.max(1, Math.floor((candidate.length - 4) / 6));
@@ -267,20 +423,16 @@ export function createVoiceSession(options = {}) {
   function isLikelyEcho(text) {
     const norm = normalizeEchoText(text);
     if (!norm) return true;
-    // In record mode, completely block self-echo while speaking or transcribing
     if (mode === 'record' && (state === 'speaking' || state === 'transcribing')) {
       return true;
     }
     if (lastSpokenNorm) {
-      // During active playback in call mode, guard against speaker bleed matching the spoken reply
       if (state === 'speaking' && hasEchoOverlap(norm, lastSpokenNorm)) {
         return true;
       }
-      // Guard very early playback onset against brief speaker feedback burst
       if (state === 'speaking' && speakingStartedAt > 0 && nowFn() - speakingStartedAt < 250 && norm.length <= 2) {
         return true;
       }
-      // Right after TTS stops, suppress residual speaker bleed matching what the avatar just said
       if (nowFn() - speakingEndedAt < echoCooldownMs && hasEchoOverlap(norm, lastSpokenNorm)) {
         return true;
       }
@@ -338,6 +490,129 @@ export function createVoiceSession(options = {}) {
     }
   }
 
+  async function uploadAudioForAsr(chunks, { modeTag = 'record' } = {}) {
+    const backendUrl = getActiveBackendUrl();
+    if (!backendUrl || !chunks.length) {
+      if (modeTag === 'call' && connected) setState('listening');
+      else setState('idle');
+      return;
+    }
+    setState('transcribing');
+    try {
+      const blob = typeof Blob === 'function' ? new Blob(chunks, { type: chunks[0].type || 'audio/webm' }) : chunks[0];
+      const form = new FormData();
+      form.append('file', blob, 'recording.webm');
+      const resp = await fetchFn(`${backendUrl}/api/v1/asr/transcribe`, {
+        method: 'POST',
+        body: form,
+      });
+      if (!resp.ok) {
+        throw new Error(`HTTP ${resp.status}`);
+      }
+      const data = await resp.json();
+      const text = String(data?.text || '').trim();
+      if (!text) {
+        setState(modeTag === 'call' && connected ? 'listening' : 'idle');
+        reportError('no_speech');
+        return;
+      }
+      onTranscript({ text, mode: modeTag, transport: 'cpu_backend' });
+    } catch {
+      setState(modeTag === 'call' && connected ? 'listening' : 'idle');
+      reportError('backend_unavailable');
+    }
+  }
+
+  function startCallSegmentRecording() {
+    const RecorderCtor = getMediaRecorderCtor();
+    const backendUrl = getActiveBackendUrl();
+    if (!activeMediaStream || !RecorderCtor || !backendUrl || callSegmentRecorder) return;
+    try {
+      callSegmentChunks = [];
+      const rec = new RecorderCtor(activeMediaStream);
+      callSegmentRecorder = rec;
+      rec.ondataavailable = (e) => {
+        if (e?.data && e.data.size > 0) callSegmentChunks.push(e.data);
+      };
+      rec.onstop = () => {
+        const chunks = callSegmentChunks.slice();
+        callSegmentChunks = [];
+        if (callSegmentRecorder === rec) callSegmentRecorder = null;
+        if (!connected || muted || !chunks.length) return;
+        void uploadAudioForAsr(chunks, { modeTag: 'call' });
+      };
+      rec.start();
+    } catch {
+      callSegmentRecorder = null;
+      callSegmentChunks = [];
+    }
+  }
+
+  async function acquireCallAudioAndVad({ allowSegmentRecording = false } = {}) {
+    const mediaDevices = getMediaDevices();
+    if (!mediaDevices?.getUserMedia) return false;
+    try {
+      const stream = await mediaDevices.getUserMedia(DEFAULT_AUDIO_CONSTRAINTS);
+      if (!connected || mode !== 'call') {
+        if (typeof stream?.getTracks === 'function') {
+          for (const t of stream.getTracks()) {
+            try { t.stop(); } catch { /* ignore */ }
+          }
+        }
+        return false;
+      }
+      activeMediaStream = stream;
+      aecState = readTrackAecSettings(stream);
+
+      const handle = attachVadFn({
+        stream,
+        vadEngine,
+        config: { ...vadConfig, echoCooldownMs },
+        nowFn,
+        isSpeaking: () => state === 'speaking',
+        getLastSpeakingEndedAt: () => speakingEndedAt,
+        isEchoCancellationActive: () => aecState.echoCancellation,
+        onSpeechStart: (info) => {
+          if (!connected || muted || mode !== 'call') return;
+          vadSpeaking = true;
+          if (state === 'speaking') {
+            triggerBargeIn('[vad]');
+          }
+          // Only trigger VAD segment recording when SpeechRecognition is NOT active (prevents double ASR)
+          const shouldUseVadSegment = allowSegmentRecording && !activeRecognition;
+          if (shouldUseVadSegment) {
+            if (getActiveBackendUrl()) {
+              startCallSegmentRecording();
+            } else if (!info?.duringPlayback) {
+              reportError('vad_no_asr');
+            }
+          }
+          emit();
+        },
+        onSpeechEnd: () => {
+          vadSpeaking = false;
+          if (callSegmentRecorder) {
+            stopCallSegmentRecorder({ upload: true });
+          }
+          emit();
+        },
+      });
+      if (handle) {
+        activeVadHandle = handle;
+        vadUsingExternalEngine = Boolean(handle.isUsingExternalEngine?.());
+        handle.setEchoCancellationActive?.(aecState.echoCancellation);
+      }
+      emit();
+      return true;
+    } catch (err) {
+      const errName = String(err?.name || '').toLowerCase();
+      if (allowSegmentRecording && !activeRecognition) {
+        reportError(errName.includes('notallowed') || errName.includes('permission') ? 'permission_denied' : 'unsupported_call');
+      }
+      return false;
+    }
+  }
+
   function startWebSpeechRecognition({ continuous = false } = {}) {
     const RecCtor = getSpeechRecCtor();
     if (!RecCtor) {
@@ -367,7 +642,6 @@ export function createVoiceSession(options = {}) {
       }
 
       if (interim) {
-        // In call mode, interim speech from user while bot speaks triggers immediate barge-in
         if (mode === 'call' && connected && state === 'speaking' && !isLikelyEcho(interim)) {
           triggerBargeIn(interim);
         }
@@ -386,7 +660,6 @@ export function createVoiceSession(options = {}) {
       const code = mapSpeechError(event);
       stopTimer();
       if (code === 'no_speech' && mode === 'call' && connected) {
-        // Silent pause during continuous call is normal — keep listening
         return;
       }
       if (mode === 'record') {
@@ -401,7 +674,6 @@ export function createVoiceSession(options = {}) {
     rec.onend = () => {
       if (activeRecognition !== rec) return;
       if (mode === 'call' && connected && !muted) {
-        // Auto-restart continuous listener after browser silence timeout
         try {
           rec.start();
         } catch {
@@ -440,18 +712,26 @@ export function createVoiceSession(options = {}) {
   }
 
   async function startBackendRecording() {
-    const backendUrl = String(getBackendUrl() || '').trim().replace(/\/+$/, '');
     const mediaDevices = getMediaDevices();
     const RecorderCtor = getMediaRecorderCtor();
     if (!mediaDevices?.getUserMedia || !RecorderCtor) {
       return startWebSpeechRecognition({ continuous: false });
     }
+    const token = ++recordingToken;
     transport = 'cpu_backend';
     try {
-      const stream = await mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      });
+      const stream = await mediaDevices.getUserMedia(DEFAULT_AUDIO_CONSTRAINTS);
+      // Guard against mode switch / cancel while permission prompt was pending
+      if (token !== recordingToken || mode !== 'record') {
+        if (typeof stream?.getTracks === 'function') {
+          for (const track of stream.getTracks()) {
+            try { track.stop(); } catch { /* ignore */ }
+          }
+        }
+        return false;
+      }
       activeMediaStream = stream;
+      aecState = readTrackAecSettings(stream);
       recordedChunks = [];
       const recorder = new RecorderCtor(stream);
       activeMediaRecorder = recorder;
@@ -467,30 +747,7 @@ export function createVoiceSession(options = {}) {
           reportError('no_speech');
           return;
         }
-        setState('transcribing');
-        try {
-          const blob = typeof Blob === 'function' ? new Blob(chunks, { type: chunks[0].type || 'audio/webm' }) : chunks[0];
-          const form = new FormData();
-          form.append('file', blob, 'recording.webm');
-          const resp = await fetchFn(`${backendUrl}/api/v1/asr/transcribe`, {
-            method: 'POST',
-            body: form,
-          });
-          if (!resp.ok) {
-            throw new Error(`HTTP ${resp.status}`);
-          }
-          const data = await resp.json();
-          const text = String(data?.text || '').trim();
-          if (!text) {
-            setState('idle');
-            reportError('no_speech');
-            return;
-          }
-          onTranscript({ text, mode: 'record', transport: 'cpu_backend' });
-        } catch {
-          setState('idle');
-          reportError('backend_unavailable');
-        }
+        await uploadAudioForAsr(chunks, { modeTag: 'record' });
       };
       recorder.start();
       startTimer();
@@ -512,7 +769,7 @@ export function createVoiceSession(options = {}) {
       emit();
       return;
     }
-    // Tear down active recording/call when switching modes
+    recordingToken += 1;
     stopTimer();
     stopRecognition();
     if (activeMediaRecorder && activeMediaRecorder.state !== 'inactive') {
@@ -534,11 +791,9 @@ export function createVoiceSession(options = {}) {
   async function startRecording() {
     if (mode !== 'record') setMode('record');
     if (state === 'recording') return false;
-    // Prevent self-echo: stop any TTS playback before recording
     if (state === 'speaking') stopSpeaking({ silent: true });
     lastError = null;
-    const backendUrl = String(getBackendUrl() || '').trim().replace(/\/+$/, '');
-    if (backendUrl) {
+    if (getActiveBackendUrl()) {
       return await startBackendRecording();
     }
     return startWebSpeechRecognition({ continuous: false });
@@ -575,16 +830,34 @@ export function createVoiceSession(options = {}) {
     connected = true;
     muted = false;
     setState('connecting');
+
+    const hasSpeechRec = Boolean(getSpeechRecCtor());
+    const hasMedia = Boolean(getMediaDevices()?.getUserMedia);
+
+    if (!hasSpeechRec && hasMedia) {
+      // Pure Web Audio VAD fallback for continuous call mode when SpeechRecognition is unavailable
+      transport = getActiveBackendUrl() ? 'cpu_backend' : 'web_speech';
+      setState('listening');
+      void acquireCallAudioAndVad({ allowSegmentRecording: true });
+      return true;
+    }
+
     const ok = startWebSpeechRecognition({ continuous: true });
     if (!ok) {
       connected = false;
       setState('idle');
       return false;
     }
+
+    // Parallel AEC + VAD monitoring when getUserMedia is available (no segment upload while SpeechRecognition owns ASR)
+    if (hasMedia) {
+      void acquireCallAudioAndVad({ allowSegmentRecording: false });
+    }
     return true;
   }
 
   function disconnectCall() {
+    recordingToken += 1;
     connected = false;
     muted = false;
     stopTimer();
@@ -597,11 +870,15 @@ export function createVoiceSession(options = {}) {
   function toggleMute() {
     if (!connected) return false;
     muted = !muted;
+    if (muted) {
+      stopCallSegmentRecorder({ upload: false });
+      vadSpeaking = false;
+    }
     emit();
     return muted;
   }
 
-  async function speakText(text, { onEnd, onStart } = {}) {
+  async function speakText(text, { onEnd, onStart, onError: onSpeakError } = {}) {
     const clean = String(text || '').trim();
     if (!clean) {
       onEnd?.();
@@ -611,11 +888,22 @@ export function createVoiceSession(options = {}) {
     lastSpokenNorm = normalizeEchoText(clean);
     speakingStartedAt = nowFn();
     const bcp47 = detectVoiceLang(clean, getLang());
-    const backendUrl = String(getBackendUrl() || '').trim().replace(/\/+$/, '');
+    const backendUrl = getActiveBackendUrl();
+    const initialSource = resolveCurrentVoiceSource(backendUrl);
+    let startedNotified = false;
+    const notifyStart = (source, activeTransport) => {
+      if (startedNotified) return;
+      startedNotified = true;
+      onStart?.({ bcp47, transport: activeTransport, voiceSource: source });
+    };
     setState('speaking');
-    onStart?.({ bcp47, transport: backendUrl ? 'cpu_backend' : 'web_speech' });
+    if (!backendUrl) {
+      activeVoiceSource = 'browser_preview';
+      voiceSourceDegraded = false;
+      notifyStart('browser_preview', 'web_speech');
+    }
 
-    // Try CPU backend Edge-TTS first when configured
+    // Try local backend TTS first when configured
     if (backendUrl && fetchFn) {
       const ctrl = new AbortController();
       ttsAbortController = ctrl;
@@ -633,11 +921,18 @@ export function createVoiceSession(options = {}) {
           if (ctrl.signal.aborted) return false;
           const AudioCtor = getAudioCtor();
           if (AudioCtor && typeof URL?.createObjectURL === 'function') {
+            const rawProvider = String(resp.headers?.get?.('X-TalkAlive-TTS-Provider') || '').trim().toLowerCase();
+            const resolvedProvider = ['edge_tts', 'f5_tts', 'qwen3_tts'].includes(rawProvider)
+              ? rawProvider
+              : (rawProvider ? 'backend_tts' : 'edge_tts');
             createdUrl = URL.createObjectURL(blob);
             createdAudio = new AudioCtor(createdUrl);
             activeAudioEl = createdAudio;
             activeAudioUrl = createdUrl;
-            const cleanup = () => {
+            let settled = false;
+            const cleanup = (failed = false, errDetail = null) => {
+              if (settled) return;
+              settled = true;
               if (activeAudioEl === createdAudio) {
                 releaseActiveAudio();
               } else if (createdUrl) {
@@ -648,11 +943,16 @@ export function createVoiceSession(options = {}) {
               speakingEndedAt = nowFn();
               if (ttsAbortController === ctrl) ttsAbortController = null;
               setState(mode === 'call' && connected ? 'listening' : 'idle');
-              onEnd?.();
+              if (failed) onSpeakError?.({ reason: errDetail || 'audio_playback_error', voiceSource: resolvedProvider });
+              else onEnd?.();
             };
-            createdAudio.onended = cleanup;
-            createdAudio.onerror = cleanup;
+            createdAudio.onended = () => cleanup(false);
+            createdAudio.onerror = (ev) => cleanup(true, ev?.error || 'audio_error');
             await createdAudio.play();
+            activeVoiceSource = resolvedProvider;
+            voiceSourceDegraded = false;
+            emit();
+            notifyStart(resolvedProvider, 'cpu_backend');
             return true;
           }
         }
@@ -663,19 +963,29 @@ export function createVoiceSession(options = {}) {
           try { URL.revokeObjectURL?.(createdUrl); } catch { /* ignore */ }
         }
         if (err?.name === 'AbortError') return false;
-        // Fall through to browser SpeechSynthesis gracefully
+        // Fall through to browser preview SpeechSynthesis gracefully
       } finally {
         if (ttsAbortController === ctrl) ttsAbortController = null;
       }
+      // Backend request failed, returned non-200/204, or autoplay threw -> truthfully mark degraded preview
+      activeVoiceSource = 'browser_preview';
+      voiceSourceDegraded = true;
+      emit();
+      notifyStart('browser_preview', 'web_speech');
+    } else if (backendUrl && !fetchFn) {
+      activeVoiceSource = 'browser_preview';
+      voiceSourceDegraded = true;
+      emit();
+      notifyStart('browser_preview', 'web_speech');
     }
 
-    // Fallback / default: Browser Web Speech Synthesis
+    // Fallback / default: Browser preview SpeechSynthesis
     const synth = getSynthesis();
     const UttCtor = options.SpeechSynthesisUtteranceCtor || globalThis.SpeechSynthesisUtterance;
     if (!synth || typeof synth.speak !== 'function' || !UttCtor) {
       speakingEndedAt = nowFn();
       setState(mode === 'call' && connected ? 'listening' : 'idle');
-      onEnd?.();
+      onSpeakError?.({ reason: 'synthesis_unavailable', voiceSource: 'browser_preview' });
       return false;
     }
 
@@ -686,22 +996,23 @@ export function createVoiceSession(options = {}) {
       const chosen = pickSpeechVoice(voices, bcp47);
       if (chosen) utt.voice = chosen;
       let finished = false;
-      const finish = (ok) => {
+      const finish = (ok, errReason = null) => {
         if (finished) return;
         finished = true;
         speakingEndedAt = nowFn();
         if (state === 'speaking') {
           setState(mode === 'call' && connected ? 'listening' : 'idle');
         }
-        onEnd?.();
+        if (ok) onEnd?.();
+        else onSpeakError?.({ reason: errReason || 'synthesis_error', voiceSource: 'browser_preview' });
         resolve(ok);
       };
       utt.onend = () => finish(true);
-      utt.onerror = () => finish(false);
+      utt.onerror = (ev) => finish(false, ev?.error || 'synthesis_failed');
       try {
         synth.speak(utt);
-      } catch {
-        finish(false);
+      } catch (err) {
+        finish(false, err?.message || 'synthesis_throw');
       }
     });
   }
@@ -713,6 +1024,7 @@ export function createVoiceSession(options = {}) {
   }
 
   function dispose() {
+    recordingToken += 1;
     stopTimer();
     stopRecognition();
     cleanupMediaStream();
@@ -732,6 +1044,7 @@ export function createVoiceSession(options = {}) {
     disconnectCall,
     toggleMute,
     speakText,
+    speak: speakText,
     stopSpeaking,
     triggerBargeIn,
     finishTurn,

@@ -281,7 +281,7 @@ curl http://127.0.0.1:8000/api/v1/health
 | :--- | :--- | :--- | :--- |
 | **1. ASR** | 每轮 `create()` | `openai_whisper`、`sensevoice_local` | `asr.enabled=false`（`off`） |
 | **2. LLM** | 应用单例 | `openai_compat`（OpenAI / DeepSeek / Qwen / Ollama / vLLM） | 必选（支持本地或云端） |
-| **3. TTS** | 每轮 `create()` | `edge_tts`（免 Key 默认）、`openai_tts`（预留 `f5_tts`、`qwen3_tts`） | `tts.enabled=false`（`off`） |
+| **3. TTS** | 每轮 `create()` | `edge_tts`（免 Key 默认）、`openai_tts`、`f5_tts`（零权重 HTTP 克隆）、`qwen3_tts`（零权重 HTTP 克隆） | `tts.enabled=false`（`off`） |
 | **4. LipSync** | 会话级 | `mock`（CPU 默认）、`livetalking`（GPU Worker 客户端） | 不可达时自动回落 `mock` |
 | **5. Knowledge** | 应用单例 | `local_docs`（零外置库 Markdown/JSON BM25 检索） | `knowledge.enabled=false`（`off`） |
 | **6. Tools** | 应用单例 | `get_current_time`、`http_webhook` | `tools.enabled=false`（`off`） |
@@ -363,8 +363,10 @@ flowchart LR
 - [x] **v0.2.0（零安装在线试玩、Pinokio 一键安装与 GHCR 镜像）**：纯静态浏览器在线试玩页（双缓冲零闪黑切态 + 16 条 RTX 4090 D MuseTalk 1.5 实拍有声口型演示）、Pinokio 一键安装脚本、多架构 GHCR Docker 镜像（`linux/amd64` / `linux/arm64`）及 `0.x` 统一发版体系
 - [x] **v0.2.1（VACE-14B / MiniMax H3、CI、Web 麦克风闭环与 BYOK 在线自由对话）**：新增实验性 `Wan2.1-VACE-14B` 720p/73f 参考脚本与 `MiniMax H3 V2` 母包后端（#18）、GitHub Actions CI（Python 3.12 `pytest` + Node 22 状态机测试）、本地 Web UI `MediaRecorder` 语音闭环及 Live Demo 纯前端 BYOK 自由对话与 `AbortController` 毫秒打断
 - [x] **v0.2.2+（双角色 3 动作讲解、可插拔场景预设与阿里云 Wan2.7 全家桶）**：上线男女双主播 Live Demo 与 3 动作随机讲解轮换（#20、#22）、Step 0.0 看图硬门槛与 Step 0 定妆流程（#21）、可插拔 `showroom_presenter` 场景预设（6 张明暗双光场标准图 + `#000000` 纯黑强锁，#23），以及阿里云 **Wan2.7 全家桶**（`wan2.7-image-pro` 方案 B 双图防串 + `wan2.7-i2v` 纯中文闭嘴模板）、3 帧去重影 `seamlock` 与暗腔/亮齿闭嘴双门禁（#24）
-- [ ] **v0.3.x（多行业场景预设、声音克隆、全双工与推理加速）**：扩展更多免版权行业场景预设（客服 / 直播 / 讲师）、内置 `f5_tts` / `qwen3_tts` 声音克隆插件、浏览器端双工语音打断（VAD）、高清局部口型清晰度与推理加速（TensorRT / CUDA Graph 探索）
-- [ ] **v0.4.x+（三视图链式编排与多形态终端演进）**：
+- [x] **v0.2.x 展示站与平台能力升级（#28–#33）**：上线 `livestream_host` 8 态直播场景预设（#28）、`muse2api` 后端与 `scene-pack/v1` 自定义场景规范（#29）、DashScope 4 态修正与 `stylized_3d` 预设（#30）、CPU 双语语音配置（`sensevoice_local` / `edge_tts`）与固定回答兜底 API（#32），以及 ElevenLabs 影音风 A+B 展示站（`index.html` + `studio.html` + `compare.js`）与 1-A/2-A 政策及禁用词 CI 守卫（#33）
+- [x] **v0.3.0（浏览器全双工 VAD + AEC、声音克隆插件与播放生命周期同步）**：默认保持 `edge_tts` 并在展示站明确区分 `edge-tts` 本地后端与浏览器预览语音；动作切态与结束严格绑定 `speakText` 真实生命周期（`onStart`/`onEnd`/`onError`/`bargeIn`）+ 双缓冲平滑切态 + `EmotionController` 播报护栏；纯前端 Web Audio VAD（`vad.js`：RMS + 过零率 + 语音频带比 + 双阈值迟滞 + 播报期门限提升 + `echoCooldownMs` + 可选 `vadEngine` 插件钩子）与浏览器 AEC 回音消除（实读 `track.getSettings()` 状态，绝不虚标）；新增零权重 HTTP 声音克隆插件 `f5_tts` / `qwen3_tts`（含 SSRF 防护、参考音频防穿越/大小校验、密钥脱敏与 16kHz 单声道 PCM16LE 契约）
+- [ ] **v0.3.x / v0.4.x（高清口型加速、更多场景预设与三视图链式编排）**：
+  - [ ] **高清局部口型与推理加速**（*留待后续多 GPU 指标实测期统一推进*）：更清晰口型渲染、TensorRT / CUDA Graph 加速，以及更多免版权行业场景预设（客服 / 讲师）
   - [ ] **第二层 · 三视图多姿态链式编排**：支持正/侧/背三视图生成多姿态关键帧与 `A → B → C → A` 链式首尾帧无缝动作图谱（侧身指展品、舞台迎宾等）
   - [ ] **第三层 · 动作驱动高动态底片库**：支持基于真人参考视频的 DWPose 2D 骨骼（按需叠 Depth）离线预烘焙与零位归位门禁
   - [ ] **全息展示舱 & 多形态显示适配**：纯黑消隐背景（`#000000`）透明显示调优、5600K 3:1 立体轮廓分离光与原地安全边界动作库

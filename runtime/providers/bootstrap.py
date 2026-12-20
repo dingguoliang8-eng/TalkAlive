@@ -14,20 +14,15 @@ from runtime.providers.llm.openai_compat import OpenAICompatLLM
 from runtime.providers.tools.base import ToolRegistry
 from runtime.providers.tools.builtins import register_builtin_tools
 from runtime.providers.tts.edge_tts import EdgeTTSProvider
+from runtime.providers.tts.f5_tts import F5TTSProvider
 from runtime.providers.tts.off import OffTTSProvider
 from runtime.providers.tts.openai_tts import OpenAITTSProvider
+from runtime.providers.tts.qwen3_tts import Qwen3TTSProvider
 from runtime.registry import RuntimeRegistries
 
 
-def _unimplemented(name: str):
-    def _factory():
-        raise NotImplementedError(f"Provider '{name}' is reserved for a future release")
-
-    return _factory
-
-
 def build_registries(config: TalkAliveConfig) -> RuntimeRegistries:
-    """Register all built-in providers and reserved placeholders using explicit allowlists."""
+    """Register all built-in providers using explicit allowlists."""
     regs = RuntimeRegistries()
 
     # 1. ASR (per-turn create)
@@ -84,8 +79,46 @@ def build_registries(config: TalkAliveConfig) -> RuntimeRegistries:
         ),
         description="OpenAI-compatible /audio/speech PCM stream",
     )
-    regs.tts.register("f5_tts", _unimplemented("f5_tts"), implemented=False, description="Reserved F5-TTS slot")
-    regs.tts.register("qwen3_tts", _unimplemented("qwen3_tts"), implemented=False, description="Reserved Qwen3-TTS slot")
+    regs.tts.register(
+        "f5_tts",
+        lambda: F5TTSProvider(
+            base_url=config.tts.f5_tts.base_url,
+            api_key_env=config.tts.f5_tts.api_key_env,
+            model=config.tts.f5_tts.model,
+            ref_audio_path=config.tts.f5_tts.ref_audio_path,
+            ref_audio_root=config.tts.f5_tts.ref_audio_root,
+            ref_text=config.tts.f5_tts.ref_text,
+            speaker=config.tts.f5_tts.speaker,
+            speed=config.tts.f5_tts.speed,
+            timeout_s=config.tts.f5_tts.timeout_s,
+            allowed_hosts=config.tts.f5_tts.allowed_hosts,
+            allow_private_hosts=config.tts.f5_tts.allow_private_hosts,
+            max_ref_audio_bytes=config.tts.f5_tts.max_ref_audio_bytes,
+            endpoint_path=config.tts.f5_tts.endpoint_path,
+        ),
+        description="F5-TTS remote/local HTTP voice-cloning plugin (zero weights in repo)",
+    )
+    regs.tts.register(
+        "qwen3_tts",
+        lambda: Qwen3TTSProvider(
+            base_url=config.tts.qwen3_tts.base_url,
+            api_key_env=config.tts.qwen3_tts.api_key_env,
+            model=config.tts.qwen3_tts.model,
+            ref_audio_path=config.tts.qwen3_tts.ref_audio_path,
+            ref_audio_root=config.tts.qwen3_tts.ref_audio_root,
+            ref_text=config.tts.qwen3_tts.ref_text,
+            speaker=config.tts.qwen3_tts.speaker,
+            speed=config.tts.qwen3_tts.speed,
+            language=config.tts.qwen3_tts.language,
+            instruct=config.tts.qwen3_tts.instruct,
+            timeout_s=config.tts.qwen3_tts.timeout_s,
+            allowed_hosts=config.tts.qwen3_tts.allowed_hosts,
+            allow_private_hosts=config.tts.qwen3_tts.allow_private_hosts,
+            max_ref_audio_bytes=config.tts.qwen3_tts.max_ref_audio_bytes,
+            endpoint_path=config.tts.qwen3_tts.endpoint_path,
+        ),
+        description="Qwen3-TTS remote/local HTTP voice-cloning plugin (zero weights in repo)",
+    )
 
     # 4. LipSync
     regs.lipsync.register("mock", lambda: MockLipSyncProvider(), description="CPU-only 9-state mock mode")
