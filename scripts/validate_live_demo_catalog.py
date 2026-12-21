@@ -29,7 +29,7 @@ VALID_HOSTS = {"github_release", "object_storage", "repo"}
 VALID_LIPSYNC = {"musetalk-1.5", "stylized_3d", "none"}
 VALID_STAGE_MODES = {"interactive", "preview"}
 VALID_STATES_FILL = {"full", "from_manifest"}
-VALID_VIEWS = {"stage", "compare"}
+VALID_VIEWS = {"stage"}
 
 MAX_TOTAL_PREVIEW_BYTES = 6 * 1024 * 1024
 MAX_PREVIEW_MP4_BYTES = 300 * 1024

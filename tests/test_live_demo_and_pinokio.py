@@ -154,22 +154,28 @@ def test_live_demo_byok_mode_and_memory_only_key_guard(tmp_path: Path) -> None:
         "catalog.json",
         "catalog.schema.json",
         "catalog.js",
-        "compare.js",
         "voice-session.js",
         "live-demo.js",
     ):
         assert (out_dir / rel).is_file(), f"Missing bundled file: {rel}"
+    assert not (out_dir / "compare.js").exists()
 
     index_html = (out_dir / "index.html").read_text(encoding="utf-8")
     assert "./theme.css?v=" in index_html
     assert "./home.js?v=" in index_html
     assert "studio.html" in index_html
     assert "data-cli-allowlist" in index_html
+    assert "view=compare" not in index_html
+    assert "同态" not in index_html
 
     html = (out_dir / "studio.html").read_text(encoding="utf-8")
     assert "./theme.css?v=" in html
     assert "./live-demo.js?v=" in html
+    assert "viewCompareBtn" not in html
+    assert "compareView" not in html
+    assert "同态" not in html
     js = (out_dir / "live-demo.js").read_text(encoding="utf-8")
+    assert "compare.js" not in js
 
     # Guard against cache-buster regex corrupting './catalog.json' into './catalog.js?v=...on'
     assert "'./catalog.json'" in js

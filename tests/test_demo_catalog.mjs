@@ -36,9 +36,9 @@ test('Model/scene aliases resolve and hidden/unknown query values fall back clea
   const parsed = parseQuerySelection('?model=qwen&scene=livestream_host&view=compare&state=heart&cmp=gflow,wan', catalog);
   assert.equal(parsed.model, 'aliyun');
   assert.equal(parsed.scene, 'livestream');
-  assert.equal(parsed.view, 'compare');
+  assert.equal(parsed.view, 'stage');
   assert.equal(parsed.state, 'heart');
-  assert.deepEqual(parsed.cmp, ['gflow', 'aliyun']);
+  assert.equal('cmp' in parsed, false);
 
   const bad = parseQuerySelection('?model=muse2api&scene=bogus&view=weird', catalog);
   assert.equal(bad.model, 'gflow');
