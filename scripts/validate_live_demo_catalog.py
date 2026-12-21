@@ -4,7 +4,8 @@
 Enforces:
 1. Schema conformance & referential integrity for docs/live-demo/catalog.json.
 2. Public admission policy (1-A): no internal `cost`/`qc` keys, no `muse2api`
-   or `missing` combos, no `demo-assets-v1` placeholder release URLs.
+   or `missing` combos; `github_release` URLs must match the official
+   `demo-assets-v1` Release download path.
 3. Public copy iron rule (2-A): 7-group bilingual regex scan across visible HTML,
    catalog.json display fields, and JS string literals; CLI tokens `--profile mock`
    and `LIPSYNC_BACKEND=mock` are allowed ONLY inside `<code data-cli-allowlist>`.
@@ -69,6 +70,10 @@ FORBIDDEN_PUBLIC_COPY_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 
 CLI_ALLOWLIST_TOKENS = ("--profile mock", "LIPSYNC_BACKEND=mock")
 
+GITHUB_RELEASE_URL_RE = re.compile(
+    r"^https://github\.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/[A-Za-z0-9._-]+\.mp4$"
+)
+
 _SKIP_CATALOG_KEYS = {
     "$schema",
     "schema_version",
@@ -82,6 +87,7 @@ _SKIP_CATALOG_KEYS = {
     "poster",
     "preview",
     "manifest_url",
+    "url",
     "sha256",
     "voice_zh",
 }
@@ -430,9 +436,22 @@ def validate_catalog(
                             errors.append(f"{fctx}: '1080p 升频' must have native=false")
                         if ref.get("host") not in VALID_HOSTS:
                             errors.append(f"{fctx}.host: invalid {ref.get('host')!r}")
+                        if "voiced" in ref and not isinstance(ref["voiced"], bool):
+                            errors.append(f"{fctx}.voiced: must be bool")
                         url = ref.get("url")
-                        if isinstance(url, str) and "demo-assets-v1" in url:
-                            errors.append(f"{fctx}.url: placeholder Release URL 'demo-assets-v1' is forbidden")
+                        if url is not None:
+                            if not isinstance(url, str):
+                                errors.append(f"{fctx}.url: must be string or null")
+                            elif ref.get("host") == "github_release":
+                                if not GITHUB_RELEASE_URL_RE.match(url):
+                                    errors.append(
+                                        f"{fctx}.url: github_release URL must match "
+                                        f"https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/<file>.mp4, got {url!r}"
+                                    )
+                            elif "demo-assets-v1" in url:
+                                errors.append(
+                                    f"{fctx}.url: demo-assets-v1 URL requires host='github_release'"
+                                )
 
     # Preview directory checks (1-A: muse2api previews must be absent, total < 6 MiB)
     previews_dir = live_demo_dir / "previews"

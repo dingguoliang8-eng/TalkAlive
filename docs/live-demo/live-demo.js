@@ -22,11 +22,6 @@ import {
   resolveCascadeSelection,
 } from './catalog.js';
 import { createCompareController } from './compare.js';
-import {
-  createVoiceSession,
-  mapVoiceStateToAvatarState,
-  shouldGuardEmotionSwitch,
-} from './voice-session.js';
 
 const LANG_STORAGE_KEY = 'talkalive_live_demo_lang';
 const AVATAR_STORAGE_KEY = 'talkalive_live_demo_avatar';
@@ -156,34 +151,13 @@ const I18N = {
     cleanLabel: '净化字幕（零泄漏到字幕 / TTS）',
     nineStateTitle: '9 态动作直切',
     welcomeHtml:
-      '点上方「<strong>完整演示</strong>」或用下方「<strong>文字 / 录音 / 通话</strong>」对话，随时「<strong>打断</strong>」秒回待机。',
+      '点上方「<strong>完整演示</strong>」或用下方「<strong>文字输入</strong>」对话，随时「<strong>打断</strong>」秒回待机。',
+    composerCaption: '文字对话 · 高清预录口型与自然人声音轨，随时「打断」秒回待机',
     chatPlaceholder: '输入想说的话，回车发送...',
     sendBtn: '发送',
     interruptBtn: '打断',
-    modeText: '文字',
-    modeRecord: '录音',
-    modeCall: '通话',
-    recordStartBtn: '点击开始录音',
-    recordStopBtn: '结束录音（{sec}s）',
-    recordInterruptBtn: '打断播报',
-    callConnectBtn: '连接持续通话',
-    callMuteBtn: '静音',
-    callUnmuteBtn: '取消静音',
-    callHangupBtn: '挂断',
-    voiceIdleText: '文字模式 · 浏览器预览语音（建议连接本地后端体验 edge-tts）',
-    voiceIdleRecord: '录音模式（半双工）· {transport}',
-    voiceRecording: '录音中 {sec}s · 点击结束并转写',
-    voiceTranscribing: '正在识别并生成回复…',
-    voiceSpeaking: '播报中（{transport}，建议佩戴耳机减少回声）…',
-    voiceConnecting: '正在连接语音通道…',
-    voiceListening: '持续倾听中（支持音频 VAD 打断，建议佩戴耳机）',
-    voiceMuted: '已静音 · 点击取消静音继续说话',
-    voiceTransportStatic: '浏览器预览语音（建议连接本地后端体验 edge-tts）',
-    voiceTransportBackend: 'edge-tts（本地后端）',
-    voiceAecActive: 'AEC/NS/AGC 已开启',
-    voiceAecDegraded: 'AEC 已降级（建议佩戴耳机）',
-    voiceAecUnknown: 'AEC 状态未上报',
-    voiceVadLabel: 'VAD 已就绪',
+    previewFallbackBadge: '360p 预览',
+    previewHdFallbackToast: '高清视频暂不可用，已自动回退至 360p 本地预览。',
     deployLabel: '快速启动：',
     copyBtn: '复制',
     copiedBtn: '已复制',
@@ -262,34 +236,13 @@ const I18N = {
     cleanLabel: 'Sanitized Subtitles (0 Tag Leak)',
     nineStateTitle: '9-State Direct Clips',
     welcomeHtml:
-      'Click <strong>"Full Demo"</strong> or use <strong>Text / Record / Call</strong> below — hit <strong>Interrupt</strong> anytime.',
+      'Click <strong>"Full Demo"</strong> or type below to chat — hit <strong>Interrupt</strong> anytime.',
+    composerCaption: 'Text chat · Pre-rendered HD lip-sync & natural voice track; hit Interrupt anytime',
     chatPlaceholder: 'Type a message and press Enter...',
     sendBtn: 'Send',
     interruptBtn: 'Interrupt',
-    modeText: 'Text',
-    modeRecord: 'Record',
-    modeCall: 'Call',
-    recordStartBtn: 'Tap to Record',
-    recordStopBtn: 'Stop Recording ({sec}s)',
-    recordInterruptBtn: 'Stop Speech',
-    callConnectBtn: 'Connect Call',
-    callMuteBtn: 'Mute',
-    callUnmuteBtn: 'Unmute',
-    callHangupBtn: 'Hang up',
-    voiceIdleText: 'Text mode · Browser preview voice (connect local backend for edge-tts)',
-    voiceIdleRecord: 'Record mode (half-duplex) · {transport}',
-    voiceRecording: 'Recording {sec}s · Tap to stop',
-    voiceTranscribing: 'Transcribing & replying…',
-    voiceSpeaking: 'Speaking ({transport}; headphones recommended)…',
-    voiceConnecting: 'Connecting voice channel…',
-    voiceListening: 'Listening continuously (audio VAD barge-in enabled; headphones recommended)',
-    voiceMuted: 'Muted · Unmute to speak',
-    voiceTransportStatic: 'Browser preview voice (connect local backend for edge-tts)',
-    voiceTransportBackend: 'edge-tts (local backend)',
-    voiceAecActive: 'AEC/NS/AGC active',
-    voiceAecDegraded: 'AEC degraded (headphones recommended)',
-    voiceAecUnknown: 'AEC status unavailable',
-    voiceVadLabel: 'VAD ready',
+    previewFallbackBadge: '360p preview',
+    previewHdFallbackToast: 'HD video unavailable; falling back to local 360p preview.',
     deployLabel: 'Quickstart:',
     copyBtn: 'Copy',
     copiedBtn: 'Copied',
@@ -403,7 +356,6 @@ const els = {
   byokBaseUrl: document.getElementById('byokBaseUrl'),
   byokModel: document.getElementById('byokModel'),
   byokApiKey: document.getElementById('byokApiKey'),
-  cpuBackendUrl: document.getElementById('cpuBackendUrl'),
   byokPrivacyNote: document.getElementById('byokPrivacyNote'),
   byokApplyBtn: document.getElementById('byokApplyBtn'),
   byokDisableBtn: document.getElementById('byokDisableBtn'),
@@ -423,22 +375,8 @@ const els = {
   cleanStreamView: document.getElementById('cleanStreamView'),
   chatLog: document.getElementById('chatLog'),
   welcomeNotice: document.getElementById('welcomeNotice'),
-  modeTextBtn: document.getElementById('modeTextBtn'),
-  modeRecordBtn: document.getElementById('modeRecordBtn'),
-  modeCallBtn: document.getElementById('modeCallBtn'),
-  voiceStatusDot: document.getElementById('voiceStatusDot'),
-  voiceStatusText: document.getElementById('voiceStatusText'),
-  voiceSourceBadge: document.getElementById('voiceSourceBadge'),
-  voiceAecBadge: document.getElementById('voiceAecBadge'),
-  voiceInterimBox: document.getElementById('voiceInterimBox'),
+  composerStatusText: document.getElementById('composerStatusText'),
   textControlsRow: document.getElementById('textControlsRow'),
-  recordControlsRow: document.getElementById('recordControlsRow'),
-  recordActionBtn: document.getElementById('recordActionBtn'),
-  recordInterruptBtn: document.getElementById('recordInterruptBtn'),
-  callControlsRow: document.getElementById('callControlsRow'),
-  callToggleBtn: document.getElementById('callToggleBtn'),
-  callMuteBtn: document.getElementById('callMuteBtn'),
-  callHangupBtn: document.getElementById('callHangupBtn'),
   chatInput: document.getElementById('chatInput'),
   sendBtn: document.getElementById('sendBtn'),
   interruptBtn: document.getElementById('interruptBtn'),
@@ -496,8 +434,10 @@ let catalog = null;
 let currentSelection = { model: 'gflow', scene: 'showroom', avatar: 'female', view: 'stage', state: '', cmp: ['gflow', 'aliyun'] };
 let activeCombo = null;
 let compareCtrl = null;
-let voiceSession = null;
 let isInteractiveCombo = true;
+let previewPlayingFallback = false;
+let previewCurrentHd = false;
+let previewCurrentVoiced = false;
 
 let manifest = null;
 let baseProfile = null;
@@ -928,13 +868,8 @@ function setInteractiveControlsEnabled(enabled) {
   isInteractiveCombo = enabled;
   if (els.chatInput) els.chatInput.disabled = !enabled;
   if (els.sendBtn) els.sendBtn.disabled = !enabled;
-  if (els.modeRecordBtn) els.modeRecordBtn.disabled = !enabled;
-  if (els.modeCallBtn) els.modeCallBtn.disabled = !enabled;
+  if (els.interruptBtn) els.interruptBtn.disabled = !enabled;
   if (els.scenarioLeft) els.scenarioLeft.classList.toggle('hidden', !enabled);
-  if (!enabled) {
-    voiceSession?.setMode('text');
-    updateInputModeUi('text');
-  }
 }
 
 function renderStageBadges(combo) {
@@ -953,6 +888,21 @@ function renderStageBadges(combo) {
     sp.textContent = label;
     els.stageBadges.appendChild(sp);
   }
+}
+
+function pickPreferredHdMedia(fullList) {
+  if (!Array.isArray(fullList)) return null;
+  const withUrl = fullList.filter((item) => item && typeof item.url === 'string' && item.url.trim().length > 0);
+  if (withUrl.length === 0) return null;
+  const rank = (item) => {
+    const tag = String(item.res_tag || '');
+    const hostBonus = item.host === 'github_release' ? 10 : 0;
+    if (tag === '1080p 原生') return hostBonus + 4;
+    if (tag === '1080p 升频') return hostBonus + 3;
+    if (tag === '720p 原片') return hostBonus + 2;
+    return hostBonus + 1;
+  };
+  return [...withUrl].sort((a, b) => rank(b) - rank(a))[0];
 }
 
 function showPreviewStageForCombo(combo, initialState = '') {
@@ -1001,14 +951,43 @@ function showPreviewStageForCombo(combo, initialState = '') {
     if (els.emoBadge) els.emoBadge.textContent = stItem.label;
 
     const { entry } = stItem;
-    if (entry.preview && els.previewClipVideo) {
+    previewPlayingFallback = false;
+    previewCurrentHd = false;
+    previewCurrentVoiced = false;
+
+    if (els.previewClipVideo && (entry.preview || pickPreferredHdMedia(entry.full))) {
       els.previewPosterImg?.classList.add('hidden');
       if (entry.poster) els.previewClipVideo.poster = `./${entry.poster}`;
-      els.previewClipVideo.src = `./${entry.preview}`;
+      const hdItem = pickPreferredHdMedia(entry.full);
+
+      if (hdItem) {
+        previewCurrentHd = true;
+        previewCurrentVoiced = Boolean(hdItem.voiced);
+        let fallbackApplied = false;
+        els.previewClipVideo.onerror = () => {
+          if (fallbackApplied || !entry.preview) return;
+          fallbackApplied = true;
+          previewPlayingFallback = true;
+          previewCurrentHd = false;
+          previewCurrentVoiced = false;
+          els.previewClipVideo.muted = true;
+          els.previewClipVideo.src = `./${entry.preview}`;
+          els.previewClipVideo.play().catch(() => {});
+          if (els.latencyBadge) els.latencyBadge.textContent = t('previewFallbackBadge');
+          showToast(t('previewHdFallbackToast'), 4000);
+        };
+        els.previewClipVideo.muted = hdItem.voiced ? !soundEnabled : true;
+        els.previewClipVideo.src = hdItem.url;
+        if (els.latencyBadge) els.latencyBadge.textContent = hdItem.res_tag || 'HD';
+      } else {
+        previewPlayingFallback = true;
+        els.previewClipVideo.onerror = null;
+        els.previewClipVideo.muted = true;
+        els.previewClipVideo.src = `./${entry.preview}`;
+        if (els.latencyBadge) els.latencyBadge.textContent = t('previewFallbackBadge');
+      }
       els.previewClipVideo.classList.remove('hidden');
       els.previewClipVideo.play().catch(() => {});
-      const tag = entry.full?.[entry.full.length - 1]?.res_tag || 'HD';
-      if (els.latencyBadge) els.latencyBadge.textContent = tag;
     } else if (entry.poster && els.previewPosterImg) {
       els.previewClipVideo?.pause?.();
       els.previewClipVideo?.classList.add('hidden');
@@ -1055,7 +1034,6 @@ async function applyCascadeSelection(desired, { persist = true, silent = false }
   els.cascadeBar?.classList.toggle('hidden', isCompare);
 
   if (isCompare) {
-    voiceSession?.disconnectCall();
     compareCtrl?.setActive(true, {
       scene: currentSelection.scene,
       avatar: currentSelection.avatar,
@@ -1116,112 +1094,7 @@ async function copyCurrentCli() {
   }
 }
 
-/* ==================== Voice Dialogue UI ==================== */
-function updateInputModeUi(modeKey) {
-  const m = modeKey || voiceSession?.getMode() || 'text';
-  els.modeTextBtn?.classList.toggle('active', m === 'text');
-  els.modeTextBtn?.setAttribute('aria-pressed', String(m === 'text'));
-  els.modeRecordBtn?.classList.toggle('active', m === 'record');
-  els.modeRecordBtn?.setAttribute('aria-pressed', String(m === 'record'));
-  els.modeCallBtn?.classList.toggle('active', m === 'call');
-  els.modeCallBtn?.setAttribute('aria-pressed', String(m === 'call'));
-  els.textControlsRow?.classList.toggle('hidden', m !== 'text');
-  els.recordControlsRow?.classList.toggle('hidden', m !== 'record');
-  els.callControlsRow?.classList.toggle('hidden', m !== 'call');
-  if (m === 'text') els.voiceInterimBox?.classList.add('hidden');
-}
-
-function renderVoiceState(snap) {
-  if (!snap) return;
-  updateInputModeUi(snap.mode);
-  const sourceNames = {
-    edge_tts: 'edge-tts',
-    f5_tts: 'f5_tts',
-    qwen3_tts: 'qwen3_tts',
-    backend_tts: currentLang === 'en' ? 'Local backend TTS' : '本地后端 TTS',
-  };
-  const isBackendVoice = Boolean(sourceNames[snap.voiceSource]);
-  const transportLabel = isBackendVoice
-    ? (currentLang === 'en' ? `${sourceNames[snap.voiceSource]} (local backend)` : `${sourceNames[snap.voiceSource]}（本地后端）`)
-    : t('voiceTransportStatic');
-
-  if (els.voiceStatusDot) {
-    els.voiceStatusDot.className = `voice-dot ${snap.state}`;
-  }
-  if (els.voiceSourceBadge) {
-    const degradedLabel = currentLang === 'en' ? 'Browser preview (fallback)' : '浏览器预览语音（已降级）';
-    els.voiceSourceBadge.textContent = isBackendVoice
-      ? sourceNames[snap.voiceSource]
-      : (snap.voiceSourceDegraded ? degradedLabel : (currentLang === 'en' ? 'Browser preview' : '浏览器预览语音'));
-    els.voiceSourceBadge.classList.toggle('is-backend', isBackendVoice);
-    els.voiceSourceBadge.title = transportLabel;
-  }
-  if (els.voiceAecBadge) {
-    if (snap.aec?.measured) {
-      els.voiceAecBadge.classList.remove('hidden');
-      const aecOk = snap.aec.echoCancellation === true && !snap.aec.degraded;
-      els.voiceAecBadge.textContent = aecOk ? t('voiceAecActive') : t('voiceAecDegraded');
-      els.voiceAecBadge.classList.toggle('is-degraded', !aecOk);
-    } else if (snap.vadActive) {
-      els.voiceAecBadge.classList.remove('hidden');
-      els.voiceAecBadge.textContent = `${t('voiceAecUnknown')} · ${t('voiceVadLabel')}`;
-      els.voiceAecBadge.classList.add('is-degraded');
-    } else {
-      els.voiceAecBadge.classList.add('hidden');
-    }
-  }
-  if (els.voiceStatusText) {
-    if (snap.mode === 'text') {
-      els.voiceStatusText.textContent = snap.voiceSource === 'edge_tts'
-        ? (currentLang === 'en' ? 'Text mode · edge-tts connected' : '文字模式 · 已连接 edge-tts')
-        : t('voiceIdleText');
-    } else if (snap.state === 'recording') {
-      els.voiceStatusText.textContent = t('voiceRecording').replace('{sec}', String(snap.elapsedSec));
-    } else if (snap.state === 'transcribing') {
-      els.voiceStatusText.textContent = t('voiceTranscribing');
-    } else if (snap.state === 'speaking') {
-      els.voiceStatusText.textContent = t('voiceSpeaking').replace('{transport}', transportLabel);
-    } else if (snap.state === 'connecting') {
-      els.voiceStatusText.textContent = t('voiceConnecting');
-    } else if (snap.state === 'listening') {
-      els.voiceStatusText.textContent = snap.muted ? t('voiceMuted') : t('voiceListening');
-    } else {
-      els.voiceStatusText.textContent = t('voiceIdleRecord').replace('{transport}', transportLabel);
-    }
-  }
-  // Smooth voice-state -> avatar action mapping when no scripted turn owns the stage
-  if (media && profile && isInteractiveCombo && !activeTurnId && !isUserInterrupting) {
-    if (snap.state === 'recording' || snap.state === 'transcribing') {
-      const targetState = mapVoiceStateToAvatarState(snap.state, manifest?.states);
-      const targetId = resolveStateAvatarId(targetState, targetState === 'thinking' ? 'thinking' : 'neutral');
-      if (targetId && media.currentAvatarId !== targetId) {
-        media.setMockAvatar(targetId, { immediate: false });
-        setStatusDisplay(targetState === 'thinking' ? 'thinking' : 'neutral', targetId);
-      }
-    } else if (snap.state === 'listening' || snap.state === 'idle') {
-      const idleId = getIdleAvatarId();
-      if (media.currentAvatarId !== idleId && !media._isPlayingSpokenClip) {
-        media.setMockAvatar(idleId, { immediate: false });
-        setStatusDisplay('neutral', idleId);
-      }
-    }
-  }
-  if (els.recordActionBtn) {
-    const isRec = snap.state === 'recording';
-    els.recordActionBtn.classList.toggle('recording', isRec);
-    els.recordActionBtn.textContent = isRec
-      ? t('recordStopBtn').replace('{sec}', String(snap.elapsedSec))
-      : t('recordStartBtn');
-  }
-  if (els.callToggleBtn && els.callMuteBtn && els.callHangupBtn) {
-    els.callToggleBtn.classList.toggle('hidden', snap.connected);
-    els.callMuteBtn.classList.toggle('hidden', !snap.connected);
-    els.callHangupBtn.classList.toggle('hidden', !snap.connected);
-    els.callMuteBtn.textContent = snap.muted ? t('callUnmuteBtn') : t('callMuteBtn');
-  }
-}
-
-/* ==================== Console Modal / Language ==================== */
+/* ==================== Static Showcase Controls ==================== */
 function setConsoleTab(tabKey) {
   activeConsoleTab = tabKey === 'dev' ? 'dev' : 'byok';
   const isByok = activeConsoleTab === 'byok';
@@ -1291,12 +1164,7 @@ function applyLanguage(lang) {
   if (els.cleanLabel) els.cleanLabel.textContent = d.cleanLabel;
   if (els.nineStateTitle) els.nineStateTitle.textContent = d.nineStateTitle;
   if (els.welcomeNotice) els.welcomeNotice.innerHTML = d.welcomeHtml;
-  if (els.modeTextBtn) els.modeTextBtn.textContent = d.modeText;
-  if (els.modeRecordBtn) els.modeRecordBtn.textContent = d.modeRecord;
-  if (els.modeCallBtn) els.modeCallBtn.textContent = d.modeCall;
-  if (els.recordInterruptBtn) els.recordInterruptBtn.textContent = d.recordInterruptBtn;
-  if (els.callToggleBtn) els.callToggleBtn.textContent = d.callConnectBtn;
-  if (els.callHangupBtn) els.callHangupBtn.textContent = d.callHangupBtn;
+  if (els.composerStatusText) els.composerStatusText.textContent = d.composerCaption;
   if (els.chatInput) {
     els.chatInput.placeholder = byokState.enabled
       ? d.byokChatPlaceholder.replace('{model}', byokState.model || 'LLM')
@@ -1323,7 +1191,9 @@ function applyLanguage(lang) {
   if (!activeTurnId && isInteractiveCombo && els.latencyBadge) els.latencyBadge.textContent = getStageTrackLabel();
   if (catalog) renderCascadeBar();
   compareCtrl?.refresh();
-  if (voiceSession) renderVoiceState(voiceSession.snapshot());
+  if (!isInteractiveCombo && previewPlayingFallback && els.latencyBadge) {
+    els.latencyBadge.textContent = d.previewFallbackBadge;
+  }
 }
 
 /* ==================== Simulated Turn + Bilingual Fixed Replies ==================== */
@@ -1339,7 +1209,7 @@ function startVirtualPlayback(turnId) {
   }, 100);
 }
 
-function runSimulatedTurn(userText, rawSteps, { speakViaTts = false } = {}) {
+function runSimulatedTurn(userText, rawSteps) {
   clearStreamTimers();
   const steps = resolveTurnSteps(rawSteps, currentLang, currentAvatarKey);
   const turnId = `static-${Date.now()}`;
@@ -1376,7 +1246,6 @@ function runSimulatedTurn(userText, rawSteps, { speakViaTts = false } = {}) {
     setStatusDisplay('neutral', idleId);
     els.latencyBadge.textContent = getStageTrackLabel();
     els.fsmInspector.textContent = `cur=${idleId} · next=none`;
-    voiceSession?.finishTurn();
   };
 
   const playStep = (idx) => {
@@ -1469,39 +1338,12 @@ function runSimulatedTurn(userText, rawSteps, { speakViaTts = false } = {}) {
       }
     }
 
-    if (step.clip && !speakViaTts) {
+    if (step.clip) {
       media.playSpokenClip(`${showcaseBaseUrl}/${step.clip}`, {
         avatarId,
         onEnded: advanceToNext,
         onError: fallbackToBaseClip,
       });
-    } else if (speakViaTts) {
-      // Bind motion switch and step completion strictly to voiceSession.speak() playback lifecycle
-      const stepFilter = new EmotionTextFilter();
-      const stepCleanText = step.chunks
-        .map((c) => stepFilter.feed(c, { final: false }))
-        .join('')
-        .concat(stepFilter.feed('', { final: true }))
-        .trim();
-      if (soundEnabled && stepCleanText && voiceSession) {
-        voiceSession.speakText(stepCleanText, {
-          onStart: () => {
-            if (activeTurnId !== turnId || stepAdvanced) return;
-            media.setMockAvatar(avatarId, { immediate: false });
-            setStatusDisplay(step.emo, avatarId);
-          },
-          onEnd: () => {
-            if (activeTurnId !== turnId || stepAdvanced) return;
-            advanceToNext();
-          },
-          onError: () => {
-            if (activeTurnId !== turnId || stepAdvanced) return;
-            fallbackToBaseClip();
-          },
-        });
-      } else {
-        fallbackToBaseClip();
-      }
     } else {
       fallbackToBaseClip();
     }
@@ -1530,10 +1372,10 @@ function matchLocalReply(userText) {
       ? [{ emo: 'nod', stateKey: 'nod', clip: 'en_quick_nod.mp4', chunks: ['[emo:nod] Click "Configure LLM" above to enter OpenAI, DeepSeek, OpenRouter, or local Ollama. Your API key stays strictly in browser memory and is never persisted.'] }]
       : [{ emo: 'nod', stateKey: 'nod', clip: 'zh_quick_nod.mp4', chunks: ['[emo:nod] 点上方「配置 LLM」即可填入 OpenAI、DeepSeek、OpenRouter 或本地 Ollama；API Key 只存浏览器内存，不落盘不上传，未配置时自动使用固定回答兜底。'] }];
   }
-  if (/语音|录音|通话|麦克风|打断|voice|mic|record|call|barge/.test(low)) {
+  if (/语音|音轨|打断|voice|audio|barge/.test(low)) {
     return currentLang === 'en'
-      ? [{ emo: 'explain', stateKey: 'explain', explainScenario: 'quick_explain', chunks: ['[emo:explain] Use Record mode for half-duplex tap-to-talk, or Call mode for continuous listening with barge-in. Static pages use Web Speech API; connecting a CPU backend upgrades to SenseVoice and Edge-TTS.'] }]
-      : [{ emo: 'explain', stateKey: 'explain', explainScenario: 'quick_explain', chunks: ['[emo:explain] 「录音」是点按半双工模式，「连接」是持续通话全双工模式，说话即可打断播报。纯静态页走浏览器 Web Speech，填入 CPU 后端地址后自动切到 SenseVoice 和 Edge-TTS。'] }];
+      ? [{ emo: 'explain', stateKey: 'explain', explainScenario: 'quick_explain', chunks: ['[emo:explain] Every showcase clip carries natural pre-rendered speech audio and synced lips. Toggle the speaker button anytime, or hit Interrupt to snap back to idle instantly.'] }]
+      : [{ emo: 'explain', stateKey: 'explain', explainScenario: 'quick_explain', chunks: ['[emo:explain] 所有演示片段均自带自然人声音轨与口型同步，右上角可随时静音/开声，说话过程中点击「打断」即可毫秒级回到待机。'] }];
   }
 
   const rules = profile?.fallback?.keyword_rules || [];
@@ -1589,7 +1431,6 @@ function matchLocalReply(userText) {
 function triggerRehearsal() {
   if (!isInteractiveCombo) return;
   if (byokAbortController) { byokAbortController.abort(); byokAbortController = null; }
-  voiceSession?.stopSpeaking({ silent: true });
   runSimulatedTurn(t('rehearsalUserMsg'), REHEARSAL_SCRIPTS[currentLang] || REHEARSAL_SCRIPTS.zh);
 }
 
@@ -1691,7 +1532,7 @@ function buildChatCompletionsUrl(baseUrl) {
   return `${trimmed}/chat/completions`;
 }
 
-async function runByokTurn(userText, { speakViaTts = false } = {}) {
+async function runByokTurn(userText) {
   if (byokAbortController) { byokAbortController.abort(); byokAbortController = null; }
   clearStreamTimers();
   const turnId = `byok-${Date.now()}`;
@@ -1771,7 +1612,6 @@ async function runByokTurn(userText, { speakViaTts = false } = {}) {
       clearStreamTimers();
       activeTurnId = null;
       controller.ended(turnId);
-      voiceSession?.finishTurn();
       els.latencyBadge.textContent = getStageTrackLabel();
       if (resp.status === 401 || resp.status === 403) appendByokErrorWithFallback(t('byokAuthError').replace('{status}', String(resp.status)));
       else if (resp.status === 429) appendByokErrorWithFallback(t('byokRateError'));
@@ -1817,25 +1657,7 @@ async function runByokTurn(userText, { speakViaTts = false } = {}) {
     clearStreamTimers();
     activeTurnId = null;
     els.latencyBadge.textContent = getStageTrackLabel();
-    if (speakViaTts && soundEnabled && cleanAcc.trim() && voiceSession) {
-      const doneTurn = () => {
-        controller.ended(turnId);
-        const idleId = getIdleAvatarId();
-        media?.setMockAvatar(idleId, { immediate: false });
-        setStatusDisplay('neutral', idleId);
-      };
-      const speakingAvatarId = controller.snapshot().currentAvatarId || resolveStateAvatarId('explain', 'explain');
-      void voiceSession.speakText(cleanAcc.trim(), {
-        onStart: () => {
-          media?.setMockAvatar(speakingAvatarId, { immediate: false });
-        },
-        onEnd: doneTurn,
-        onError: doneTurn,
-      });
-    } else {
-      controller.ended(turnId);
-      voiceSession?.finishTurn();
-    }
+    controller.ended(turnId);
   } catch (err) {
     if (err?.name === 'AbortError') return;
     clearStreamTimers();
@@ -1843,7 +1665,6 @@ async function runByokTurn(userText, { speakViaTts = false } = {}) {
     controller.interrupt(turnId, { hard: true });
     media?.setMockAvatar(profile.idle_avatar_id, { immediate: true });
     setStatusDisplay('neutral', profile.idle_avatar_id);
-    voiceSession?.finishTurn();
     els.latencyBadge.textContent = getStageTrackLabel();
     appendByokErrorWithFallback(t('byokCorsError'));
   } finally {
@@ -1851,25 +1672,22 @@ async function runByokTurn(userText, { speakViaTts = false } = {}) {
   }
 }
 
-function triggerSend(text, { fromVoice = false } = {}) {
+function triggerSend(text) {
   if (!isInteractiveCombo) return;
   const clean = String(text || '').trim();
   if (!clean) return;
   els.chatInput.value = '';
-  const shouldSpeak = fromVoice || voiceSession?.getMode() !== 'text';
   if (byokState.enabled) {
-    void runByokTurn(clean, { speakViaTts: shouldSpeak });
+    void runByokTurn(clean);
     return;
   }
   const steps = matchLocalReply(clean);
-  const hasClip = steps.some((s) => Boolean(s.clip));
-  runSimulatedTurn(clean, steps, { speakViaTts: fromVoice || !hasClip });
+  runSimulatedTurn(clean, steps);
 }
 
 function stopActiveTurn({ snapToIdle = false } = {}) {
   const prevTurn = activeTurnId;
   if (byokAbortController) { byokAbortController.abort(); byokAbortController = null; }
-  voiceSession?.stopSpeaking({ silent: true });
   clearStreamTimers();
   activeTurnId = null;
   isUserInterrupting = true;
@@ -1894,8 +1712,10 @@ function triggerInterrupt() {
 
 function toggleSound() {
   soundEnabled = !soundEnabled;
-  if (!soundEnabled) voiceSession?.stopSpeaking({ silent: true });
   media?.setSoundEnabled(soundEnabled);
+  if (els.previewClipVideo && previewCurrentHd && previewCurrentVoiced) {
+    els.previewClipVideo.muted = !soundEnabled;
+  }
   updateSoundButton();
 }
 
@@ -1933,21 +1753,14 @@ async function loadManifestForAvatar(avatarKey) {
 function createEmotionController(activeProfile) {
   return new EmotionController(activeProfile, {
     setAvatar: async (avatarId) => {
-      if (
-        shouldGuardEmotionSwitch({
-          isPlayingSpokenClip: media?._isPlayingSpokenClip,
-          voiceState: voiceSession?.getState() || 'idle',
-          isUserInterrupting,
-          isManualEmotionPick,
-        })
-      ) {
+      if (media?._isPlayingSpokenClip && !isUserInterrupting && !isManualEmotionPick) {
         return;
       }
       const fromIdle = media.currentAvatarId === getIdleAvatarId();
       media.setMockAvatar(avatarId, { immediate: isUserInterrupting || isManualEmotionPick || fromIdle });
     },
     onStateChange: (snap) => {
-      if (activeTurnId || voiceSession?.getState() === 'speaking') return;
+      if (activeTurnId) return;
       const pending = media?.pendingAvatarId || snap.queuedAvatarId || 'none';
       els.fsmInspector.textContent = `cur=${media?.currentAvatarId || snap.currentAvatarId} · next=${pending}`;
       setStatusDisplay(snap.currentEmo, media?.currentAvatarId || snap.currentAvatarId);
@@ -2005,35 +1818,7 @@ async function switchAvatar(avatarKey, { persist = true } = {}) {
   }
 }
 
-function initVoiceAndCompare() {
-  voiceSession = createVoiceSession({
-    getLang: () => currentLang,
-    getBackendUrl: () => (els.cpuBackendUrl?.value || '').trim(),
-    onStateChange: renderVoiceState,
-    onInterim: (text) => {
-      if (!els.voiceInterimBox) return;
-      if (text) {
-        els.voiceInterimBox.textContent = text;
-        els.voiceInterimBox.classList.remove('hidden');
-      } else {
-        els.voiceInterimBox.classList.add('hidden');
-      }
-    },
-    onTranscript: ({ text }) => {
-      els.voiceInterimBox?.classList.add('hidden');
-      triggerSend(text, { fromVoice: true });
-    },
-    onBargeIn: () => {
-      stopActiveTurn({ snapToIdle: true });
-      appendMessage('interrupt', t('bargeInMsg'));
-    },
-    onError: ({ message }) => {
-      appendMessage('interrupt', message);
-      showToast(message, 4200);
-    },
-  });
-  renderVoiceState(voiceSession.snapshot());
-
+function initCompare() {
   compareCtrl = createCompareController({
     container: els.compareView,
     getCatalog: () => catalog,
@@ -2047,7 +1832,7 @@ function initVoiceAndCompare() {
 }
 
 async function bootstrap() {
-  initVoiceAndCompare();
+  initCompare();
   applyLanguage(currentLang);
 
   // Load catalog.json (gracefully fall back to legacy 3-button switcher if missing/invalid)
@@ -2124,14 +1909,11 @@ async function bootstrap() {
     await applyCascadeSelection(currentSelection, { persist: false, silent: true });
   }
 
-  // Handle handoff params from Route A hero composer (?q=...&mode=record|call)
+  // Handle handoff params from Route A hero composer (?q=...)
   try {
     const sp = new URLSearchParams(window.location.search);
-    const initialMode = (sp.get('mode') || '').toLowerCase();
     const initialQuery = (sp.get('q') || '').trim();
-    if (isInteractiveCombo && (initialMode === 'record' || initialMode === 'call')) {
-      voiceSession?.setMode(initialMode);
-    } else if (isInteractiveCombo && initialQuery) {
+    if (isInteractiveCombo && initialQuery) {
       triggerSend(initialQuery);
     }
   } catch {
@@ -2143,7 +1925,7 @@ async function bootstrap() {
     setView: (v) => setView(v),
     openConsole: (tab) => openConsoleModal(tab),
     closeConsole: () => closeConsoleModal(),
-    getVoiceState: () => voiceSession?.snapshot() || null,
+    getVoiceState: () => ({ mode: 'text', state: 'idle' }),
     getState: () => {
       const activeVid = media?.activeVideoEl || els.avatarVideo;
       const preset = getCurrentAvatarPreset();
@@ -2165,11 +1947,14 @@ async function bootstrap() {
         lastExplainVariant,
         stateCount: Object.keys(manifest?.states || {}).length,
         videoSrc: activeVid?.dataset?.rawSrc || activeVid?.getAttribute('src') || '',
+        previewSrc: els.previewClipVideo?.getAttribute('src') || '',
+        previewPlayingFallback,
+        previewCurrentHd,
         consoleOpen: !els.consoleModal?.classList.contains('hidden'),
         consoleTab: activeConsoleTab,
         byokEnabled: byokState.enabled,
-        voiceMode: voiceSession?.getMode() || 'text',
-        voiceState: voiceSession?.getState() || 'idle',
+        voiceMode: 'text',
+        voiceState: 'idle',
       };
     },
   };
@@ -2222,7 +2007,6 @@ for (const btn of document.querySelectorAll('.btn-preset')) {
 if (els.inlineRehearsalBtn) els.inlineRehearsalBtn.onclick = triggerRehearsal;
 if (els.sendBtn) els.sendBtn.onclick = () => triggerSend(els.chatInput.value);
 if (els.interruptBtn) els.interruptBtn.onclick = triggerInterrupt;
-if (els.recordInterruptBtn) els.recordInterruptBtn.onclick = triggerInterrupt;
 if (els.copyCmdBtn) els.copyCmdBtn.onclick = copyDeployCmd;
 if (els.chatInput) {
   els.chatInput.addEventListener('keydown', (e) => {
@@ -2235,21 +2019,6 @@ if (els.chatInput) {
 for (const btn of [els.quickHappyBtn, els.quickTimeBtn, els.quickExplainBtn]) {
   if (btn) btn.onclick = () => triggerSend(btn.dataset.prompt || '');
 }
-
-// Voice mode switcher: 文字 | 🎙 录音 | 📞 连接
-if (els.modeTextBtn) els.modeTextBtn.onclick = () => voiceSession?.setMode('text');
-if (els.modeRecordBtn) els.modeRecordBtn.onclick = () => voiceSession?.setMode('record');
-if (els.modeCallBtn) els.modeCallBtn.onclick = () => voiceSession?.setMode('call');
-if (els.recordActionBtn) {
-  els.recordActionBtn.onclick = () => {
-    if (!voiceSession) return;
-    if (voiceSession.getState() === 'recording') voiceSession.stopRecording();
-    else void voiceSession.startRecording();
-  };
-}
-if (els.callToggleBtn) els.callToggleBtn.onclick = () => voiceSession?.connectCall();
-if (els.callMuteBtn) els.callMuteBtn.onclick = () => voiceSession?.toggleMute();
-if (els.callHangupBtn) els.callHangupBtn.onclick = () => voiceSession?.disconnectCall();
 
 bootstrap().catch((err) => {
   if (els.latencyBadge) els.latencyBadge.textContent = 'error';

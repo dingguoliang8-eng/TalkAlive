@@ -110,42 +110,20 @@
         <!-- Chat Log -->
         <div id="chatLog" class="chat-log" aria-live="polite">
           <div class="msg-row assistant">
-            <div id="welcomeNotice" class="bubble assistant">点击「<strong>完整演示</strong>」或使用下方「<strong>文字 / 录音 / 通话</strong>」对话，随时「<strong>打断</strong>」秒回待机。</div>
+            <div id="welcomeNotice" class="bubble assistant">点击「<strong>完整演示</strong>」或使用下方「<strong>文字输入</strong>」体验对话，随时「<strong>打断</strong>」秒回待机。</div>
           </div>
         </div>
 
-        <!-- Dual-mode Voice & Text Composer -->
+        <!-- Text + Interrupt Composer -->
         <div class="composer-dock">
-          <div class="voice-mode-row">
-            <div class="segmented-nav" role="group" aria-label="输入模式">
-              <button id="modeTextBtn" class="segmented-btn active" type="button">文字</button>
-              <button id="modeRecordBtn" class="segmented-btn" type="button">录音</button>
-              <button id="modeCallBtn" class="segmented-btn" type="button">通话</button>
-            </div>
-            <span class="voice-status-line"><span id="voiceStatusDot" class="status-dot" aria-hidden="true"></span><span id="voiceStatusText">文字模式 · 浏览器预览语音（建议连接本地后端体验 edge-tts）</span><span id="voiceSourceBadge" class="voice-source-badge">浏览器预览语音</span><span id="voiceAecBadge" class="voice-aec-badge hidden"></span></span>
+          <div class="composer-caption-row">
+            <span id="composerStatusText" class="voice-status-line">文字对话 · 高清预录口型与自然人声音轨，随时「打断」秒回待机</span>
           </div>
 
-          <div id="voiceErrorBanner" class="voice-error-banner hidden"></div>
-          <div id="voiceInterimBox" class="voice-interim-text hidden"></div>
-
-          <!-- Text Composer -->
           <div id="textControlsRow" class="composer-row">
             <input id="chatInput" type="text" placeholder="输入想说的话，回车发送..." />
             <button id="sendBtn" class="btn-pill btn-primary btn-sm" type="button">发送</button>
-            <button id="interruptBtn" class="btn-pill btn-outline btn-sm hidden" type="button">打断</button>
-          </div>
-
-          <!-- Half-duplex Record Controls -->
-          <div id="recordControlsRow" class="voice-panel-row hidden">
-            <button id="recordActionBtn" class="btn-pill btn-primary btn-sm" type="button">点击开始录音</button>
-            <button id="recordInterruptBtn" class="btn-pill btn-outline btn-sm hidden" type="button">打断播报</button>
-          </div>
-
-          <!-- Full-duplex Call Controls -->
-          <div id="callControlsRow" class="voice-panel-row hidden">
-            <button id="callToggleBtn" class="btn-pill btn-primary btn-sm" type="button">连接持续通话</button>
-            <button id="callMuteBtn" class="btn-pill btn-outline btn-sm hidden" type="button">静音</button>
-            <button id="callHangupBtn" class="btn-pill btn-outline btn-sm hidden" type="button">挂断</button>
+            <button id="interruptBtn" class="btn-pill btn-outline btn-sm interrupt-btn" type="button">打断</button>
           </div>
         </div>
       </section>
@@ -189,11 +167,6 @@
         <div class="field-group">
           <label id="byokApiKeyLabel" for="byokApiKey">API Key（本地 Ollama 可留空）</label>
           <input id="byokApiKey" type="password" placeholder="仅存当前标签页内存，关闭即焚" autocomplete="off" />
-        </div>
-
-        <div class="field-group">
-          <label id="cpuBackendUrlLabel" for="cpuBackendUrl">自建语音后端地址（可选，SenseVoice + edge-tts）</label>
-          <input id="cpuBackendUrl" type="url" placeholder="http://127.0.0.1:8000" />
         </div>
 
         <p id="byokPrivacyNote" class="privacy-note">API Key 仅存当前标签页内存，关闭即焚，绝不写入 localStorage / sessionStorage / Cookie。</p>

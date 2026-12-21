@@ -67,7 +67,10 @@
         "res_tag": {"enum": ["720p 原片", "1080p 升频", "1080p 原生", "HD"]},
         "native": {"type": "boolean"},
         "host": {"enum": ["github_release", "object_storage", "repo"]},
-        "url": {"type": ["string", "null"]}, "bytes": {"type": ["integer", "null"]}, "sha256": {"type": ["string", "null"]}
+        "voiced": {"type": "boolean"},
+        "url": {"type": ["string", "null"], "pattern": "^https://github\\.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/[A-Za-z0-9._-]+\\.mp4$"},
+        "bytes": {"type": ["integer", "null"]},
+        "sha256": {"type": ["string", "null"]}
       }
     },
     "stateEntry": {

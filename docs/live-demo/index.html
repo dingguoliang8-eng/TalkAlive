@@ -82,15 +82,9 @@
           </div>
 
           <form id="heroComposer" class="hero-composer" autocomplete="off">
-            <label for="heroInput" class="sr-only" data-i18n="heroInputPlaceholder">输入一句话或直接开口说话</label>
-            <input id="heroInput" type="text" data-i18n-placeholder="heroInputPlaceholder" placeholder="输入一句话或直接开口说话…" />
+            <label for="heroInput" class="sr-only" data-i18n="heroInputPlaceholder">输入一句话试试看</label>
+            <input id="heroInput" type="text" data-i18n-placeholder="heroInputPlaceholder" placeholder="输入一句话试试看…" />
             <div class="composer-actions">
-              <button id="heroRecordBtn" class="icon-circle-btn" type="button" data-i18n-title="heroRecordTitle" title="进入录音对话" aria-label="录音对话">
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v1a7 7 0 0 1-14 0v-1M12 18v4"/></svg>
-              </button>
-              <button id="heroCallBtn" class="icon-circle-btn" type="button" data-i18n-title="heroCallTitle" title="进入持续通话" aria-label="持续通话">
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92Z"/></svg>
-              </button>
               <button class="icon-circle-btn primary" type="submit" data-i18n-title="heroSendTitle" title="发送并打开体验台" aria-label="发送">
                 <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>
               </button>
@@ -242,7 +236,7 @@ docker compose --profile mock up</code></pre>
       </div>
       <div class="container cta-band-inner">
         <h2 class="display-lg" data-i18n="ctaTitle">打开体验台，立刻开始对话</h2>
-        <p data-i18n="ctaSub">支持文字、半双工录音与持续通话打断；也可在内存态填入自己的 OpenAI 兼容接口自由对话。</p>
+        <p data-i18n="ctaSub">支持文字对话、表情切换与随时打断；也可在内存态填入自己的 OpenAI 兼容接口自由对话。</p>
         <a class="btn-pill btn-primary" href="./studio.html" data-i18n="ctaBtn">打开体验台</a>
       </div>
     </section>

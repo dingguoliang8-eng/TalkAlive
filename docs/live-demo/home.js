@@ -42,9 +42,7 @@ const I18N = {
     heroTitle: '让每一张照片，<br />开口即生。',
     heroSub: '从展厅讲解、带货直播到风格化 3D 卡通，打开浏览器即可体验自然表情切换、中英双语对话与实时打断。',
     heroTry: '立即体验',
-    heroInputPlaceholder: '输入一句话或直接开口说话…',
-    heroRecordTitle: '进入录音对话',
-    heroCallTitle: '进入持续通话',
+    heroInputPlaceholder: '输入一句话试试看…',
     heroSendTitle: '发送并打开体验台',
     pillFemale: '展厅女主',
     pillMale: '展厅男主',
@@ -73,7 +71,7 @@ const I18N = {
     copyBtn: '复制命令',
     copiedBtn: '已复制',
     ctaTitle: '打开体验台，立刻开始对话',
-    ctaSub: '支持文字、半双工录音与持续通话打断；也可在内存态填入自己的 OpenAI 兼容接口自由对话。',
+    ctaSub: '支持文字对话、表情切换与随时打断；也可在内存态填入自己的 OpenAI 兼容接口自由对话。',
     ctaBtn: '打开体验台',
     footerTagline: '开源实时数字人引擎，连接多态动作编排与自然语音对话。',
     footerColProduct: '产品体验',
@@ -99,9 +97,7 @@ const I18N = {
     heroTitle: 'Bring every portrait<br />to voice.',
     heroSub: 'Explore showroom presenters, livestream gestures, and stylized 3D characters with live bilingual speech and barge-in right in your browser.',
     heroTry: 'Open Studio',
-    heroInputPlaceholder: 'Type a line or start talking…',
-    heroRecordTitle: 'Open in Record mode',
-    heroCallTitle: 'Open in Call mode',
+    heroInputPlaceholder: 'Type a line to try…',
     heroSendTitle: 'Send & open Studio',
     pillFemale: 'Showroom Female',
     pillMale: 'Showroom Male',
@@ -130,7 +126,7 @@ const I18N = {
     copyBtn: 'Copy command',
     copiedBtn: 'Copied',
     ctaTitle: 'Step into Studio and start talking',
-    ctaSub: 'Switch between text, half-duplex record, and continuous call with barge-in, or bring your own OpenAI-compatible key in memory.',
+    ctaSub: 'Try text chat, expression switching, and instant interruption — or bring your own OpenAI-compatible key in memory.',
     ctaBtn: 'Open Studio',
     footerTagline: 'Open-source realtime digital human engine uniting motion choreography with live voice.',
     footerColProduct: 'Product',
@@ -179,8 +175,6 @@ const mobileMenuBtn = document.getElementById('mobileMenuBtn');
 const mobileDrawer = document.getElementById('mobileDrawer');
 const heroComposer = document.getElementById('heroComposer');
 const heroInput = document.getElementById('heroInput');
-const heroRecordBtn = document.getElementById('heroRecordBtn');
-const heroCallBtn = document.getElementById('heroCallBtn');
 const heroCliCopyBtn = document.getElementById('homeCliCopyBtn');
 const heroCliCode = document.getElementById('homeCliCode');
 
@@ -308,18 +302,6 @@ if (heroComposer) {
     e.preventDefault();
     const q = (heroInput?.value || '').trim();
     window.location.href = buildStudioUrl(q ? { q } : {});
-  };
-}
-
-if (heroRecordBtn) {
-  heroRecordBtn.onclick = () => {
-    window.location.href = buildStudioUrl({ mode: 'record' });
-  };
-}
-
-if (heroCallBtn) {
-  heroCallBtn.onclick = () => {
-    window.location.href = buildStudioUrl({ mode: 'call' });
   };
 }
 

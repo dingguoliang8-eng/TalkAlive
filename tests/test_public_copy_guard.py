@@ -78,3 +78,27 @@ def test_validate_catalog_rejects_cost_qc_and_muse2api(tmp_path: Path) -> None:
     errors = validate_catalog(cat_path, live_demo_dir=site, repo_root=REPO_ROOT)
     assert any("'cost'" in e for e in errors)
     assert any("'qc'" in e for e in errors)
+
+
+def test_validate_catalog_github_release_demo_assets_url_rules(tmp_path: Path) -> None:
+    site = tmp_path / "live-demo"
+    shutil.copytree(LIVE_DEMO_DIR, site)
+    cat_path = site / "catalog.json"
+    data = json.loads(cat_path.read_text(encoding="utf-8"))
+    target_full = next(c for c in data["combos"] if c["id"] == "gflow.livestream.livestream_host")["states"]["welcome"]["full"]
+
+    target_full[0]["host"] = "github_release"
+    target_full[0]["url"] = "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_livestream_host_welcome_1080p.mp4"
+    cat_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    assert validate_catalog(cat_path, live_demo_dir=site, repo_root=REPO_ROOT) == []
+    assert scan_public_copy(site) == []
+
+    # Reject wrong host / foreign release URL
+    target_full[0]["url"] = "https://evil.example.com/demo-assets-v1/foo.mp4"
+    cat_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    errs = validate_catalog(cat_path, live_demo_dir=site, repo_root=REPO_ROOT)
+    assert any("github_release URL must match" in e for e in errs)
+
+    # Prose still cannot mention demo-assets-v1
+    (site / "index.html").write_text("<html><body><p>demo-assets-v1</p></body></html>", encoding="utf-8")
+    assert scan_public_copy(site)
