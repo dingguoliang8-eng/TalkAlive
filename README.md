@@ -66,7 +66,9 @@ https://github.com/user-attachments/assets/731cd79f-e976-41b4-a9e4-26c132a18421
 </details>
 
 <details>
-<summary>📈 Verified RTX 4090 D Benchmark Summary (click to expand)</summary>
+<summary>📈 Verified Multi-GPU Benchmarks — RTX 4090 D / Modded RTX 4090 48GB / A100 40GB &amp; 80GB (click to expand)</summary>
+
+#### End-to-End Live WebRTC Baseline (`RTX 4090 D`, `musetalk-1.5`)
 
 | Metric | Measured Result |
 | :--- | :--- |
@@ -76,6 +78,31 @@ https://github.com/user-attachments/assets/731cd79f-e976-41b4-a9e4-26c132a18421
 | **Barge-In Interrupt Latency** | **< 50 ms** (cancels upstream LLM stream, flushes PCM queue, snaps to `demo_idle`) |
 | **Steady GPU Memory** | **~3.4 GB VRAM** (easily co-hosted with local LLM + TTS on a single 24 GB GPU) |
 | **9-State Seam Quality** | Explicit BT.709 matrix + 10-frame cosine `seamlock`, `< 0.22` drift, zero flicker |
+
+#### Controlled `1080×1920` Inference & Bake Comparison (`musetalk-1.5`, unmodified `backends/livetalking`, 2026-12-21)
+
+> Same clip (`assets/demo-avatar/demo_idle.mp4` Lanczos-upscaled to `1080×1920`, 25fps, 100 frames), PyTorch FP16 `UNet + PE + VAE` + full CPU `LANCZOS4 + USM + blend` paste-back.
+
+| Metric | RTX 4090 (Modded 48GB · 128 SM) | A100-SXM4-40GB (108 SM) | A100-SXM4-80GB High-RAM (108 SM) |
+| :--- | :--- | :--- | :--- |
+| **CUDA / PyTorch / Host** | CUDA 12.8 · PyTorch 2.9.1 · 32 CPU / 62.5 GiB (450W) | CUDA 13.0 · PyTorch 2.14.1 · 12 vCPU / 83.5 GiB (400W) | CUDA 13.0 · PyTorch 2.14.1 · 12 vCPU / 167.1 GiB (400W) |
+| **Offline Bake (1 clip / est. 9-state)** | **27.2 s** / ~4.1 min (`125.8 MB`) | 64.7 s / ~9.7 min (`127.2 MB`) | 69.5 s / ~10.4 min (`127.2 MB`) |
+| **Model Load / Avatar Load** | **4.48 s** / 1.98 s | 11.06 s / 4.32 s | 19.51 s / 4.48 s |
+| **VRAM (PyTorch alloc: model / `bs=16` peak)** | **1.84 GiB** / 3.85 GiB | **1.84 GiB** / 3.85 GiB | **1.84 GiB** / 3.85 GiB |
+| **VRAM (`nvidia-smi` delta: model / `bs=16` warmup)** | 7.24 / 10.79 GiB *(reserved)* | 7.29 / 10.83 GiB *(reserved)* | 7.29 / 10.83 GiB *(reserved)* |
+| **`batch_size=1` (GPU / E2E FPS · ms/f)** | **52.6 / 48.6** (`19.0` / `20.6 ms`, **1.94×**) | 16.9 / 15.6 (`59.2` / `64.1 ms`, 0.62×) | 15.5 / 14.4 (`64.4` / `69.6 ms`, 0.57×) |
+| **`batch_size=2` (GPU / E2E FPS · ms/f)** | **72.4 / 65.7** (`13.8` / `15.2 ms`, **2.63×**) | 29.6 / 26.2 (`33.8` / `38.2 ms`, 1.05×) | 27.5 / 24.3 (`36.4` / `41.1 ms`, 0.97×) |
+| **`batch_size=4` (GPU / E2E FPS · ms/f)** | **83.8 / 75.1** (`11.9` / `13.3 ms`, **3.00×**) | **49.3 / 40.8** (`20.3` / `24.5 ms`, **1.63×**) | **46.8 / 38.6** (`21.4` / `25.9 ms`, **1.54×**) |
+| **`batch_size=8` (GPU / E2E FPS · ms/f)** | **91.6 / 81.5** (`10.9` / `12.3 ms`, **3.26×**) | **74.3 / 56.9** (`13.5` / `17.6 ms`, **2.28×**) | **72.2 / 54.8** (`13.9` / `18.3 ms`, **2.19×**) |
+| **`batch_size=16` (GPU / E2E FPS · ms/f)** | **95.1 / 84.3** (`10.5` / `11.9 ms`, **3.37×**) | **95.7 / 69.2** (`10.5` / `14.4 ms`, **2.77×**) | **93.7 / 66.8** (`10.7` / `15.0 ms`, **2.67×**) |
+| **CPU Paste-Back (`LANCZOS4 + USM`)** | **1.34–1.60 ms/f** | 3.99–4.94 ms/f | 4.30–5.21 ms/f |
+| **Audio Feature (4s Whisper) / First Frame (`bs=1`)** | **11.3 ms** / **20.6 ms** | 74.7 ms / 64.6 ms | 138.9 ms / 70.3 ms |
+| **In-Process Queue Flush (20 trials, p50)** | **0.009 ms** | 0.027 ms | 0.027 ms |
+
+> **Notes**:
+> - The modded RTX 4090 48GB uses a single standard 128-SM core (`48,499 MiB` CUDA-visible VRAM) with idle co-hosted services occupying `37,081 MiB` at `0%` GPU util during the run. Its per-frame speed matches standard RTX 4090; the extra 24 GB VRAM is for co-hosting large local LLMs / ASR / TTS on one card.
+> - **A100 40GB & 80GB tuning tip**: Both A100 variants share identical 108-SM Ampere compute and produce virtually identical throughput (`95.7` vs `93.7 GPU FPS` at `bs=16`, matching RTX 4090's `95.1 FPS`; `A100 40GB` is already sufficient unless co-hosting huge LLMs). Do **not** run `--batch_size 1` or `2` on A100 — set **`--batch_size >= 4` (recommended `8` / `16`)**.
+> - **Modded RTX 4090 48GB extra engine measurements** (`1080×1920`, non-commercial research only): `wav2lip-256` (fp32) baked in `19.2 s/clip`, loaded in `0.25 s`, `216 MiB` alloc (`1.20 GiB` peak @ `bs=16`), **205.8 / 260.9 / 266.4 E2E FPS** (`bs=1 / 4 / 16`); `wav2lip-384` (fp16) baked in `20.2 s/clip`, loaded in `1.49 s`, `345 MiB` alloc (`1.73 GiB` peak @ `bs=16`), **103.8 / 135.3 / 138.8 E2E FPS** (`bs=1 / 4 / 8`).
 
 </details>
 
