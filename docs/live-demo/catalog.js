@@ -121,9 +121,7 @@ export function parseQuerySelection(search, catalog, storedSel = null) {
   const rawModel = params.get('model');
   const rawScene = params.get('scene');
   const rawAvatar = params.get('avatar');
-  const rawView = params.get('view');
   const rawState = params.get('state');
-  const rawCmp = params.get('cmp');
 
   let model = findModel(catalog, rawModel)?.id || null;
   let scene = findScene(catalog, rawScene)?.id || null;
@@ -152,26 +150,12 @@ export function parseQuerySelection(search, catalog, storedSel = null) {
     avatar = sceneChars[0]?.key || defaults.avatar;
   }
 
-  const view = rawView === 'compare' ? 'compare' : (rawView === 'stage' ? 'stage' : defaults.view);
-
-  const cmp = [];
-  if (rawCmp) {
-    for (const token of rawCmp.split(',')) {
-      const m = findModel(catalog, token);
-      if (m && !cmp.includes(m.id)) cmp.push(m.id);
-    }
-  }
-  if (cmp.length === 0) {
-    for (const m of getAvailableModels(catalog)) cmp.push(m.id);
-  }
-
   return {
     model,
     scene,
     avatar,
-    view,
+    view: 'stage',
     state: rawState ? String(rawState).trim() : '',
-    cmp,
   };
 }
 
@@ -223,11 +207,8 @@ export function resolveCascadeSelection(catalog, desired, { lang = 'zh' } = {}) 
       model: combo?.model || modelId,
       scene: combo?.scene || targetSceneId,
       avatar: targetAvatarKey,
-      view: desired.view === 'compare' ? 'compare' : 'stage',
+      view: 'stage',
       state: desired.state || '',
-      cmp: Array.isArray(desired.cmp) && desired.cmp.length > 0
-        ? desired.cmp.filter((id) => models.some((m) => m.id === id))
-        : models.map((m) => m.id),
     },
     combo,
     fallbackNotice,
@@ -239,11 +220,7 @@ export function buildQueryString(sel) {
   if (sel.model) params.set('model', sel.model);
   if (sel.scene) params.set('scene', sel.scene);
   if (sel.avatar) params.set('avatar', sel.avatar);
-  if (sel.view && sel.view !== 'stage') params.set('view', sel.view);
   if (sel.state) params.set('state', sel.state);
-  if (sel.view === 'compare' && Array.isArray(sel.cmp) && sel.cmp.length > 0) {
-    params.set('cmp', sel.cmp.join(','));
-  }
   const qs = params.toString();
   return qs ? `?${qs}` : '';
 }

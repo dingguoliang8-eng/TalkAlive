@@ -11,7 +11,7 @@
     "defaults": {
       "type": "object",
       "required": ["model", "scene", "avatar", "view"],
-      "properties": {"model": {"type": "string"}, "scene": {"type": "string"}, "avatar": {"type": "string"}, "view": {"enum": ["stage", "compare"]}}
+      "properties": {"model": {"type": "string"}, "scene": {"type": "string"}, "avatar": {"type": "string"}, "view": {"enum": ["stage"]}}
     },
     "legacy_avatar_map": {
       "description": "Maps legacy ?avatar=female|male|3d queries to the 3-tuple selector.",

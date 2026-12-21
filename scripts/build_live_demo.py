@@ -87,7 +87,6 @@ def build_live_demo(out_dir: Path, repo_root: Path = REPO_ROOT) -> dict[str, obj
         "theme.css",
         "live-demo.js",
         "catalog.js",
-        "compare.js",
         "vad.js",
         "voice-session.js",
         "catalog.json",
@@ -132,18 +131,11 @@ def build_live_demo(out_dir: Path, repo_root: Path = REPO_ROOT) -> dict[str, obj
     voice_js_path.write_text(voice_js_text, encoding="utf-8")
     voice_ver = _file_version(voice_js_path)
 
-    cmp_js_path = out_dir / "compare.js"
-    cmp_js_text = cmp_js_path.read_text(encoding="utf-8")
-    cmp_js_text = re.sub(r"\./catalog\.js(?=['\"])", f"./catalog.js?v={cat_ver}", cmp_js_text)
-    cmp_js_path.write_text(cmp_js_text, encoding="utf-8")
-    cmp_ver = _file_version(cmp_js_path)
-
     live_js_path = out_dir / "live-demo.js"
     live_js_text = live_js_path.read_text(encoding="utf-8")
     live_js_text = re.sub(r"\./web/emotion-controller\.js(?=['\"])", f"./web/emotion-controller.js?v={ec_ver}", live_js_text)
     live_js_text = re.sub(r"\./web/webrtc-client\.js(?=['\"])", f"./web/webrtc-client.js?v={wc_ver}", live_js_text)
     live_js_text = re.sub(r"\./catalog\.js(?=['\"])", f"./catalog.js?v={cat_ver}", live_js_text)
-    live_js_text = re.sub(r"\./compare\.js(?=['\"])", f"./compare.js?v={cmp_ver}", live_js_text)
     live_js_text = re.sub(r"\./voice-session\.js(?=['\"])", f"./voice-session.js?v={voice_ver}", live_js_text)
     live_js_path.write_text(live_js_text, encoding="utf-8")
     live_ver = _file_version(live_js_path)

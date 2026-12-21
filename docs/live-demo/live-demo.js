@@ -1,6 +1,6 @@
 /**
  * TalkAlive Zero-Backend Static Browser Live Demo
- * (3D Model -> Scene -> Character Cascade + Compare View + Dual-Mode Voice Dialogue + Memory-Only BYOK)
+ * (3D Model -> Scene -> Character Cascade + Text Dialogue + Interrupt + Memory-Only BYOK)
  *
  * Reuses web/emotion-controller.js (EmotionController + EmotionTextFilter)
  * and web/webrtc-client.js (TalkAliveMediaClient) directly against
@@ -21,7 +21,6 @@ import {
   renderCliTemplate,
   resolveCascadeSelection,
 } from './catalog.js';
-import { createCompareController } from './compare.js';
 
 const LANG_STORAGE_KEY = 'talkalive_live_demo_lang';
 const AVATAR_STORAGE_KEY = 'talkalive_live_demo_avatar';
@@ -109,8 +108,6 @@ const I18N = {
   zh: {
     htmlLang: 'zh-CN',
     pageTitle: 'TalkAlive — 开源实时数字人引擎在线体验',
-    viewStage: '舞台',
-    viewCompare: '同态对比',
     lblModel: '模型',
     lblScene: '场景',
     lblCharacter: '人物',
@@ -184,7 +181,7 @@ const I18N = {
     byokRateError: '上游接口触发速率限制或额度不足（HTTP 429），请稍后重试，或：',
     byokHttpError: '上游接口返回异常（HTTP {status}：{detail}），请检查 Base URL / Model，或：',
     byokFallbackBtn: '一键切回固定回答',
-    nonInteractiveBannerClips: '当前组合为高清动作片段预览（可逐态播放与同态对比）。',
+    nonInteractiveBannerClips: '当前组合为高清动作片段预览（可逐态点击播放）。',
     nonInteractiveBannerKeyframes: '当前组合暂仅展示动作预览。',
     nonInteractiveBannerProbe: '当前组合暂仅展示动作预览。',
     nonInteractiveBannerPartial: '当前组合展示原生高清动作片段预览。',
@@ -194,8 +191,6 @@ const I18N = {
   en: {
     htmlLang: 'en',
     pageTitle: 'TalkAlive Studio — Realtime Digital Human',
-    viewStage: 'Stage',
-    viewCompare: 'Compare',
     lblModel: 'Model',
     lblScene: 'Scene',
     lblCharacter: 'Avatar',
@@ -269,7 +264,7 @@ const I18N = {
     byokRateError: 'Upstream rate limit or quota exceeded (HTTP 429). Retry later, or:',
     byokHttpError: 'Upstream error (HTTP {status}: {detail}). Verify Base URL / Model, or:',
     byokFallbackBtn: 'Use Fixed Replies',
-    nonInteractiveBannerClips: 'HD motion clip preview — browse individual states or open Compare view.',
+    nonInteractiveBannerClips: 'HD motion clip preview — browse individual states.',
     nonInteractiveBannerKeyframes: 'Motion preview mode.',
     nonInteractiveBannerProbe: 'Motion preview mode.',
     nonInteractiveBannerPartial: 'Native HD motion clip preview.',
@@ -297,8 +292,6 @@ const REHEARSAL_SCRIPTS = {
 
 const els = {
   toastRegion: document.getElementById('toastRegion'),
-  viewStageBtn: document.getElementById('viewStageBtn'),
-  viewCompareBtn: document.getElementById('viewCompareBtn'),
   legacyAvatarSwitcher: document.getElementById('legacyAvatarSwitcher'),
   avatarFemaleBtn: document.getElementById('avatarFemaleBtn'),
   avatarMaleBtn: document.getElementById('avatarMaleBtn'),
@@ -324,7 +317,6 @@ const els = {
   cliModalCloseBtn: document.getElementById('cliModalCloseBtn'),
   cliFallbackText: document.getElementById('cliFallbackText'),
   stageView: document.getElementById('stageView'),
-  compareView: document.getElementById('compareView'),
   soundToggleBtn: document.getElementById('soundToggleBtn'),
   langToggleBtn: document.getElementById('langToggleBtn'),
   consoleToggleBtn: document.getElementById('consoleToggleBtn'),
@@ -431,9 +423,8 @@ let currentAvatarKey = (() => {
 })();
 
 let catalog = null;
-let currentSelection = { model: 'gflow', scene: 'showroom', avatar: 'female', view: 'stage', state: '', cmp: ['gflow', 'aliyun'] };
+let currentSelection = { model: 'gflow', scene: 'showroom', avatar: 'female', view: 'stage', state: '' };
 let activeCombo = null;
-let compareCtrl = null;
 let isInteractiveCombo = true;
 let previewPlayingFallback = false;
 let previewCurrentHd = false;
@@ -1023,28 +1014,6 @@ async function applyCascadeSelection(desired, { persist = true, silent = false }
 
   if (fallbackNotice && !silent) showToast(fallbackNotice);
 
-  // Sync view tabs
-  const isCompare = currentSelection.view === 'compare';
-  els.viewStageBtn?.classList.toggle('active', !isCompare);
-  els.viewStageBtn?.setAttribute('aria-pressed', String(!isCompare));
-  els.viewCompareBtn?.classList.toggle('active', isCompare);
-  els.viewCompareBtn?.setAttribute('aria-pressed', String(isCompare));
-  els.stageView?.classList.toggle('hidden', isCompare);
-  els.compareView?.classList.toggle('hidden', !isCompare);
-  els.cascadeBar?.classList.toggle('hidden', isCompare);
-
-  if (isCompare) {
-    compareCtrl?.setActive(true, {
-      scene: currentSelection.scene,
-      avatar: currentSelection.avatar,
-      state: currentSelection.state || 'welcome',
-      cmp: currentSelection.cmp,
-    });
-    return;
-  }
-
-  compareCtrl?.setActive(false);
-
   if (!combo) return;
   if (combo.status === 'interactive') {
     els.nonInteractiveBanner?.classList.add('hidden');
@@ -1058,24 +1027,6 @@ async function applyCascadeSelection(desired, { persist = true, silent = false }
     await switchAvatar(charObj?.key || 'female', { persist: false });
   } else {
     showPreviewStageForCombo(combo, currentSelection.state);
-  }
-}
-
-function setView(nextView) {
-  const view = nextView === 'compare' ? 'compare' : 'stage';
-  if (view === 'compare') {
-    // Default compare scene to livestream if current scene only has 1 model
-    const targetScene = currentSelection.view === 'stage' ? 'livestream' : currentSelection.scene;
-    const chars = (catalog?.characters || []).filter((c) => c.scene === targetScene);
-    applyCascadeSelection({
-      ...currentSelection,
-      view: 'compare',
-      scene: targetScene,
-      avatar: chars[0]?.key || 'female',
-      state: currentSelection.state || 'welcome',
-    }, { persist: false, silent: true });
-  } else {
-    applyCascadeSelection({ ...currentSelection, view: 'stage' }, { persist: false, silent: true });
   }
 }
 
@@ -1135,8 +1086,6 @@ function applyLanguage(lang) {
   document.title = d.pageTitle;
   updateSoundButton();
   updateAvatarSwitcherUi();
-  if (els.viewStageBtn) els.viewStageBtn.textContent = d.viewStage;
-  if (els.viewCompareBtn) els.viewCompareBtn.textContent = d.viewCompare;
   if (els.lblModel) els.lblModel.textContent = d.lblModel;
   if (els.lblScene) els.lblScene.textContent = d.lblScene;
   if (els.lblCharacter) els.lblCharacter.textContent = d.lblCharacter;
@@ -1190,7 +1139,6 @@ function applyLanguage(lang) {
   if (els.emoBadge) els.emoBadge.textContent = emoStatusLabel(currentDisplayEmo);
   if (!activeTurnId && isInteractiveCombo && els.latencyBadge) els.latencyBadge.textContent = getStageTrackLabel();
   if (catalog) renderCascadeBar();
-  compareCtrl?.refresh();
   if (!isInteractiveCombo && previewPlayingFallback && els.latencyBadge) {
     els.latencyBadge.textContent = d.previewFallbackBadge;
   }
@@ -1818,21 +1766,7 @@ async function switchAvatar(avatarKey, { persist = true } = {}) {
   }
 }
 
-function initCompare() {
-  compareCtrl = createCompareController({
-    container: els.compareView,
-    getCatalog: () => catalog,
-    getLang: () => currentLang,
-    onSelectChange: (partial) => {
-      currentSelection = { ...currentSelection, ...partial };
-      syncUrl();
-    },
-    onToast: (msg) => showToast(msg, 3800),
-  });
-}
-
 async function bootstrap() {
-  initCompare();
   applyLanguage(currentLang);
 
   // Load catalog.json (gracefully fall back to legacy 3-button switcher if missing/invalid)
@@ -1922,7 +1856,6 @@ async function bootstrap() {
 
   window.__TALKALIVE_DEMO__ = {
     switchAvatar: (key) => switchAvatar(key),
-    setView: (v) => setView(v),
     openConsole: (tab) => openConsoleModal(tab),
     closeConsole: () => closeConsoleModal(),
     getVoiceState: () => ({ mode: 'text', state: 'idle' }),
@@ -1961,8 +1894,6 @@ async function bootstrap() {
 }
 
 // Event bindings
-if (els.viewStageBtn) els.viewStageBtn.onclick = () => setView('stage');
-if (els.viewCompareBtn) els.viewCompareBtn.onclick = () => setView('compare');
 if (els.copyCliBtn) els.copyCliBtn.onclick = () => void copyCurrentCli();
 if (els.mobileCopyCliBtn) els.mobileCopyCliBtn.onclick = () => void copyCurrentCli();
 if (els.mobileFilterBtn) els.mobileFilterBtn.onclick = () => els.mobileFilterSheet?.classList.remove('hidden');

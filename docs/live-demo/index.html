@@ -9,7 +9,8 @@
       var params = new URLSearchParams(window.location.search);
       var view = (params.get('view') || '').toLowerCase();
       if (view === 'studio' || view === 'compare') {
-        if (view === 'studio') params.delete('view');
+        params.delete('view');
+        params.delete('cmp');
         var qs = params.toString();
         window.location.replace('./studio.html' + (qs ? '?' + qs : ''));
       }
@@ -122,7 +123,6 @@
             <h2 class="display-lg" data-i18n="galleryTitle">三类典型场景，一套引擎驱动</h2>
             <p data-i18n="gallerySub">同一套角色动作编排与语音交互流程，覆盖企业展厅、直播带货与风格化角色表达。</p>
           </div>
-          <a class="btn-pill btn-outline btn-sm" href="./studio.html?view=compare" data-i18n="galleryCompareLink">同态并排对比</a>
         </div>
 
         <div class="gallery-grid">
@@ -157,9 +157,9 @@
                   <span class="badge-pill">1080p</span>
                 </span>
               </div>
-              <p class="scene-card-desc" data-i18n="cardLiveDesc">覆盖迎宾、讲解、展示、比心等高频直播肢体动作，支持同态画质并排对比。</p>
+              <p class="scene-card-desc" data-i18n="cardLiveDesc">覆盖迎宾、讲解、展示、比心等高频直播肢体动作。</p>
               <div class="scene-card-footer">
-                <span data-i18n="cardActionPreview">查看动作与对比</span>
+                <span data-i18n="cardActionPreview">查看动作预览</span>
                 <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
               </div>
             </div>
@@ -253,7 +253,6 @@ docker compose --profile mock up</code></pre>
           <h4 data-i18n="footerColProduct">产品体验</h4>
           <ul>
             <li><a href="./studio.html" data-i18n="footerStudio">体验台</a></li>
-            <li><a href="./studio.html?view=compare" data-i18n="footerCompare">同态并排对比</a></li>
             <li><a href="./studio.html?avatar=3d" data-i18n="footer3d">3D 卡通角色</a></li>
           </ul>
         </div>
