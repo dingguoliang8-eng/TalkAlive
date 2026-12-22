@@ -226,7 +226,7 @@
       "file": "zh_welcome.mp4",
       "text_zh": "嗨大家好呀！我是 3D 卡通助手，欢迎来到 TalkAlive 奇妙世界！",
       "duration_ms": 6160,
-      "sha256": "f732eeec379b5c63d0ab62deabc862edd9d4ece919e3e4443cd07bce25ee1bc0"
+      "sha256": "93c428c9fc6a1e1da890d99c4b38b02e3ae705ba3c6709165b61e397bc95e152"
     },
     {
       "id": "zh_explain_base",
@@ -235,7 +235,7 @@
       "file": "zh_explain_base.mp4",
       "text_zh": "我不但能流畅做出九种可爱动作，还能精准对齐每一句自然人声口型哦。",
       "duration_ms": 6080,
-      "sha256": "7c0c50f4082b276ec7ba889e67eab53a1947dcbc7fa6cfbe0dca60685239350a"
+      "sha256": "1625e317eaaf63936cfe8e83345963ee452209386c17fdc1577585419a58fef3"
     },
     {
       "id": "zh_explain_left",
@@ -253,7 +253,7 @@
       "file": "zh_happy.mp4",
       "text_zh": "太开心啦，快来体验 TalkAlive，打造你的专属实时数字人吧！",
       "duration_ms": 5320,
-      "sha256": "4d49b0dabf5c395ab6f2d2cc4e2891ffcd358ded6610e6b809a51d2af4467df4"
+      "sha256": "e36bfb50eaf194d1d25abd810cd75a4039164fab81694a79cf4ce284883b7e94"
     }
   ],
   "default_profile": {
