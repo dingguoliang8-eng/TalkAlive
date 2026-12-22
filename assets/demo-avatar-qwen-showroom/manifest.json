@@ -1,0 +1,278 @@
+{
+  "schema_version": "1.2",
+  "avatar_pack": "qwen_showroom_presenter_v2",
+  "display_code": "Qwen-SR v2",
+  "avatar_style": "realistic",
+  "lip_mode": "closed_lips",
+  "lip_sync_required": true,
+  "description": "Qwen-SR v2 (aliyun/showroom) compact 540x960 25fps H.264 High web interactive pack; source master: 1080p 原生 (1080x1920).",
+  "fps": 25,
+  "frame_count": 100,
+  "duration_ms": 4000,
+  "resolution": [
+    540,
+    960
+  ],
+  "source_resolution": [
+    1080,
+    1920
+  ],
+  "source_res_tag": "1080p 原生",
+  "source_res_tag_en": "Native 1080p",
+  "codec": {
+    "name": "h264",
+    "profile": "High",
+    "pix_fmt": "yuv420p",
+    "has_audio": false,
+    "faststart": true
+  },
+  "color": {
+    "matrix": "bt709",
+    "primaries": "bt709",
+    "transfer": "bt709",
+    "range": "tv"
+  },
+  "idle_source": "raw_dynamic",
+  "seam_lock_frames": 0,
+  "states": {
+    "idle": {
+      "avatar_id": "qwen_sr_idle",
+      "video": "qwen_sr_idle.mp4",
+      "label": "呼吸待机",
+      "label_zh": "呼吸待机",
+      "label_en": "Idle breathing",
+      "sha256": "441c22bb0b4b509c328981881c37e026b974e0b7e41074f2d6316e44df04796d"
+    },
+    "welcome": {
+      "avatar_id": "qwen_sr_welcome",
+      "video": "qwen_sr_welcome.mp4",
+      "label": "欢迎开场",
+      "label_zh": "欢迎开场",
+      "label_en": "Welcome / greeting",
+      "sha256": "5e0a59ce6cbff23a68e5462e2fa9563dee9ebabbd3188efb8fd96c9d31236dcf"
+    },
+    "thinking": {
+      "avatar_id": "qwen_sr_thinking",
+      "video": "qwen_sr_thinking.mp4",
+      "label": "思考查询",
+      "label_zh": "思考查询",
+      "label_en": "Thinking / lookup",
+      "sha256": "c3815413e708e910d0e1ecf4924c1e63c4f7f8dca33c6223eb6df0600416995f"
+    },
+    "explain_base": {
+      "avatar_id": "qwen_sr_explain_base",
+      "video": "qwen_sr_explain_base.mp4",
+      "label": "基础讲解",
+      "label_zh": "基础讲解",
+      "label_en": "Explain — base",
+      "sha256": "8306ce8f43efd6ef691ccd94252041dc0d0c431cc57ec59ecebd666609d3065c"
+    },
+    "explain_left": {
+      "avatar_id": "qwen_sr_explain_left",
+      "video": "qwen_sr_explain_left.mp4",
+      "label": "左向讲解",
+      "label_zh": "左向讲解",
+      "label_en": "Explain — gesture left",
+      "sha256": "277625feec582373697d929d919551f7235c5c959c2e19331ef84144a439c142"
+    },
+    "explain_right": {
+      "avatar_id": "qwen_sr_explain_right",
+      "video": "qwen_sr_explain_right.mp4",
+      "label": "右向讲解",
+      "label_zh": "右向讲解",
+      "label_en": "Explain — gesture right",
+      "sha256": "95782a2b591d4949b7d0d8005df87107c886df0cdf6793fb8ae5af287136c6d9"
+    },
+    "explain": {
+      "avatar_id": "qwen_sr_explain",
+      "video": "qwen_sr_explain.mp4",
+      "label": "强调讲解",
+      "label_zh": "强调讲解",
+      "label_en": "Explain — emphasis",
+      "sha256": "cd920d3b71563a672f436c02647b90b52d801800f66127ae45e72cd7042ebe6f"
+    },
+    "happy": {
+      "avatar_id": "qwen_sr_happy",
+      "video": "qwen_sr_happy.mp4",
+      "label": "开心微笑",
+      "label_zh": "开心微笑",
+      "label_en": "Happy smile",
+      "sha256": "5838ed1c8cb39c4f6fdf5e0954bca2904773c2cccaa9165d94677126150ea3d7"
+    },
+    "nod": {
+      "avatar_id": "qwen_sr_nod",
+      "video": "qwen_sr_nod.mp4",
+      "label": "点头认可",
+      "label_zh": "点头认可",
+      "label_en": "Nod / acknowledge",
+      "sha256": "8bf324a407ba28db501b48a816deb4185590646d7f10049bfb52cdf6e5f847f0"
+    }
+  },
+  "emotion_slots": {
+    "neutral": {
+      "description": "自然呼吸待机或平稳回应",
+      "primary": "qwen_sr_idle",
+      "variants": [
+        "qwen_sr_idle"
+      ],
+      "repeat_mode": "loop_idle",
+      "aliases": [
+        "idle",
+        "calm"
+      ],
+      "enabled": true
+    },
+    "welcome": {
+      "description": "热情欢迎、开场问候或道别",
+      "primary": "qwen_sr_welcome",
+      "variants": [
+        "qwen_sr_welcome"
+      ],
+      "repeat_mode": "once_then_explain",
+      "aliases": [
+        "greet",
+        "greeting",
+        "farewell"
+      ],
+      "short_text_fallback": "welcome",
+      "enabled": true
+    },
+    "explain": {
+      "description": "日常讲解、介绍、引导与重点强调（自动轮换多变体）",
+      "primary": "qwen_sr_explain_base",
+      "variants": [
+        "qwen_sr_explain_base",
+        "qwen_sr_explain_left",
+        "qwen_sr_explain_right",
+        "qwen_sr_explain"
+      ],
+      "repeat_mode": "alternate_variants",
+      "aliases": [
+        "explain_base",
+        "explain_left",
+        "explain_right",
+        "present",
+        "guide",
+        "serious"
+      ],
+      "short_text_fallback": "nod",
+      "rotation_emotions": [
+        "nod"
+      ],
+      "enabled": true
+    },
+    "nod": {
+      "description": "点头认可、简短确认或专注倾听",
+      "primary": "qwen_sr_nod",
+      "variants": [
+        "qwen_sr_nod"
+      ],
+      "repeat_mode": "once_then_explain",
+      "aliases": [
+        "agree",
+        "ack",
+        "listening"
+      ],
+      "enabled": true
+    },
+    "happy": {
+      "description": "开心微笑、感谢、鼓励或分享好消息",
+      "primary": "qwen_sr_happy",
+      "variants": [
+        "qwen_sr_happy"
+      ],
+      "repeat_mode": "once_then_explain",
+      "aliases": [
+        "smile",
+        "thanks",
+        "encourage",
+        "surprised"
+      ],
+      "short_text_fallback": "happy",
+      "enabled": true
+    },
+    "thinking": {
+      "description": "思考分析、工具查询或致歉共情",
+      "primary": "qwen_sr_thinking",
+      "variants": [
+        "qwen_sr_thinking"
+      ],
+      "repeat_mode": "once_then_explain",
+      "aliases": [
+        "ponder",
+        "wait",
+        "apologetic"
+      ],
+      "short_text_fallback": "thinking",
+      "optional": true,
+      "thinking_trigger_ms": 0,
+      "enabled": true
+    }
+  },
+  "showcase_clips": [
+    {
+      "id": "zh_welcome",
+      "state": "welcome",
+      "emo": "welcome",
+      "file": "zh_welcome.mp4",
+      "text_zh": "欢迎来到 TalkAlive 展厅，我是您的原生 1080P 数字人讲解员。",
+      "duration_ms": 6200,
+      "sha256": "355911d8b39a2dac266efad7e0e19b5422bb55638e9a838a81cedf6aca3cfcc2"
+    },
+    {
+      "id": "zh_explain_base",
+      "state": "explain_base",
+      "emo": "explain",
+      "file": "zh_explain_base.mp4",
+      "text_zh": "TalkAlive 把九态动作底片与实时口型渲染彻底解耦，画面更细腻自然。",
+      "duration_ms": 6600,
+      "sha256": "5ba4316e1276cb637a38d73681a2845608528c130fee4a719f87b317fc43f33d"
+    },
+    {
+      "id": "zh_explain_left",
+      "state": "explain_left",
+      "emo": "explain",
+      "file": "zh_explain_left.mp4",
+      "text_zh": "请看画面左侧，支持从一张照片快速生成全套无缝衔接的闭唇母带。",
+      "duration_ms": 6640,
+      "sha256": "cc392a0497845f5f436fbac2cb26c394091dd9af31ad3803d2afda7cb85d456c"
+    },
+    {
+      "id": "zh_explain_right",
+      "state": "explain_right",
+      "emo": "explain",
+      "file": "zh_explain_right.mp4",
+      "text_zh": "再看右侧架构，开箱接入多种口型引擎，随时响应毫秒级打断回待机。",
+      "duration_ms": 6920,
+      "sha256": "a795307da7a61733bcdcb62f2d345cc0a5e2b1d0b23a4a0beb2fbcba28eb1b49"
+    },
+    {
+      "id": "zh_happy",
+      "state": "happy",
+      "emo": "happy",
+      "file": "zh_happy.mp4",
+      "text_zh": "感谢您的关注，欢迎体验开源实时数字人引擎 TalkAlive。",
+      "duration_ms": 5290,
+      "sha256": "6904f8caa61187027f7f57872325693a44367499e38de67fb14f7976a6e83ac6"
+    }
+  ],
+  "default_profile": {
+    "default_speaking_emo": "explain",
+    "default_idle_emo": "neutral",
+    "tool_only_emo": "thinking"
+  },
+  "languages": {
+    "default_locale": "zh-CN",
+    "default_voice_locale": "zh-CN",
+    "primary_language": "zh-CN",
+    "supported_locales": [
+      "zh-CN",
+      "en-US"
+    ],
+    "voice": {
+      "engine": "edge_tts",
+      "primary": "zh-CN",
+      "primary_voice": "zh-CN-XiaoxiaoNeural"
+    }
+  }
+}

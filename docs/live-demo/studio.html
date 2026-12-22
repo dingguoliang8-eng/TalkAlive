@@ -44,7 +44,7 @@
 
           <div class="cinema-top-overlay">
             <span id="emoBadge" class="badge-pill badge-pill-dark">待机</span>
-            <span id="latencyBadge" class="badge-pill badge-pill-dark">HD</span>
+            <span id="latencyBadge" class="badge-pill badge-pill-dark">720p 原片</span>
           </div>
 
           <button id="soundToggleBtn" class="icon-circle-btn stage-sound" type="button" aria-label="声音开关" aria-pressed="true" title="声音已开启（点击静音）">
@@ -87,6 +87,7 @@
             </div>
             <button id="copyCliBtn" class="btn-pill btn-subtle btn-sm" type="button">复制 CLI / YAML</button>
             <button id="llmConfigChipBtn" class="btn-pill btn-outline btn-sm" type="button">配置 LLM</button>
+            <a id="showcaseHdLink" class="btn-pill btn-subtle btn-sm hidden" href="#" target="_blank" rel="noopener noreferrer">完整母片 ↗</a>
           </div>
         </div>
 
@@ -112,7 +113,7 @@
         <!-- Text + Interrupt Composer -->
         <div class="composer-dock">
           <div class="composer-caption-row">
-            <span id="composerStatusText" class="voice-status-line">文字对话 · 高清预录口型与自然人声音轨，随时「打断」秒回待机</span>
+            <span id="composerStatusText" class="voice-status-line">文字对话 · 预录口型与自然人声音轨，随时「打断」秒回待机</span>
           </div>
 
           <div id="textControlsRow" class="composer-row">
@@ -192,7 +193,7 @@
         </div>
 
         <div>
-          <div id="nineStateTitle" style="margin-bottom:6px;font-size:12px;font-weight:600;color:var(--muted);">9 态底片直切</div>
+          <div id="nineStateTitle" style="margin-bottom:6px;font-size:12px;font-weight:600;color:var(--muted);">动作底片直切</div>
           <div id="nineStateChips" class="nine-state-chips"></div>
         </div>
 

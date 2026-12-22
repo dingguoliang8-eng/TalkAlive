@@ -393,6 +393,40 @@ def validate_catalog(
         if "cli_template" in cb and cb["cli_template"] not in cli_templates:
             errors.append(f"{ctx}.cli_template: unknown template {cb['cli_template']!r}")
 
+        for asset_key, max_bytes in (("poster", MAX_POSTER_WEBP_BYTES), ("preview", MAX_PREVIEW_MP4_BYTES)):
+            rel = cb.get(asset_key)
+            if rel is not None:
+                if not isinstance(rel, str):
+                    errors.append(f"{ctx}.{asset_key}: must be string")
+                else:
+                    ap = live_demo_dir / rel
+                    if not ap.is_file():
+                        errors.append(f"{ctx}.{asset_key}: missing file {rel}")
+                    elif ap.stat().st_size > max_bytes:
+                        errors.append(f"{ctx}.{asset_key}: {ap.stat().st_size} bytes exceeds limit {max_bytes}")
+
+        if "showcase_hd" in cb:
+            ref = cb["showcase_hd"]
+            fctx = f"{ctx}.showcase_hd"
+            if not isinstance(ref, dict):
+                errors.append(f"{fctx}: must be object")
+            else:
+                if ref.get("res_tag") not in VALID_RES_TAGS:
+                    errors.append(f"{fctx}.res_tag: invalid {ref.get('res_tag')!r}")
+                if not isinstance(ref.get("native"), bool):
+                    errors.append(f"{fctx}.native: must be bool")
+                if ref.get("host") not in VALID_HOSTS:
+                    errors.append(f"{fctx}.host: invalid {ref.get('host')!r}")
+                url = ref.get("url")
+                if url is not None:
+                    if not isinstance(url, str):
+                        errors.append(f"{fctx}.url: must be string or null")
+                    elif ref.get("host") == "github_release" and not GITHUB_RELEASE_URL_RE.match(url):
+                        errors.append(
+                            f"{fctx}.url: github_release URL must match "
+                            f"https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/<file>.mp4, got {url!r}"
+                        )
+
         states = cb.get("states")
         if isinstance(states, dict):
             valid_state_names = scene_state_ids.get(str(cb.get("scene")), set())

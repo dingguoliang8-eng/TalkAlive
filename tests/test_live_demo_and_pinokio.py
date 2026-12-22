@@ -32,29 +32,33 @@ def test_build_live_demo_packages_all_nine_states(tmp_path: Path) -> None:
         assert clip_path.is_file(), f"Missing clip for {state_key}: {clip_path}"
 
     showcase_clips = summary.get("showcase_clips", [])
-    assert len(showcase_clips) == 24
+    assert len(showcase_clips) == 5
     for clip_name in showcase_clips:
         assert (out_dir / "assets" / "demo-avatar" / "showcase" / clip_name).is_file()
 
-    # Male V2 9-state pack + 24 spoken showcase clips (incl. 3x explain variants) must also be bundled alongside default female pack
-    assert "female" in summary["avatars"] and "male" in summary["avatars"]
-    male_manifest_path = out_dir / "assets" / "demo-avatar-male" / "manifest.json"
-    assert male_manifest_path.is_file()
-    male_manifest = json.loads(male_manifest_path.read_text(encoding="utf-8"))
-    assert len(male_manifest["states"]) == 9
-    for state_key, entry in male_manifest["states"].items():
-        clip_path = out_dir / "assets" / "demo-avatar-male" / entry["video"]
-        assert clip_path.is_file(), f"Missing male clip for {state_key}: {clip_path}"
-
-    male_showcase_src_clips = sorted(
-        p.name for p in (REPO_ROOT / "assets" / "demo-avatar-male" / "showcase").glob("*.mp4")
-    )
-    assert len(male_showcase_src_clips) == 24
-    male_showcase_clips = summary["avatars"]["male"].get("showcase_clips", [])
-    assert len(male_showcase_clips) == 24
-    assert male_showcase_clips == male_showcase_src_clips
-    for clip_name in male_showcase_clips:
-        assert (out_dir / "assets" / "demo-avatar-male" / "showcase" / clip_name).is_file()
+    # All 7 v2/v3 interactive avatar packs must be bundled
+    expected_packs = {
+        "female": ("demo-avatar", 9, 5),
+        "male": ("demo-avatar-male", 9, 5),
+        "3d": ("demo-avatar-3d", 9, 4),
+        "gflow_livestream": ("demo-avatar-gflow-livestream", 8, 5),
+        "qwen_showroom": ("demo-avatar-qwen-showroom", 9, 5),
+        "qwen_livestream": ("demo-avatar-qwen-livestream", 8, 5),
+        "qwen_3d": ("demo-avatar-qwen-3d", 9, 4),
+    }
+    for key, (folder, exp_states, exp_sc) in expected_packs.items():
+        assert key in summary["avatars"], f"Missing avatar pack key: {key}"
+        m_path = out_dir / "assets" / folder / "manifest.json"
+        assert m_path.is_file(), f"Missing manifest: {m_path}"
+        m = json.loads(m_path.read_text(encoding="utf-8"))
+        assert len(m["states"]) == exp_states, f"{folder} state count mismatch"
+        for state_key, entry in m["states"].items():
+            clip_path = out_dir / "assets" / folder / entry["video"]
+            assert clip_path.is_file(), f"Missing clip for {folder}/{state_key}: {clip_path}"
+        sc_clips = summary["avatars"][key].get("showcase_clips", [])
+        assert len(sc_clips) == exp_sc, f"{folder} showcase clip count mismatch: {sc_clips}"
+        for clip_name in sc_clips:
+            assert (out_dir / "assets" / folder / "showcase" / clip_name).is_file()
 
 
 def test_pinokio_manifest_and_scripts_are_valid() -> None:
@@ -262,177 +266,51 @@ def test_live_demo_dual_avatar_switcher_and_male_showcase_packaging(tmp_path: Pa
     # Relative asset paths only (GitHub Pages subpath safe)
     assert '"/assets/demo-avatar' not in js and "'/assets/demo-avatar" not in js
 
-    # .gitignore whitelist for male showcase clips
+    # .gitignore whitelist for all 7 avatar packs
     gitignore = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
-    assert "!assets/demo-avatar-male/showcase/*.mp4" in gitignore
-    assert "!assets/demo-avatar-3d/*.mp4" in gitignore
-    assert "!assets/demo-avatar-3d/showcase/*.mp4" in gitignore
+    for folder in (
+        "demo-avatar",
+        "demo-avatar-male",
+        "demo-avatar-3d",
+        "demo-avatar-gflow-livestream",
+        "demo-avatar-qwen-showroom",
+        "demo-avatar-qwen-livestream",
+        "demo-avatar-qwen-3d",
+    ):
+        assert f"!assets/{folder}/*.mp4" in gitignore
+        assert f"!assets/{folder}/showcase/*.mp4" in gitignore
 
-    # Verify both female and male (24 clips each with 3x explain variants) are packaged cleanly
+    # Verify female & male v2 packs have 5 real voiced showcase clips each
     female_sc = sorted(p.name for p in (out_dir / "assets" / "demo-avatar" / "showcase").glob("*.mp4"))
     male_sc = sorted(p.name for p in (out_dir / "assets" / "demo-avatar-male" / "showcase").glob("*.mp4"))
-    assert len(female_sc) == 24
-    assert len(male_sc) == 24
+    assert len(female_sc) == 5
+    assert len(male_sc) == 5
 
 
-def test_live_demo_dual_avatar_explain_variants_and_zero_404_references(tmp_path: Path) -> None:
+def test_live_demo_all_7_packs_manifest_and_showcase_integrity(tmp_path: Path) -> None:
     out_dir = tmp_path / "_site"
-    summary = build_live_demo(out_dir, repo_root=REPO_ROOT)
+    build_live_demo(out_dir, repo_root=REPO_ROOT)
 
-    female_dir = out_dir / "assets" / "demo-avatar" / "showcase"
-    male_dir = out_dir / "assets" / "demo-avatar-male" / "showcase"
-    female_files = sorted(p.name for p in female_dir.glob("*.mp4"))
-    male_files = sorted(p.name for p in male_dir.glob("*.mp4"))
+    cat = json.loads((out_dir / "catalog.json").read_text(encoding="utf-8"))
+    assert len(cat["combos"]) == 7
 
-    expected_shared_non_explain = [
-        f"{lang}_{stem}.mp4"
-        for lang in ("en", "zh")
-        for stem in (
-            "quick_happy",
-            "quick_nod",
-            "rehearsal_1_welcome",
-            "rehearsal_3_thinking",
-            "rehearsal_4_nod",
-            "rehearsal_5_happy",
-        )
-    ]
-    expected_explain_variants = [
-        f"{lang}_{scenario}_{variant}.mp4"
-        for lang in ("en", "zh")
-        for scenario in ("quick_explain", "rehearsal_2_explain")
-        for variant in ("v1", "v2", "v3")
-    ]
-    removed_legacy_clips = [
-        "zh_rehearsal_2_explain.mp4",
-        "en_rehearsal_2_explain.mp4",
-        "zh_quick_explain.mp4",
-        "en_quick_explain.mp4",
-    ]
-
-    expected_all_24 = sorted(expected_shared_non_explain + expected_explain_variants)
-
-    assert female_files == expected_all_24
-    assert summary["avatars"]["female"]["showcase_clips"] == expected_all_24
-    assert male_files == expected_all_24
-    assert summary["avatars"]["male"]["showcase_clips"] == expected_all_24
-    for avatar_label, showcase_dir in (("female", female_dir), ("male", male_dir)):
-        for legacy_clip in removed_legacy_clips:
-            assert not (showcase_dir / legacy_clip).exists(), (
-                f"Legacy single-action clip should be removed for {avatar_label}: {legacy_clip}"
-            )
-
-    js = (out_dir / "live-demo.js").read_text(encoding="utf-8")
-    assert js.count("explainVariants: true") == 3
-    assert "explainVariants: false" not in js
-    assert "EXPLAIN_VARIANT_SEQUENCES" in js
-    assert "['explain_base', 'explain_left', 'explain']" in js
-    assert "['explain_left', 'explain_right', 'explain_base']" in js
-    assert "['explain_right', 'explain', 'explain_left']" in js
-    assert "EXPLAIN_SEGMENT_MS = 4000" in js
-    assert "clearExplainStageTimers" in js
-    assert "lastExplainVariant" in js
-
-    # Execute extracted variant picker & preload logic in Node to verify zero 404 references & non-repeating rotation
-    node_verify = r"""
-const fs = require('fs');
-const path = require('path');
-
-const outDir = process.argv[1];
-const jsText = fs.readFileSync(path.join(outDir, 'live-demo.js'), 'utf8');
-
-const extractBlock = (startMarker, endMarker) => {
-  const s = jsText.indexOf(startMarker);
-  if (s < 0) throw new Error(`Missing marker: ${startMarker}`);
-  const e = jsText.indexOf(endMarker, s);
-  if (e < 0) throw new Error(`Missing end marker: ${endMarker}`);
-  return jsText.slice(s, e);
-};
-
-const presetsAndConst = extractBlock('const AVATAR_PRESETS =', 'const EMO_LABELS =');
-const pickerAndPreload = extractBlock('function pickExplainVariant(', 'function preloadLanguageShowcaseClips(');
-
-const harness = `
-${presetsAndConst}
-let currentAvatarKey = 'female';
-let currentLang = 'zh';
-const lastExplainVariantByScope = new Map();
-let lastExplainVariant = '';
-function getCurrentAvatarPreset(avatarKey = currentAvatarKey) {
-  return AVATAR_PRESETS[avatarKey] || AVATAR_PRESETS.female;
-}
-${pickerAndPreload}
-return {
-  AVATAR_PRESETS,
-  EXPLAIN_VARIANT_SEQUENCES,
-  pickExplainVariant,
-  resolveTurnSteps,
-  getShowcaseClipsForLanguage,
-  getLastVariant: () => lastExplainVariant,
-};
-`;
-
-const api = new Function(harness)();
-
-if (api.AVATAR_PRESETS.female.explainVariants !== true) throw new Error('female.explainVariants must be true');
-if (api.AVATAR_PRESETS.male.explainVariants !== true) throw new Error('male.explainVariants must be true');
-
-// Verify preload clip lists exist on disk with zero 404s for both avatars and both languages
-for (const [avatarKey, folder] of [['female', 'demo-avatar'], ['male', 'demo-avatar-male']]) {
-  const diskSet = new Set(fs.readdirSync(path.join(outDir, 'assets', folder, 'showcase')).filter((f) => f.endsWith('.mp4')));
-  if (diskSet.size !== 24) throw new Error(`Expected 24 clips on disk for ${avatarKey}, got ${diskSet.size}`);
-  const requested = new Set();
-  for (const lang of ['zh', 'en']) {
-    for (const f of api.getShowcaseClipsForLanguage(lang, avatarKey)) {
-      if (!diskSet.has(f)) {
-        throw new Error(`404 preload reference for ${avatarKey}/${lang}: ${f}`);
-      }
-      requested.add(f);
-    }
-  }
-  if (requested.size !== diskSet.size) {
-    throw new Error(`Preload mismatch for ${avatarKey}: requested=${requested.size} disk=${diskSet.size}`);
-  }
-}
-
-// Verify non-repeating random rotation for both female and male across both scenarios
-for (const avatarKey of ['female', 'male']) {
-  for (const scenario of ['rehearsal_2_explain', 'quick_explain']) {
-    let prev = '';
-    const seen = new Set();
-    for (let i = 0; i < 60; i += 1) {
-      const v = api.pickExplainVariant(scenario, avatarKey);
-      if (!['v1', 'v2', 'v3'].includes(v)) throw new Error(`Invalid variant for ${avatarKey}: ${v}`);
-      if (v === prev) throw new Error(`Consecutive duplicate variant ${v} for ${avatarKey}/${scenario} at step ${i}`);
-      if (api.getLastVariant() !== v) throw new Error('lastExplainVariant not updated');
-      prev = v;
-      seen.add(v);
-    }
-    if (seen.size < 3) throw new Error(`Expected all 3 variants covered for ${avatarKey}/${scenario}, got ${[...seen].join(',')}`);
-  }
-}
-
-// Verify resolveTurnSteps resolves both female and male to variant clip + 3-state sequence
-for (const [avatarKey, folder] of [['female', 'demo-avatar'], ['male', 'demo-avatar-male']]) {
-  for (const lang of ['zh', 'en']) {
-    for (const scenario of ['rehearsal_2_explain', 'quick_explain']) {
-      const steps = api.resolveTurnSteps([{ emo: 'explain', stateKey: 'explain_base', explainScenario: scenario, clip: `${lang}_${scenario}.mp4` }], lang, avatarKey);
-      const clip = steps[0].clip;
-      const re = new RegExp(`^${lang}_${scenario}_v[123]\\.mp4$`);
-      if (!re.test(clip)) throw new Error(`Unexpected ${avatarKey} clip: ${clip}`);
-      if (!Array.isArray(steps[0].explainStates) || steps[0].explainStates.length !== 3) {
-        throw new Error(`Missing 3-state explainStates for ${avatarKey}`);
-      }
-      if (!fs.existsSync(path.join(outDir, 'assets', folder, 'showcase', clip))) {
-        throw new Error(`Missing ${avatarKey} clip on disk: ${clip}`);
-      }
-    }
-  }
-}
-"""
-    res = subprocess.run(
-        ["node", "-e", node_verify, str(out_dir)],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert res.returncode == 0, f"Node variant verification failed: {res.stderr}"
+    for cb in cat["combos"]:
+        assert cb["status"] == "interactive"
+        assert cb["stage"]["mode"] == "interactive"
+        murl = cb["stage"]["manifest_url"]
+        assert murl.startswith("./assets/")
+        manifest_path = out_dir / murl[2:]
+        assert manifest_path.is_file(), f"Missing manifest for {cb['id']}: {manifest_path}"
+        m = json.loads(manifest_path.read_text(encoding="utf-8"))
+        assert m["resolution"] == [540, 960]
+        assert m["fps"] == 25
+        if cb["scene"] == "3d":
+            assert m["avatar_style"] == "stylized_3d"
+            assert m["lip_mode"] == "animated_talk"
+            assert m["lip_sync_required"] is False
+        showcase_dir = manifest_path.parent / "showcase"
+        clips = m.get("showcase_clips", [])
+        assert len(clips) in (4, 5), f"Unexpected showcase count for {cb['id']}: {len(clips)}"
+        for sc in clips:
+            assert (showcase_dir / sc["file"]).is_file(), f"Missing showcase clip: {cb['id']}/{sc['file']}"
+            assert sc.get("text_zh"), f"Missing transcript for {cb['id']}/{sc['file']}"

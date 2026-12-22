@@ -157,13 +157,37 @@ def build_live_demo(out_dir: Path, repo_root: Path = REPO_ROOT) -> dict[str, obj
     cfg_out.mkdir(parents=True, exist_ok=True)
     shutil.copy2(config_src, cfg_out / "emotions.default.json")
 
-    # 4. 9-state demo avatar packs (female default + male + optional stylized_3d)
+    # 4. Copy all 7 interactive demo avatar packs (preserving legacy female/male/3d keys)
+    pack_specs = [
+        ("female", "assets/demo-avatar"),
+        ("male", "assets/demo-avatar-male"),
+        ("3d", "assets/demo-avatar-3d"),
+        ("gflow_livestream", "assets/demo-avatar-gflow-livestream"),
+        ("qwen_showroom", "assets/demo-avatar-qwen-showroom"),
+        ("qwen_livestream", "assets/demo-avatar-qwen-livestream"),
+        ("qwen_3d", "assets/demo-avatar-qwen-3d"),
+    ]
     female_info = _copy_avatar_pack(avatar_src, out_dir / "assets" / "demo-avatar")
     avatars: dict[str, dict[str, object]] = {"female": female_info}
-    if male_avatar_src.is_dir() and (male_avatar_src / "manifest.json").is_file():
-        avatars["male"] = _copy_avatar_pack(male_avatar_src, out_dir / "assets" / "demo-avatar-male")
-    if avatar_3d_src.is_dir() and (avatar_3d_src / "manifest.json").is_file():
-        avatars["3d"] = _copy_avatar_pack(avatar_3d_src, out_dir / "assets" / "demo-avatar-3d")
+    for key, rel_dir in pack_specs[1:]:
+        src_dir = repo_root / rel_dir
+        if src_dir.is_dir() and (src_dir / "manifest.json").is_file():
+            avatars[key] = _copy_avatar_pack(src_dir, out_dir / rel_dir)
+
+    # Also auto-copy any additional manifest_url pack referenced in catalog.json
+    catalog_path = out_dir / "catalog.json"
+    if catalog_path.is_file():
+        cat = json.loads(catalog_path.read_text(encoding="utf-8"))
+        copied_dirs = {rel_dir for _, rel_dir in pack_specs}
+        for cb in cat.get("combos", []):
+            murl = (cb.get("stage") or {}).get("manifest_url") or ""
+            if murl.startswith("./assets/") and murl.endswith("/manifest.json"):
+                rel_dir = murl[2 : -len("/manifest.json")]
+                if rel_dir not in copied_dirs:
+                    src_dir = repo_root / rel_dir
+                    if src_dir.is_dir() and (src_dir / "manifest.json").is_file():
+                        avatars[cb["id"]] = _copy_avatar_pack(src_dir, out_dir / rel_dir)
+                        copied_dirs.add(rel_dir)
 
     # 5. Disable Jekyll processing on GitHub Pages
     (out_dir / ".nojekyll").write_text("", encoding="utf-8")

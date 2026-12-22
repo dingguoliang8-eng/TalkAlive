@@ -1,7 +1,11 @@
 {
   "schema_version": "1.2",
-  "avatar_pack": "demo_9state",
-  "description": "Royalty-free 9-state demo avatar index for TalkAlive Mock mode (540x960 web preview, 25fps/100f). Plan A: 5 core emotions + optional thinking slot. Bilingual: Chinese is the primary voice language, English is supported as a secondary locale.",
+  "avatar_pack": "gflow_showroom_female_v2",
+  "display_code": "GF-SF-D",
+  "avatar_style": "realistic",
+  "lip_mode": "closed_lips",
+  "lip_sync_required": true,
+  "description": "GF-SF-D (gflow/showroom) compact 540x960 25fps H.264 High web interactive pack; source master: 720p 原片 (720x1280).",
   "fps": 25,
   "frame_count": 100,
   "duration_ms": 4000,
@@ -9,6 +13,12 @@
     540,
     960
   ],
+  "source_resolution": [
+    720,
+    1280
+  ],
+  "source_res_tag": "720p 原片",
+  "source_res_tag_en": "Native 720p",
   "codec": {
     "name": "h264",
     "profile": "High",
@@ -23,70 +33,79 @@
     "range": "tv"
   },
   "idle_source": "raw_dynamic",
-  "seam_lock_frames": 10,
+  "seam_lock_frames": 0,
   "states": {
     "idle": {
       "avatar_id": "demo_idle",
       "video": "demo_idle.mp4",
       "label": "呼吸待机",
       "label_zh": "呼吸待机",
-      "label_en": "Idle breathing"
+      "label_en": "Idle breathing",
+      "sha256": "82608d46db81fdeb8f0aba34987edde7f322889e47764c709fd9592ac10bd9b6"
     },
     "welcome": {
       "avatar_id": "demo_welcome",
       "video": "demo_welcome.mp4",
       "label": "欢迎开场",
       "label_zh": "欢迎开场",
-      "label_en": "Welcome / greeting"
+      "label_en": "Welcome / greeting",
+      "sha256": "c6cbab8a5de18a02c20bb3b608249e1cb589501ee8fa80d17517a58d09cfbdef"
     },
     "thinking": {
       "avatar_id": "demo_thinking",
       "video": "demo_thinking.mp4",
       "label": "思考查询",
       "label_zh": "思考查询",
-      "label_en": "Thinking / lookup"
+      "label_en": "Thinking / lookup",
+      "sha256": "35d615ac6ca8fe70c7c61bb7dfca304121c6fd49a46ea5d7cd977418e2035aaa"
     },
     "explain_base": {
       "avatar_id": "demo_explain_base",
       "video": "demo_explain_base.mp4",
       "label": "基础讲解",
       "label_zh": "基础讲解",
-      "label_en": "Explain — base"
+      "label_en": "Explain — base",
+      "sha256": "a9c8b845002babcd6eebb9e41542b8888c1f45bdf01538cf44d27bc806dc4fc6"
     },
     "explain_left": {
       "avatar_id": "demo_explain_left",
       "video": "demo_explain_left.mp4",
       "label": "左向讲解",
       "label_zh": "左向讲解",
-      "label_en": "Explain — gesture left"
+      "label_en": "Explain — gesture left",
+      "sha256": "5142b853c4102f73cdddd26f717dcbce59f57392583fcd67291faf95ef577364"
     },
     "explain_right": {
       "avatar_id": "demo_explain_right",
       "video": "demo_explain_right.mp4",
       "label": "右向讲解",
       "label_zh": "右向讲解",
-      "label_en": "Explain — gesture right"
+      "label_en": "Explain — gesture right",
+      "sha256": "aeeb295f3802724c09c89e343a2bce703f1136d938e25804810ef16c2ad83632"
     },
     "explain": {
       "avatar_id": "demo_explain",
       "video": "demo_explain.mp4",
       "label": "强调讲解",
       "label_zh": "强调讲解",
-      "label_en": "Explain — emphasis"
+      "label_en": "Explain — emphasis",
+      "sha256": "226d53ef0b85b0a8a3dd3105f19ae8fa8504e9248e2b5322ba4f279a25d87f4c"
     },
     "happy": {
       "avatar_id": "demo_happy",
       "video": "demo_happy.mp4",
       "label": "开心微笑",
       "label_zh": "开心微笑",
-      "label_en": "Happy smile"
+      "label_en": "Happy smile",
+      "sha256": "fc51e2937efb0f0de11b38326dd932a742b734bc5145debe8324f3c2928db28d"
     },
     "nod": {
       "avatar_id": "demo_nod",
       "video": "demo_nod.mp4",
       "label": "点头认可",
       "label_zh": "点头认可",
-      "label_en": "Nod / acknowledge"
+      "label_en": "Nod / acknowledge",
+      "sha256": "d958a5d75485da0e214e8412079aeb90a3dcbebc7f3605d9065f43193fd1a8f7"
     }
   },
   "emotion_slots": {
@@ -173,7 +192,7 @@
       "enabled": true
     },
     "thinking": {
-      "description": "思考分析、工具查询或致歉共情（可选扩展槽，仅显式语义或工具查询触发）",
+      "description": "思考分析、工具查询或致歉共情",
       "primary": "demo_thinking",
       "variants": [
         "demo_thinking"
@@ -190,6 +209,53 @@
       "enabled": true
     }
   },
+  "showcase_clips": [
+    {
+      "id": "zh_welcome",
+      "state": "welcome",
+      "emo": "welcome",
+      "file": "zh_welcome.mp4",
+      "text_zh": "欢迎来到 TalkAlive 智能展厅，我是您的数字人讲解员。",
+      "duration_ms": 4970,
+      "sha256": "e0635c9b5e47d32f9847086ea4c0a2dba190f6a9ec3cc4690aee427b0a701f67"
+    },
+    {
+      "id": "zh_explain_base",
+      "state": "explain_base",
+      "emo": "explain",
+      "file": "zh_explain_base.mp4",
+      "text_zh": "TalkAlive 将九态动作底片与实时口型渲染彻底解耦，画质通透自然。",
+      "duration_ms": 6485,
+      "sha256": "b23212481df6e3af69052ef828397dfb5630254d0f13553c886f41ee3c46fd6f"
+    },
+    {
+      "id": "zh_explain_left",
+      "state": "explain_left",
+      "emo": "explain",
+      "file": "zh_explain_left.mp4",
+      "text_zh": "请看左侧画面，只需一张照片即可快速生成无缝回锚的闭唇母带。",
+      "duration_ms": 6442,
+      "sha256": "7f163996de29febb702efa82d45a14e285e005ca0fa4fd49fd38234a21461eab"
+    },
+    {
+      "id": "zh_explain_right",
+      "state": "explain_right",
+      "emo": "explain",
+      "file": "zh_explain_right.mp4",
+      "text_zh": "再看右侧流程，多款口型引擎按需切换，随时响应毫秒级打断回待机。",
+      "duration_ms": 7125,
+      "sha256": "01672271a5b032867457c79d10f9a2cacbc5c506041ff5d5a30c80e6bf67fb92"
+    },
+    {
+      "id": "zh_happy",
+      "state": "happy",
+      "emo": "happy",
+      "file": "zh_happy.mp4",
+      "text_zh": "感谢您的到访与关注，欢迎体验开源实时数字人引擎 TalkAlive。",
+      "duration_ms": 5845,
+      "sha256": "2f5884429c025a8b524554a82813f502cffab24c3e8b93533f5aa90d05d1aa9e"
+    }
+  ],
   "default_profile": {
     "default_speaking_emo": "explain",
     "default_idle_emo": "neutral",
@@ -206,11 +272,7 @@
     "voice": {
       "engine": "edge_tts",
       "primary": "zh-CN",
-      "primary_voice": "zh-CN-XiaoxiaoNeural",
-      "secondary": "en-US",
-      "secondary_voice": "en-US-AriaNeural",
-      "policy": "主语音中文；英文仅在显式切换 en-US 时启用，两者共用同一套 9 态动作"
-    },
-    "state_reuse": "语言只影响配音与字幕，9 态视频与情绪路由与语言无关（同一套片段）。"
+      "primary_voice": "zh-CN-XiaoxiaoNeural"
+    }
   }
 }

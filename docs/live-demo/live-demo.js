@@ -27,44 +27,82 @@ const AVATAR_STORAGE_KEY = 'talkalive_live_demo_avatar';
 const PROFILE_URL = './config/emotions.default.json';
 const CATALOG_URL = './catalog.json';
 
-const AVATAR_PRESETS = {
+const AVATAR_PRESETS = {};
+
+const LEGACY_FALLBACK_PRESETS = {
   female: {
-    key: 'female',
+    key: 'gflow.showroom.demo',
+    avatarKey: 'female',
+    displayCode: 'GF-SF-D',
     track: 'realistic',
+    badgeZh: '720p 原片',
+    badgeEn: 'Native 720p',
     assetBaseUrl: './assets/demo-avatar',
     showcaseBaseUrl: './assets/demo-avatar/showcase',
     manifestUrl: './assets/demo-avatar/manifest.json',
-    explainVariants: true,
-    voices: {
-      zh: 'zh-CN-XiaoxiaoNeural',
-      en: 'en-US-AriaNeural',
-    },
+    showcaseHdUrl: '',
+    showcaseHdTag: '720p 原片',
+    voices: { zh: 'zh-CN-XiaoxiaoNeural', en: 'en-US-AriaNeural' },
   },
   male: {
-    key: 'male',
+    key: 'gflow.showroom.demo_male',
+    avatarKey: 'male',
+    displayCode: 'GF-SM-D',
     track: 'realistic',
+    badgeZh: '720p 原片',
+    badgeEn: 'Native 720p',
     assetBaseUrl: './assets/demo-avatar-male',
     showcaseBaseUrl: './assets/demo-avatar-male/showcase',
     manifestUrl: './assets/demo-avatar-male/manifest.json',
-    explainVariants: true,
-    voices: {
-      zh: 'zh-CN-YunxiNeural',
-      en: 'en-US-GuyNeural',
-    },
+    showcaseHdUrl: '',
+    showcaseHdTag: '720p 原片',
+    voices: { zh: 'zh-CN-YunxiNeural', en: 'en-US-GuyNeural' },
   },
   '3d': {
-    key: '3d',
+    key: 'gflow.3d.demo_3d',
+    avatarKey: '3d',
+    displayCode: 'GF-3D-D v3',
     track: 'stylized_3d',
+    badgeZh: '720p 原片',
+    badgeEn: 'Native 720p',
     assetBaseUrl: './assets/demo-avatar-3d',
     showcaseBaseUrl: './assets/demo-avatar-3d/showcase',
     manifestUrl: './assets/demo-avatar-3d/manifest.json',
-    explainVariants: true,
-    voices: {
-      zh: 'zh-CN-YunxiNeural',
-      en: 'en-US-AndrewNeural',
-    },
+    showcaseHdUrl: '',
+    showcaseHdTag: '720p 原片',
+    voices: { zh: 'zh-CN-XiaoxiaoNeural', en: 'en-US-AndrewNeural' },
   },
 };
+
+function populatePresetsFromCatalog(cat) {
+  for (const k of Object.keys(AVATAR_PRESETS)) delete AVATAR_PRESETS[k];
+  const charsById = new Map((cat?.characters || []).map((c) => [c.id, c]));
+  for (const cb of cat?.combos || []) {
+    const murl = cb?.stage?.manifest_url;
+    if (!murl) continue;
+    const ch = charsById.get(cb.character) || {};
+    const assetBaseUrl = murl.replace(/\/manifest\.json$/, '');
+    AVATAR_PRESETS[cb.id] = {
+      key: cb.id,
+      avatarKey: ch.key || 'female',
+      displayCode: cb.display_code || cb.id,
+      scene: cb.scene,
+      model: cb.model,
+      track: ch.style === 'stylized_3d' ? 'stylized_3d' : 'realistic',
+      badgeZh: cb.badge_zh || '',
+      badgeEn: cb.badge_en || cb.badge_zh || '',
+      assetBaseUrl,
+      showcaseBaseUrl: `${assetBaseUrl}/showcase`,
+      manifestUrl: murl,
+      showcaseHdUrl: cb.showcase_hd?.url || '',
+      showcaseHdTag: cb.showcase_hd?.res_tag || cb.badge_zh || '',
+      voices: {
+        zh: ch.voice_zh || 'zh-CN-XiaoxiaoNeural',
+        en: 'en-US-AriaNeural',
+      },
+    };
+  }
+}
 
 const EXPLAIN_VARIANT_SEQUENCES = {
   v1: ['explain_base', 'explain_left', 'explain'],
@@ -128,8 +166,9 @@ const I18N = {
     avatarFemale: '女主播',
     avatarMale: '男主播',
     avatar3d: '3D 卡通',
-    trackRealisticBadge: 'HD · {fps}fps',
-    track3dBadge: '3D · HD · {fps}fps',
+    trackRealisticBadge: '{res} · {fps}fps',
+    track3dBadge: '3D · {res} · {fps}fps',
+    showcaseHdBtn: '完整{res} ↗',
     fallbackClipTag: '动作演绎',
     avatarSwitchError: '切换角色失败',
     avatar3dUnavailable:
@@ -149,7 +188,7 @@ const I18N = {
     nineStateTitle: '9 态动作直切',
     welcomeHtml:
       '点上方「<strong>完整演示</strong>」或用下方「<strong>文字输入</strong>」对话，随时「<strong>打断</strong>」秒回待机。',
-    composerCaption: '文字对话 · 高清预录口型与自然人声音轨，随时「打断」秒回待机',
+    composerCaption: '文字对话 · 预录口型与自然人声音轨，随时「打断」秒回待机',
     chatPlaceholder: '输入想说的话，回车发送...',
     sendBtn: '发送',
     interruptBtn: '打断',
@@ -211,8 +250,9 @@ const I18N = {
     avatarFemale: 'Female',
     avatarMale: 'Male',
     avatar3d: '3D Cartoon',
-    trackRealisticBadge: 'HD · {fps}fps',
-    track3dBadge: '3D · HD · {fps}fps',
+    trackRealisticBadge: '{res} · {fps}fps',
+    track3dBadge: '3D · {res} · {fps}fps',
+    showcaseHdBtn: 'Full {res} ↗',
     fallbackClipTag: 'Motion Preview',
     avatarSwitchError: 'Failed to switch avatar',
     avatar3dUnavailable:
@@ -232,7 +272,7 @@ const I18N = {
     nineStateTitle: '9-State Direct Clips',
     welcomeHtml:
       'Click <strong>"Full Demo"</strong> or type below to chat — hit <strong>Interrupt</strong> anytime.',
-    composerCaption: 'Text chat · Pre-rendered HD lip-sync & natural voice track; hit Interrupt anytime',
+    composerCaption: 'Text chat · Pre-rendered lip-sync & natural voice track; hit Interrupt anytime',
     chatPlaceholder: 'Type a message and press Enter...',
     sendBtn: 'Send',
     interruptBtn: 'Interrupt',
@@ -290,6 +330,20 @@ const REHEARSAL_SCRIPTS = {
   ],
 };
 
+// Retained for scripts/build_stylized_3d_showcase.py offline 24-clip spec parser compatibility
+const LEGACY_QUICK_SCRIPTS = {
+  zh: [
+    { emo: 'happy', stateKey: 'happy', clip: 'zh_quick_happy.mp4', chunks: ['[emo:happy] ', '太开心啦！TalkAlive 把 9 态动作编排与底层口型推流解耦，浏览器即可零门槛体验。'] },
+    { emo: 'nod', stateKey: 'nod', clip: 'zh_quick_nod.mp4', chunks: ['[emo:nod] ', '收到明白！所有控制标签都在流式阶段自动剥离。'] },
+    { emo: 'explain', stateKey: 'explain', clip: 'zh_quick_explain.mp4', chunks: ['[emo:explain] ', 'TalkAlive 用 9 态动作底片配合手势轮换，支持毫秒级打断回待机。'] },
+  ],
+  en: [
+    { emo: 'happy', stateKey: 'happy', clip: 'en_quick_happy.mp4', chunks: ['[emo:happy] ', 'Here is a happy smile! TalkAlive decouples 9-state motion from WebRTC lip-sync.'] },
+    { emo: 'nod', stateKey: 'nod', clip: 'en_quick_nod.mp4', chunks: ['[emo:nod] ', 'Got it! Every control tag was stripped cleanly mid-stream.'] },
+    { emo: 'explain', stateKey: 'explain', clip: 'en_quick_explain.mp4', chunks: ['[emo:explain] ', 'TalkAlive drives 9 natural motion clips with instant barge-in.'] },
+  ],
+};
+
 const els = {
   toastRegion: document.getElementById('toastRegion'),
   legacyAvatarSwitcher: document.getElementById('legacyAvatarSwitcher'),
@@ -304,6 +358,7 @@ const els = {
   scenePills: document.getElementById('scenePills'),
   characterPills: document.getElementById('characterPills'),
   copyCliBtn: document.getElementById('copyCliBtn'),
+  showcaseHdLink: document.getElementById('showcaseHdLink'),
   mobileFilterBtn: document.getElementById('mobileFilterBtn'),
   mobileCopyCliBtn: document.getElementById('mobileCopyCliBtn'),
   mobileFilterSheet: document.getElementById('mobileFilterSheet'),
@@ -423,6 +478,7 @@ let currentAvatarKey = (() => {
 })();
 
 let catalog = null;
+let currentComboId = 'gflow.showroom.demo';
 let currentSelection = { model: 'gflow', scene: 'showroom', avatar: 'female', view: 'stage', state: '' };
 let activeCombo = null;
 let isInteractiveCombo = true;
@@ -484,8 +540,18 @@ function syncUrl() {
   }
 }
 
-function getCurrentAvatarPreset(avatarKey = currentAvatarKey) {
-  return AVATAR_PRESETS[normalizeAvatarKey(avatarKey)] || AVATAR_PRESETS.female;
+function getCurrentAvatarPreset(comboOrKey = currentComboId) {
+  if (comboOrKey && AVATAR_PRESETS[comboOrKey]) return AVATAR_PRESETS[comboOrKey];
+  if (activeCombo?.id && AVATAR_PRESETS[activeCombo.id]) return AVATAR_PRESETS[activeCombo.id];
+  const norm = normalizeAvatarKey(comboOrKey);
+  if (catalog) {
+    const legacy = catalog.legacy_avatar_map?.[norm];
+    if (legacy) {
+      const cb = getCombo(catalog, legacy.model, legacy.scene, legacy.avatar);
+      if (cb && AVATAR_PRESETS[cb.id]) return AVATAR_PRESETS[cb.id];
+    }
+  }
+  return LEGACY_FALLBACK_PRESETS[norm] || Object.values(AVATAR_PRESETS)[0] || LEGACY_FALLBACK_PRESETS.female;
 }
 
 function formatManifestFps(targetManifest = manifest, fallback = 25) {
@@ -520,10 +586,14 @@ function isStylized3dManifest(targetManifest = manifest, preset = getCurrentAvat
 }
 
 function getStageTrackLabel(targetManifest = manifest, preset = getCurrentAvatarPreset()) {
+  const resTag = currentLang === 'en'
+    ? (preset?.badgeEn || targetManifest?.source_res_tag_en || preset?.badgeZh || '720p')
+    : (preset?.badgeZh || targetManifest?.source_res_tag || '720p 原片');
+  const fpsStr = formatManifestFps(targetManifest, 25);
   if (isStylized3dManifest(targetManifest, preset)) {
-    return t('track3dBadge').replace('{fps}', formatManifestFps(targetManifest, 30));
+    return t('track3dBadge').replace('{res}', resTag).replace('{fps}', fpsStr);
   }
-  return t('trackRealisticBadge').replace('{fps}', formatManifestFps(targetManifest, 25));
+  return t('trackRealisticBadge').replace('{res}', resTag).replace('{fps}', fpsStr);
 }
 
 function setSpeakingUi(isSpeaking) {
@@ -730,33 +800,26 @@ function resolveTurnSteps(steps, lang = currentLang, avatarKey = currentAvatarKe
   });
 }
 
-function getShowcaseClipsForLanguage(lang, avatarKey = currentAvatarKey) {
-  const prefix = lang === 'en' ? 'en' : 'zh';
-  const preset = getCurrentAvatarPreset(avatarKey);
-  const files = [
-    `${prefix}_rehearsal_1_welcome.mp4`,
-    `${prefix}_rehearsal_3_thinking.mp4`,
-    `${prefix}_rehearsal_4_nod.mp4`,
-    `${prefix}_rehearsal_5_happy.mp4`,
-    `${prefix}_quick_happy.mp4`,
-    `${prefix}_quick_nod.mp4`,
-  ];
-  if (preset.explainVariants) {
-    for (const variantId of EXPLAIN_VARIANT_IDS) {
-      files.push(`${prefix}_rehearsal_2_explain_${variantId}.mp4`);
-      files.push(`${prefix}_quick_explain_${variantId}.mp4`);
-    }
-  } else {
-    files.push(`${prefix}_rehearsal_2_explain.mp4`);
-    files.push(`${prefix}_quick_explain.mp4`);
+function getShowcaseClipsList(targetManifest = manifest) {
+  return Array.isArray(targetManifest?.showcase_clips) ? targetManifest.showcase_clips : [];
+}
+
+function getShowcaseClipsForLanguage(lang, comboOrKey = currentComboId) {
+  void lang;
+  const preset = getCurrentAvatarPreset(comboOrKey);
+  if (manifest && currentComboId === preset.key) {
+    return getShowcaseClipsList(manifest).map((c) => c.file).filter(Boolean);
   }
-  return files;
+  return [];
 }
 
 function preloadLanguageShowcaseClips(lang) {
   if (!media || !manifest || !isInteractiveCombo) return;
   const showcaseBaseUrl = getCurrentAvatarPreset().showcaseBaseUrl;
-  media.preloadUrls(getShowcaseClipsForLanguage(lang, currentAvatarKey).map((f) => `${showcaseBaseUrl}/${f}`));
+  const files = getShowcaseClipsForLanguage(lang, currentComboId);
+  if (files.length > 0) {
+    media.preloadUrls(files.map((f) => `${showcaseBaseUrl}/${f}`));
+  }
 }
 
 /* ==================== 3D Cascade Rendering ==================== */
@@ -863,12 +926,79 @@ function setInteractiveControlsEnabled(enabled) {
   if (els.scenarioLeft) els.scenarioLeft.classList.toggle('hidden', !enabled);
 }
 
+function renderInteractiveStateBar(initialState = '') {
+  if (!els.previewStateBar || !manifest) return;
+  els.previewStateBar.innerHTML = '';
+  const states = manifest.states || {};
+  const entries = Object.entries(states);
+  if (entries.length === 0) {
+    els.previewStateBar.classList.add('hidden');
+    return;
+  }
+  els.previewStateBar.classList.remove('hidden');
+  for (const [stateKey, entry] of entries) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'preview-state-btn';
+    btn.dataset.stateId = stateKey;
+    btn.dataset.avatarId = entry.avatar_id;
+    const label = currentLang === 'en' ? (entry.label_en || stateKey) : (entry.label_zh || entry.label || stateKey);
+    btn.textContent = label;
+    if (stateKey === initialState) btn.classList.add('active');
+    btn.onclick = () => {
+      if (!isInteractiveCombo || !media) return;
+      clearStreamTimers();
+      activeTurnId = null;
+      currentSelection.state = stateKey;
+      syncUrl();
+      const t0 = performance.now();
+      media.setMockAvatar(entry.avatar_id, { immediate: true });
+      const dt = Math.max(0.1, performance.now() - t0).toFixed(1);
+      const emoGuess = stateKey.startsWith('explain') || stateKey.startsWith('pitch') || stateKey === 'showcase' || stateKey === 'point_cart'
+        ? 'explain'
+        : (stateKey === 'idle' ? 'neutral' : (stateKey === 'heart' ? 'nod' : stateKey));
+      if (els.latencyBadge) els.latencyBadge.textContent = `${dt}ms · ${getStageTrackLabel()}`;
+      if (els.fsmInspector) els.fsmInspector.textContent = `cur=${entry.avatar_id} · direct=clip`;
+      setStatusDisplay(emoGuess, entry.avatar_id);
+      for (const b of els.previewStateBar.querySelectorAll('button')) {
+        b.classList.toggle('active', b.dataset.stateId === stateKey);
+      }
+    };
+    els.previewStateBar.appendChild(btn);
+  }
+}
+
+function updateQuickChipsForPack() {
+  const clips = getShowcaseClipsList(manifest);
+  const byState = new Map(clips.map((c) => [c.state, c]));
+  const isLive = currentSelection.scene === 'livestream';
+
+  const configs = isLive
+    ? [
+        [els.quickHappyBtn, '开场迎宾', 'Welcome', byState.get('welcome')?.text_zh || '欢迎新进直播间的朋友们'],
+        [els.quickTimeBtn, '卖点讲解', 'Pitch A', byState.get('pitch_a')?.text_zh || '介绍一下这款产品'],
+        [els.quickExplainBtn, '指向购物车', 'Point Cart', byState.get('point_cart')?.text_zh || '带我看看左下角小黄车'],
+      ]
+    : [
+        [els.quickHappyBtn, '微笑打招呼', 'Welcome', byState.get('happy')?.text_zh || '开心打个招呼并介绍 TalkAlive'],
+        [els.quickTimeBtn, '左向讲解', 'Explain Left', byState.get('explain_left')?.text_zh || '看左侧画面讲解一下'],
+        [els.quickExplainBtn, '聊原理', 'How It Works', byState.get('explain_base')?.text_zh || '讲解一下 TalkAlive 的动作与口型解耦'],
+      ];
+
+  for (const [btn, zhLabel, enLabel, prompt] of configs) {
+    if (!btn) continue;
+    btn.textContent = currentLang === 'en' ? enLabel : zhLabel;
+    btn.dataset.prompt = prompt;
+  }
+}
+
 function renderStageBadges(combo) {
   if (!els.stageBadges || !combo) return;
   els.stageBadges.innerHTML = '';
   const mObj = catalog?.models?.find((m) => m.id === combo.model);
   const items = [];
   if (mObj) items.push(currentLang === 'en' ? (mObj.label_en || mObj.label_zh) : mObj.label_zh);
+  if (combo.display_code) items.push(combo.display_code);
   const lsLabel = currentLang === 'en' ? (combo.lipsync?.label_en || combo.lipsync?.label_zh) : combo.lipsync?.label_zh;
   if (lsLabel) items.push(lsLabel);
   const badgeLabel = currentLang === 'en' ? (combo.badge_en || combo.badge_zh) : combo.badge_zh;
@@ -878,6 +1008,19 @@ function renderStageBadges(combo) {
     sp.className = 'badge-pill';
     sp.textContent = label;
     els.stageBadges.appendChild(sp);
+  }
+  if (els.showcaseHdLink) {
+    const hdUrl = combo.showcase_hd?.url;
+    if (hdUrl) {
+      const resLabel = currentLang === 'en'
+        ? (combo.badge_en || '720p')
+        : (combo.showcase_hd?.res_tag || combo.badge_zh || '720p 原片');
+      els.showcaseHdLink.href = hdUrl;
+      els.showcaseHdLink.textContent = t('showcaseHdBtn').replace('{res}', resLabel);
+      els.showcaseHdLink.classList.remove('hidden');
+    } else {
+      els.showcaseHdLink.classList.add('hidden');
+    }
   }
 }
 
@@ -1017,14 +1160,12 @@ async function applyCascadeSelection(desired, { persist = true, silent = false }
   if (!combo) return;
   if (combo.status === 'interactive') {
     els.nonInteractiveBanner?.classList.add('hidden');
-    els.previewStateBar?.classList.add('hidden');
     els.previewPosterImg?.classList.add('hidden');
     els.previewClipVideo?.pause?.();
     els.previewClipVideo?.classList.add('hidden');
     setInteractiveControlsEnabled(true);
     renderStageBadges(combo);
-    const charObj = (catalog.characters || []).find((c) => c.id === combo.character);
-    await switchAvatar(charObj?.key || 'female', { persist: false });
+    await switchCombo(combo, { initialState: currentSelection.state, persist: false });
   } else {
     showPreviewStageForCombo(combo, currentSelection.state);
   }
@@ -1106,9 +1247,12 @@ function applyLanguage(lang) {
   if (els.tabDevBtn) els.tabDevBtn.textContent = d.tabDev;
   if (els.linkRepo) els.linkRepo.textContent = d.linkRepo;
   if (els.inlineRehearsalBtn) els.inlineRehearsalBtn.textContent = d.inlineRehearsal;
-  if (els.quickHappyBtn) { els.quickHappyBtn.textContent = d.quickHappy; els.quickHappyBtn.dataset.prompt = d.quickHappyPrompt; }
-  if (els.quickTimeBtn) { els.quickTimeBtn.textContent = d.quickTime; els.quickTimeBtn.dataset.prompt = d.quickTimePrompt; }
-  if (els.quickExplainBtn) { els.quickExplainBtn.textContent = d.quickExplain; els.quickExplainBtn.dataset.prompt = d.quickExplainPrompt; }
+  if (manifest) updateQuickChipsForPack();
+  else {
+    if (els.quickHappyBtn) { els.quickHappyBtn.textContent = d.quickHappy; els.quickHappyBtn.dataset.prompt = d.quickHappyPrompt; }
+    if (els.quickTimeBtn) { els.quickTimeBtn.textContent = d.quickTime; els.quickTimeBtn.dataset.prompt = d.quickTimePrompt; }
+    if (els.quickExplainBtn) { els.quickExplainBtn.textContent = d.quickExplain; els.quickExplainBtn.dataset.prompt = d.quickExplainPrompt; }
+  }
   if (els.rawLabel) els.rawLabel.textContent = d.rawLabel;
   if (els.cleanLabel) els.cleanLabel.textContent = d.cleanLabel;
   if (els.nineStateTitle) els.nineStateTitle.textContent = d.nineStateTitle;
@@ -1300,85 +1444,59 @@ function runSimulatedTurn(userText, rawSteps) {
   playStep(0);
 }
 
+function clipToTurnStep(sc) {
+  const emo = sc.emo || (sc.state === 'happy' ? 'happy' : (sc.state === 'welcome' ? 'welcome' : 'explain'));
+  const text = sc.text_zh || '';
+  return {
+    emo,
+    stateKey: sc.state,
+    clip: sc.file,
+    chunks: [`[emo:${emo}] `, text],
+  };
+}
+
 function matchLocalReply(userText) {
-  const txt = String(userText || '').trim();
-  const low = txt.toLowerCase();
+  const clips = getShowcaseClipsList(manifest);
+  if (clips.length > 0) {
+    const byState = new Map(clips.map((c) => [c.state, c]));
+    const low = String(userText || '').trim().toLowerCase();
+    const pick = (...states) => states.map((s) => byState.get(s)).find(Boolean) || clips[0];
 
-  // FAQ fixed answers for unconfigured LLM fallback
-  if (/部署|安装|docker|cpu|怎么跑|deploy|install|local/.test(low)) {
-    return currentLang === 'en'
-      ? [{ emo: 'explain', stateKey: 'explain', explainScenario: 'quick_explain', chunks: ['[emo:explain] Launch TalkAlive locally with Docker Compose or Python. For local Chinese/English voice, configure sensevoice_local for ASR and edge_tts for TTS.'] }]
-      : [{ emo: 'explain', stateKey: 'explain', explainScenario: 'quick_explain', chunks: ['[emo:explain] 可通过 Docker Compose 或本地 Python 一键启动 TalkAlive，并支持 SenseVoice 中英文识别与 Edge-TTS 语音合成。'] }];
-  }
-  if (/开源|协议|open.?source|license/.test(low)) {
-    return currentLang === 'en'
-      ? [{ emo: 'happy', stateKey: 'happy', clip: 'en_quick_happy.mp4', chunks: ['[emo:happy] TalkAlive is Apache-2.0 open source! Connect your own OpenAI-compatible LLM key anytime in Settings for live conversation.'] }]
-      : [{ emo: 'happy', stateKey: 'happy', clip: 'zh_quick_happy.mp4', chunks: ['[emo:happy] TalkAlive 基于 Apache-2.0 开源；如需自由对话，点右上角配置按钮接入自己的 LLM 即可。'] }];
-  }
-  if (/llm|byok|api.?key|配置|模型|ollama|deepseek|openai/.test(low)) {
-    return currentLang === 'en'
-      ? [{ emo: 'nod', stateKey: 'nod', clip: 'en_quick_nod.mp4', chunks: ['[emo:nod] Click "Configure LLM" above to enter OpenAI, DeepSeek, OpenRouter, or local Ollama. Your API key stays strictly in browser memory and is never persisted.'] }]
-      : [{ emo: 'nod', stateKey: 'nod', clip: 'zh_quick_nod.mp4', chunks: ['[emo:nod] 点上方「配置 LLM」即可填入 OpenAI、DeepSeek、OpenRouter 或本地 Ollama；API Key 只存浏览器内存，不落盘不上传，未配置时自动使用固定回答兜底。'] }];
-  }
-  if (/语音|音轨|打断|voice|audio|barge/.test(low)) {
-    return currentLang === 'en'
-      ? [{ emo: 'explain', stateKey: 'explain', explainScenario: 'quick_explain', chunks: ['[emo:explain] Every showcase clip carries natural pre-rendered speech audio and synced lips. Toggle the speaker button anytime, or hit Interrupt to snap back to idle instantly.'] }]
-      : [{ emo: 'explain', stateKey: 'explain', explainScenario: 'quick_explain', chunks: ['[emo:explain] 所有演示片段均自带自然人声音轨与口型同步，右上角可随时静音/开声，说话过程中点击「打断」即可毫秒级回到待机。'] }];
-  }
-
-  const rules = profile?.fallback?.keyword_rules || [];
-  let matchedEmo = 'explain';
-  for (const rule of rules) {
-    try {
-      if (new RegExp(rule.pattern, 'i').test(txt)) {
-        matchedEmo = rule.emo;
-        break;
-      }
-    } catch {
-      // ignore malformed regex
+    if (/小黄车|购物车|下单|购买|链接|cart|buy|link/.test(low) && byState.has('point_cart')) {
+      return [clipToTurnStep(byState.get('point_cart'))];
     }
+    if (/商品|展示|好物|showcase|product/.test(low) && byState.has('showcase')) {
+      return [clipToTurnStep(byState.get('showcase'))];
+    }
+    if (/卖点|直播|二十四|24|轮班|pitch/.test(low) && byState.has('pitch_a')) {
+      return [clipToTurnStep(byState.get('pitch_a'))];
+    }
+    if (/左|left|管线|闭唇母带/.test(low) && byState.has('explain_left')) {
+      return [clipToTurnStep(byState.get('explain_left'))];
+    }
+    if (/右|right|打断|收势/.test(low) && byState.has('explain_right')) {
+      return [clipToTurnStep(byState.get('explain_right'))];
+    }
+    if (/欢迎|你好|您好|开场|hello|hi|welcome/.test(low)) {
+      return [clipToTurnStep(pick('welcome', 'happy'))];
+    }
+    if (/开心|微笑|谢谢|点赞|关注|happy|thanks|smile/.test(low)) {
+      return [clipToTurnStep(pick('happy', 'welcome'))];
+    }
+    return [clipToTurnStep(pick('explain_base', 'pitch_a', 'welcome'))];
   }
 
-  if (currentLang === 'en') {
-    if (matchedEmo === 'thinking') {
-      return [
-        { tool: 'get_current_time', emo: 'thinking', stateKey: 'thinking', clip: 'en_rehearsal_3_thinking.mp4', chunks: ['[emo:thinking] ⏱️ ', 'Let me check your local clock via a simulated tool call. '] },
-        { emo: 'nod', stateKey: 'nod', clip: 'en_quick_nod.mp4', chunks: ['[emo:nod] ✅ ', 'Got it! All set, and every control tag was stripped cleanly mid-stream.'] },
-      ];
-    }
-    if (matchedEmo === 'happy') {
-      return [{ emo: 'happy', stateKey: 'happy', clip: 'en_quick_happy.mp4', chunks: ['[emo:hap', 'py] 😊 ', 'Here is a happy smile! TalkAlive decouples 9-state motion from WebRTC lip-sync so you can try it on CPU and scale to RTX GPU.'] }];
-    }
-    if (matchedEmo === 'welcome') {
-      return [{ emo: 'welcome', stateKey: 'welcome', clip: 'en_rehearsal_1_welcome.mp4', chunks: ['[emo:welcome] 👋 ', 'Hello! Welcome to the TalkAlive live browser demo.'] }];
-    }
-    if (matchedEmo === 'nod') {
-      return [{ emo: 'nod', stateKey: 'nod', clip: 'en_quick_nod.mp4', chunks: ['[emo:nod] 👍 ', 'Got it! All set, and every control tag was stripped cleanly mid-stream.'] }];
-    }
-    return [{ emo: 'explain', stateKey: 'explain', explainScenario: 'quick_explain', clip: 'en_quick_explain.mp4', chunks: ['[emo:explain] 💡 ', 'TalkAlive drives 9 natural motion clips with weighted gesture rotation, zero-leak streaming tag stripping, and instant barge-in.'] }];
-  }
-
-  if (matchedEmo === 'thinking') {
-    return [
-      { tool: 'get_current_time', emo: 'thinking', stateKey: 'thinking', clip: 'zh_rehearsal_3_thinking.mp4', chunks: ['[emo:thinking] ⏱️ ', '让我顺便调用工具，帮你核对一下当前时间。'] },
-      { emo: 'nod', stateKey: 'nod', clip: 'zh_quick_nod.mp4', chunks: ['[emo:nod] ✅ ', '收到明白！时间已经核对好了，所有控制标签都在流式阶段自动剥离。'] },
-    ];
-  }
-  if (matchedEmo === 'happy') {
-    return [{ emo: 'happy', stateKey: 'happy', clip: 'zh_quick_happy.mp4', chunks: ['[emo:hap', 'py] 😊 ', '太开心啦！TalkAlive 把 9 态动作编排与底层口型推流解耦，浏览器即可零门槛体验，一键就能切到 GPU 实时口型。'] }];
-  }
-  if (matchedEmo === 'welcome') {
-    return [{ emo: 'welcome', stateKey: 'welcome', clip: 'zh_rehearsal_1_welcome.mp4', chunks: ['[emo:welcome] 👋 ', '你好！欢迎来到 TalkAlive 在线体验页。'] }];
-  }
-  if (matchedEmo === 'nod') {
-    return [{ emo: 'nod', stateKey: 'nod', clip: 'zh_quick_nod.mp4', chunks: ['[emo:nod] 👍 ', '收到明白！时间已经核对好了，所有控制标签都在流式阶段自动剥离。'] }];
-  }
-  return [{ emo: 'explain', stateKey: 'explain', explainScenario: 'quick_explain', clip: 'zh_quick_explain.mp4', chunks: ['[emo:explain] 💡 ', 'TalkAlive 用 9 态动作底片配合加权防重手势轮换，每段完整播完尾帧锚点再无缝衔接，同时支持毫秒级打断回待机。'] }];
+  return [{ emo: 'explain', stateKey: 'explain_base', chunks: ['[emo:explain] ', 'TalkAlive 已就绪，欢迎体验实时动作与打断。'] }];
 }
 
 function triggerRehearsal() {
   if (!isInteractiveCombo) return;
   if (byokAbortController) { byokAbortController.abort(); byokAbortController = null; }
+  const clips = getShowcaseClipsList(manifest);
+  if (clips.length > 0) {
+    runSimulatedTurn(t('rehearsalUserMsg'), clips.map(clipToTurnStep));
+    return;
+  }
   runSimulatedTurn(t('rehearsalUserMsg'), REHEARSAL_SCRIPTS[currentLang] || REHEARSAL_SCRIPTS.zh);
 }
 
@@ -1683,8 +1801,8 @@ async function copyDeployCmd() {
   setTimeout(() => { els.copyCmdBtn.textContent = t('copyBtn'); }, 1600);
 }
 
-async function loadManifestForAvatar(avatarKey) {
-  const preset = getCurrentAvatarPreset(avatarKey);
+async function loadManifestForAvatar(comboOrKey) {
+  const preset = getCurrentAvatarPreset(comboOrKey);
   if (manifestCache.has(preset.key)) return manifestCache.get(preset.key);
   const resp = await fetch(preset.manifestUrl);
   if (!resp.ok) {
@@ -1716,21 +1834,23 @@ function createEmotionController(activeProfile) {
   });
 }
 
-async function switchAvatar(avatarKey, { persist = true } = {}) {
-  const targetKey = normalizeAvatarKey(avatarKey);
+async function switchCombo(combo, { initialState = '', persist = true } = {}) {
+  if (!combo) return;
+  const preset = getCurrentAvatarPreset(combo.id);
   const switchSeq = ++avatarSwitchToken;
+  const prevComboId = currentComboId;
   const prevKey = currentAvatarKey;
 
   stopActiveTurn({ snapToIdle: false });
 
   try {
-    const nextManifest = await loadManifestForAvatar(targetKey);
+    const nextManifest = await loadManifestForAvatar(combo.id);
     if (switchSeq !== avatarSwitchToken) return;
 
-    currentAvatarKey = targetKey;
-    if (persist) writeStoredSelection({ avatar: currentAvatarKey });
+    currentComboId = combo.id;
+    currentAvatarKey = preset.avatarKey || 'female';
+    if (persist) writeStoredSelection({ model: combo.model, scene: combo.scene, avatar: currentAvatarKey });
 
-    const preset = getCurrentAvatarPreset(currentAvatarKey);
     manifest = nextManifest;
     profile = buildProfileForManifest(baseProfile, manifest);
 
@@ -1749,54 +1869,80 @@ async function switchAvatar(avatarKey, { persist = true } = {}) {
     els.avatarVideo?.classList.remove('hidden');
     updateAvatarSwitcherUi();
     updatePackInfo();
+    updateQuickChipsForPack();
     renderNineStateChips();
     preloadLanguageShowcaseClips(currentLang);
 
-    const idleId = getIdleAvatarId();
-    media.setMockAvatar(idleId, { immediate: true });
-    setStatusDisplay('neutral', idleId);
-    els.latencyBadge.textContent = getStageTrackLabel();
-    els.fsmInspector.textContent = `cur=${idleId} · next=none`;
+    const requestedEntry = initialState && manifest?.states?.[initialState];
+    const startStateKey = requestedEntry ? initialState : 'idle';
+    const startAvatarId = requestedEntry ? requestedEntry.avatar_id : getIdleAvatarId();
+    const startEmo = startStateKey.startsWith('explain') || startStateKey.startsWith('pitch') || startStateKey === 'showcase' || startStateKey === 'point_cart'
+      ? 'explain'
+      : (startStateKey === 'idle' ? 'neutral' : (startStateKey === 'heart' ? 'nod' : startStateKey));
+
+    renderInteractiveStateBar(startStateKey);
+    media.setMockAvatar(startAvatarId, { immediate: true });
+    setStatusDisplay(startEmo, startAvatarId);
+    if (els.latencyBadge) els.latencyBadge.textContent = getStageTrackLabel();
+    if (els.fsmInspector) els.fsmInspector.textContent = `cur=${startAvatarId} · next=none`;
   } catch (err) {
     if (switchSeq !== avatarSwitchToken) return;
+    currentComboId = prevComboId;
     currentAvatarKey = prevKey;
     updateAvatarSwitcherUi();
-    if (targetKey === '3d') appendMessage('tool', t('avatar3dUnavailable'));
-    else appendMessage('interrupt', `${t('avatarSwitchError')}: ${err.message}`);
+    appendMessage('interrupt', `${t('avatarSwitchError')}: ${err.message}`);
   }
+}
+
+async function switchAvatar(avatarKey, { persist = true } = {}) {
+  const targetKey = normalizeAvatarKey(avatarKey);
+  if (catalog) {
+    const legacy = catalog.legacy_avatar_map?.[targetKey];
+    const targetCombo = legacy ? getCombo(catalog, legacy.model, legacy.scene, legacy.avatar) : null;
+    if (targetCombo) {
+      await applyCascadeSelection({ model: targetCombo.model, scene: targetCombo.scene, avatar: targetKey, view: 'stage', state: '' }, { persist });
+      return;
+    }
+  }
+  const fallbackPreset = LEGACY_FALLBACK_PRESETS[targetKey] || LEGACY_FALLBACK_PRESETS.female;
+  await switchCombo({ id: fallbackPreset.key, model: 'gflow', scene: 'showroom', character: 'demo' }, { persist });
 }
 
 async function bootstrap() {
   applyLanguage(currentLang);
 
-  // Load catalog.json (gracefully fall back to legacy 3-button switcher if missing/invalid)
+  // Load catalog.json and populate AVATAR_PRESETS dynamically for all 7 combos
   try {
     catalog = await loadCatalog(CATALOG_URL);
+    populatePresetsFromCatalog(catalog);
     const parsed = parseQuerySelection(window.location.search, catalog, readStoredSelection());
     const resolved = resolveCascadeSelection(catalog, parsed, { lang: currentLang });
     currentSelection = resolved.selection;
     activeCombo = resolved.combo;
+    currentComboId = activeCombo?.id || 'gflow.showroom.demo';
     const ch = (catalog.characters || []).find((c) => c.id === activeCombo?.character);
     if (ch?.key) currentAvatarKey = normalizeAvatarKey(ch.key);
     if (resolved.fallbackNotice) showToast(resolved.fallbackNotice, 4000);
   } catch (err) {
     console.warn('[live-demo] catalog.json unavailable, falling back to legacy 3-avatar switcher:', err);
     catalog = null;
+    Object.assign(AVATAR_PRESETS, LEGACY_FALLBACK_PRESETS);
     els.cascadeBar?.classList.add('hidden');
     els.legacyAvatarSwitcher?.classList.remove('hidden');
   }
 
-  const initialPreset = getCurrentAvatarPreset(currentAvatarKey);
+  const initialPreset = getCurrentAvatarPreset(currentComboId);
   let manifestData;
   let fellBackFrom3d = false;
   const profileRespPromise = fetch(PROFILE_URL);
   try {
     manifestData = await loadManifestForAvatar(initialPreset.key);
   } catch (err) {
-    if (initialPreset.key === '3d') {
+    if (currentAvatarKey === '3d') {
       fellBackFrom3d = true;
       currentAvatarKey = 'female';
-      manifestData = await loadManifestForAvatar('female');
+      currentComboId = 'gflow.showroom.demo';
+      manifestData = await loadManifestForAvatar(currentComboId);
     } else {
       throw err;
     }
@@ -1809,9 +1955,10 @@ async function bootstrap() {
   baseProfile = emotionsCfg.profiles[emotionsCfg.default_profile || 'demo_9state'];
   profile = buildProfileForManifest(baseProfile, manifest);
 
-  const activePreset = getCurrentAvatarPreset(currentAvatarKey);
+  const activePreset = getCurrentAvatarPreset(currentComboId);
   updateAvatarSwitcherUi();
   updatePackInfo();
+  updateQuickChipsForPack();
 
   media = new TalkAliveMediaClient({
     videoEl: els.avatarVideo,

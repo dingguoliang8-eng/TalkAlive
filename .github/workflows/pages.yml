@@ -11,6 +11,10 @@ on:
       - "assets/demo-avatar/**"
       - "assets/demo-avatar-male/**"
       - "assets/demo-avatar-3d/**"
+      - "assets/demo-avatar-gflow-livestream/**"
+      - "assets/demo-avatar-qwen-showroom/**"
+      - "assets/demo-avatar-qwen-livestream/**"
+      - "assets/demo-avatar-qwen-3d/**"
       - "scripts/build_live_demo.py"
       - ".github/workflows/pages.yml"
   workflow_dispatch:

@@ -46,45 +46,47 @@ test('Model/scene aliases resolve and hidden/unknown query values fall back clea
   assert.equal(bad.view, 'stage');
 });
 
-test('Public catalog enforces 1-A: no muse2api, no missing combos, no cost/qc keys, 4 native aliyun states', () => {
+test('Public catalog enforces 1-A: no muse2api, no missing combos, no cost/qc keys, all 7 combos interactive with honest badges', () => {
   assert.deepEqual(getAvailableModels(catalog).map((m) => m.id), ['gflow', 'aliyun']);
+  assert.equal(catalog.combos.length, 7);
   for (const m of catalog.models) {
     assert.equal('cost' in m, false);
   }
   for (const cb of catalog.combos) {
     assert.notEqual(cb.model, 'muse2api');
-    assert.notEqual(cb.status, 'missing');
+    assert.equal(cb.status, 'interactive', `Expected interactive status on ${cb.id}`);
+    assert.equal(cb.stage?.mode, 'interactive', `Expected stage.mode=interactive on ${cb.id}`);
+    assert.ok(cb.stage?.manifest_url, `Expected manifest_url on ${cb.id}`);
+    assert.ok(cb.showcase_hd?.url, `Expected showcase_hd.url on ${cb.id}`);
+    if (cb.model === 'gflow') {
+      assert.equal(cb.badge_zh, '720p 原片', `Honest 720p badge on ${cb.id}`);
+    } else if (cb.model === 'aliyun') {
+      assert.equal(cb.badge_zh, '1080p 原生', `Honest 1080p badge on ${cb.id}`);
+    }
     for (const entry of Object.values(cb.states || {})) {
       assert.equal('qc' in entry, false);
     }
   }
 
-  const aliyun = getCombo(catalog, 'aliyun', 'livestream', 'female');
-  const publicAliyun = Object.entries(aliyun.states)
-    .filter(([, entry]) => isPublicStateEntry(entry))
-    .map(([id]) => id)
-    .sort();
-  assert.deepEqual(publicAliyun, ['heart', 'idle', 'pitch_b', 'welcome']);
-
-  const gflow = getCombo(catalog, 'gflow', 'livestream', 'female');
-  for (const entry of Object.values(gflow.states)) {
-    const upscaled = entry.full.find((r) => r.res_tag === '1080p 升频');
-    assert.ok(upscaled, 'Expected 1080p upscaled ref');
-    assert.equal(upscaled.native, false);
-  }
+  const gflowLs = getCombo(catalog, 'gflow', 'livestream', 'female');
+  assert.equal(gflowLs.display_code, 'GF-LS-A v2');
+  const aliyunSr = getCombo(catalog, 'aliyun', 'showroom', 'female');
+  assert.equal(aliyunSr.display_code, 'Qwen-SR v2');
+  const aliyun3d = getCombo(catalog, 'aliyun', '3d', '3d');
+  assert.equal(aliyun3d.display_code, 'Qwen-3D-B v2');
 });
 
-test('Cascade fallback from unavailable combo redirects cleanly', () => {
+test('Cascade fallback from unavailable character (aliyun showroom male) redirects cleanly to available character', () => {
   const res = resolveCascadeSelection(catalog, {
     model: 'aliyun',
     scene: 'showroom',
-    avatar: 'female',
+    avatar: 'male',
     view: 'stage',
   });
   assert.equal(res.selection.model, 'aliyun');
-  assert.equal(res.selection.scene, 'livestream');
+  assert.equal(res.selection.scene, 'showroom');
   assert.equal(res.selection.avatar, 'female');
-  assert.equal(buildQueryString(res.selection), '?model=aliyun&scene=livestream&avatar=female');
+  assert.equal(buildQueryString(res.selection), '?model=aliyun&scene=showroom&avatar=female');
 });
 
 test('CLI template rendering substitutes placeholders cleanly and contains zero real secrets', () => {
