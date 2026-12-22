@@ -111,6 +111,10 @@ const EXPLAIN_VARIANT_SEQUENCES = {
 };
 const EXPLAIN_VARIANT_IDS = Object.keys(EXPLAIN_VARIANT_SEQUENCES);
 const EXPLAIN_SEGMENT_MS = 4000;
+const SCENE_BRIDGE_MS = 260;
+const SILENT_BEAT_MS = 1350;
+const STAGE_CROSSFADE_MS = 110;
+const INTERRUPT_FADE_MS = 55;
 
 const EMO_LABELS = {
   zh: { neutral: '待机', welcome: '欢迎', thinking: '思考', explain: '讲解', happy: '开心', nod: '点头' },
@@ -506,6 +510,14 @@ let soundEnabled = true;
 let activeConsoleTab = 'byok';
 const lastExplainVariantByScope = new Map();
 let lastExplainVariant = '';
+let lastFallbackReplyIdx = -1;
+
+function setStageLayerTransition(ms = 0) {
+  const value = ms > 0 ? `opacity ${ms}ms ease-out` : 'none';
+  for (const el of [media?.activeVideoEl, media?.standbyVideoEl, els.avatarVideo]) {
+    if (el && el.style) el.style.transition = value;
+  }
+}
 
 // Pure in-memory BYOK configuration (never persisted to localStorage / sessionStorage / cookies)
 const byokState = {
@@ -758,6 +770,7 @@ function renderNineStateChips() {
       if (!isInteractiveCombo) return;
       clearStreamTimers();
       activeTurnId = null;
+      setStageLayerTransition(STAGE_CROSSFADE_MS);
       const t0 = performance.now();
       media.setMockAvatar(entry.avatar_id, { immediate: true });
       const dt = Math.max(0.1, performance.now() - t0).toFixed(1);
@@ -951,6 +964,7 @@ function renderInteractiveStateBar(initialState = '') {
       activeTurnId = null;
       currentSelection.state = stateKey;
       syncUrl();
+      setStageLayerTransition(STAGE_CROSSFADE_MS);
       const t0 = performance.now();
       media.setMockAvatar(entry.avatar_id, { immediate: true });
       const dt = Math.max(0.1, performance.now() - t0).toFixed(1);
@@ -1334,6 +1348,7 @@ function runSimulatedTurn(userText, rawSteps) {
     clearStreamTimers();
     activeTurnId = null;
     const idleId = getIdleAvatarId();
+    setStageLayerTransition(STAGE_CROSSFADE_MS);
     media.setMockAvatar(idleId, { immediate: false });
     setStatusDisplay('neutral', idleId);
     els.latencyBadge.textContent = getStageTrackLabel();
@@ -1356,7 +1371,15 @@ function runSimulatedTurn(userText, rawSteps) {
     seqCounter += 1;
 
     const nextStep = steps[idx + 1];
-    if (nextStep?.clip) media.preloadUrls([`${showcaseBaseUrl}/${nextStep.clip}`]);
+    const preloadList = [];
+    if (nextStep?.clip) preloadList.push(`${showcaseBaseUrl}/${nextStep.clip}`);
+    const idleEntry = manifest?.states?.idle;
+    if (idleEntry?.video) preloadList.push(`${getCurrentAvatarPreset().assetBaseUrl}/${idleEntry.video}`);
+    if (preloadList.length > 0) media.preloadUrls(preloadList);
+
+    if (idx > 0 && cleanAcc && !/\s$/.test(cleanAcc) && !step.silentBeat) {
+      cleanAcc += ' ';
+    }
 
     const applyExplainStage = (stageIdx) => {
       const stageStateKey = explainStates[stageIdx];
@@ -1373,7 +1396,7 @@ function runSimulatedTurn(userText, rawSteps) {
     els.latencyBadge.textContent = getStageTrackLabel();
     if (step.tool) appendMessage('tool', `⏱ ${t('toolStartMsg')}`);
 
-    const expandedChunks = expandStreamChunks(step.chunks);
+    const expandedChunks = expandStreamChunks(step.chunks || []);
     const perChunkDelay = Math.max(80, Math.min(180, Math.round(2600 / Math.max(1, expandedChunks.length))));
     let chunkOffset = 60;
     for (const chunk of expandedChunks) {
@@ -1407,7 +1430,21 @@ function runSimulatedTurn(userText, rawSteps) {
         const nowStr = new Date().toLocaleTimeString(currentLang === 'en' ? 'en-US' : 'zh-CN');
         appendMessage('tool', `✓ ${t('toolDoneMsg').replace('{time}', nowStr)}`);
       }
-      playStep(idx + 1);
+      const next = steps[idx + 1];
+      if (!next) {
+        finishTurn();
+        return;
+      }
+      const bridgeMs = typeof step.bridgeMs === 'number' ? step.bridgeMs : (step.silentBeat ? 140 : SCENE_BRIDGE_MS);
+      if (bridgeMs > 0) {
+        const idleId = getIdleAvatarId();
+        setStageLayerTransition(STAGE_CROSSFADE_MS);
+        media.setMockAvatar(idleId, { immediate: true });
+        setStatusDisplay('neutral', idleId);
+        streamTimers.push(setTimeout(() => playStep(idx + 1), bridgeMs));
+      } else {
+        playStep(idx + 1);
+      }
     };
 
     let fallbackTriggered = false;
@@ -1417,8 +1454,9 @@ function runSimulatedTurn(userText, rawSteps) {
       clearExplainStageTimers();
       els.latencyBadge.textContent = t('fallbackClipTag');
       els.fsmInspector.textContent = `cur=${avatarId} · fallback=base_clip`;
+      setStageLayerTransition(STAGE_CROSSFADE_MS);
       media.setMockAvatar(avatarId, { immediate: true });
-      streamTimers.push(setTimeout(advanceToNext, 4000));
+      streamTimers.push(setTimeout(advanceToNext, step.durationMs || 4000));
     };
 
     if (explainStates) {
@@ -1430,7 +1468,12 @@ function runSimulatedTurn(userText, rawSteps) {
       }
     }
 
-    if (step.clip) {
+    if (step.silentBeat) {
+      setStageLayerTransition(STAGE_CROSSFADE_MS);
+      media.setMockAvatar(avatarId, { immediate: true });
+      streamTimers.push(setTimeout(advanceToNext, step.durationMs || SILENT_BEAT_MS));
+    } else if (step.clip) {
+      setStageLayerTransition(STAGE_CROSSFADE_MS);
       media.playSpokenClip(`${showcaseBaseUrl}/${step.clip}`, {
         avatarId,
         onEnded: advanceToNext,
@@ -1455,13 +1498,71 @@ function clipToTurnStep(sc) {
   };
 }
 
+function buildRehearsalSteps(clips) {
+  const states = manifest?.states || {};
+  const steps = [];
+  const total = clips.length;
+  clips.forEach((sc, idx) => {
+    const isLast = idx === total - 1;
+    // Inject a brief silent tool-call / gesture beat before the closing happy line
+    if (isLast && total >= 3) {
+      if (states.thinking) {
+        steps.push({
+          emo: 'thinking',
+          stateKey: 'thinking',
+          silentBeat: true,
+          tool: 'get_current_time',
+          durationMs: SILENT_BEAT_MS,
+          bridgeMs: 180,
+          chunks: ['[emo:thinking] '],
+        });
+      } else if (states.heart) {
+        steps.push({
+          emo: 'nod',
+          stateKey: 'heart',
+          silentBeat: true,
+          durationMs: 1600,
+          bridgeMs: 180,
+          chunks: ['[emo:nod] '],
+        });
+      }
+    }
+    const step = clipToTurnStep(sc);
+    step.bridgeMs = isLast ? 0 : SCENE_BRIDGE_MS;
+    steps.push(step);
+  });
+  return steps;
+}
+
 function matchLocalReply(userText) {
   const clips = getShowcaseClipsList(manifest);
+  const states = manifest?.states || {};
   if (clips.length > 0) {
     const byState = new Map(clips.map((c) => [c.state, c]));
     const low = String(userText || '').trim().toLowerCase();
-    const pick = (...states) => states.map((s) => byState.get(s)).find(Boolean) || clips[0];
+    const pick = (...names) => names.map((s) => byState.get(s)).find(Boolean) || clips[0];
 
+    if (/时间|几点|clock|time/.test(low) && states.thinking) {
+      const follow = pick('nod', 'explain_base', 'happy');
+      return [
+        {
+          emo: 'thinking',
+          stateKey: 'thinking',
+          silentBeat: true,
+          tool: 'get_current_time',
+          durationMs: SILENT_BEAT_MS,
+          bridgeMs: 180,
+          chunks: ['[emo:thinking] '],
+        },
+        ...(follow ? [{ ...clipToTurnStep(follow), bridgeMs: 0 }] : []),
+      ];
+    }
+    if (/原理|怎么工作|解耦|架构|打断|how it works|architecture|explain/.test(low)) {
+      const pair = [byState.get('explain_base') || byState.get('pitch_a'), byState.get('explain_left') || byState.get('showcase')].filter(Boolean);
+      if (pair.length >= 2) {
+        return pair.map((c, i) => ({ ...clipToTurnStep(c), bridgeMs: i === pair.length - 1 ? 0 : SCENE_BRIDGE_MS }));
+      }
+    }
     if (/小黄车|购物车|下单|购买|链接|cart|buy|link/.test(low) && byState.has('point_cart')) {
       return [clipToTurnStep(byState.get('point_cart'))];
     }
@@ -1474,7 +1575,7 @@ function matchLocalReply(userText) {
     if (/左|left|管线|闭唇母带/.test(low) && byState.has('explain_left')) {
       return [clipToTurnStep(byState.get('explain_left'))];
     }
-    if (/右|right|打断|收势/.test(low) && byState.has('explain_right')) {
+    if (/右|right|收势/.test(low) && byState.has('explain_right')) {
       return [clipToTurnStep(byState.get('explain_right'))];
     }
     if (/欢迎|你好|您好|开场|hello|hi|welcome/.test(low)) {
@@ -1483,7 +1584,10 @@ function matchLocalReply(userText) {
     if (/开心|微笑|谢谢|点赞|关注|happy|thanks|smile/.test(low)) {
       return [clipToTurnStep(pick('happy', 'welcome'))];
     }
-    return [clipToTurnStep(pick('explain_base', 'pitch_a', 'welcome'))];
+    // Rotate fallback showcase clips so consecutive free-text prompts don't feel monotonous
+    const nextIdx = (lastFallbackReplyIdx + 1) % clips.length;
+    lastFallbackReplyIdx = nextIdx;
+    return [clipToTurnStep(clips[nextIdx])];
   }
 
   return [{ emo: 'explain', stateKey: 'explain_base', chunks: ['[emo:explain] ', 'TalkAlive 已就绪，欢迎体验实时动作与打断。'] }];
@@ -1494,7 +1598,7 @@ function triggerRehearsal() {
   if (byokAbortController) { byokAbortController.abort(); byokAbortController = null; }
   const clips = getShowcaseClipsList(manifest);
   if (clips.length > 0) {
-    runSimulatedTurn(t('rehearsalUserMsg'), clips.map(clipToTurnStep));
+    runSimulatedTurn(t('rehearsalUserMsg'), buildRehearsalSteps(clips));
     return;
   }
   runSimulatedTurn(t('rehearsalUserMsg'), REHEARSAL_SCRIPTS[currentLang] || REHEARSAL_SCRIPTS.zh);
@@ -1751,7 +1855,7 @@ function triggerSend(text) {
   runSimulatedTurn(clean, steps);
 }
 
-function stopActiveTurn({ snapToIdle = false } = {}) {
+function stopActiveTurn({ snapToIdle = false, transitionMs = INTERRUPT_FADE_MS } = {}) {
   const prevTurn = activeTurnId;
   if (byokAbortController) { byokAbortController.abort(); byokAbortController = null; }
   clearStreamTimers();
@@ -1759,7 +1863,10 @@ function stopActiveTurn({ snapToIdle = false } = {}) {
   isUserInterrupting = true;
   try {
     controller?.interrupt(prevTurn, { hard: true });
-    if (snapToIdle && media && profile) media.setMockAvatar(getIdleAvatarId(), { immediate: true });
+    if (snapToIdle && media && profile) {
+      setStageLayerTransition(transitionMs);
+      media.setMockAvatar(getIdleAvatarId(), { immediate: true });
+    }
   } finally {
     isUserInterrupting = false;
   }
@@ -1767,7 +1874,7 @@ function stopActiveTurn({ snapToIdle = false } = {}) {
 
 function triggerInterrupt() {
   const t0 = performance.now();
-  stopActiveTurn({ snapToIdle: true });
+  stopActiveTurn({ snapToIdle: true, transitionMs: INTERRUPT_FADE_MS });
   const idleId = getIdleAvatarId();
   const elapsedMs = Math.max(0.1, performance.now() - t0).toFixed(1);
   els.latencyBadge.textContent = `${elapsedMs}ms · ${getStageTrackLabel()}`;
@@ -1881,6 +1988,7 @@ async function switchCombo(combo, { initialState = '', persist = true } = {}) {
       : (startStateKey === 'idle' ? 'neutral' : (startStateKey === 'heart' ? 'nod' : startStateKey));
 
     renderInteractiveStateBar(startStateKey);
+    setStageLayerTransition(0);
     media.setMockAvatar(startAvatarId, { immediate: true });
     setStatusDisplay(startEmo, startAvatarId);
     if (els.latencyBadge) els.latencyBadge.textContent = getStageTrackLabel();

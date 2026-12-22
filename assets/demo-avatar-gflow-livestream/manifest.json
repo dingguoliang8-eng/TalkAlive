@@ -33,7 +33,7 @@
     "range": "tv"
   },
   "idle_source": "raw_dynamic",
-  "seam_lock_frames": 0,
+  "seam_lock_frames": 10,
   "states": {
     "idle": {
       "avatar_id": "gflow_ls_idle",
@@ -49,7 +49,7 @@
       "label": "欢迎开场",
       "label_zh": "欢迎开场",
       "label_en": "Welcome / greeting",
-      "sha256": "583f60f8a8769edbce4003529cc4203822ed810424d0ac2f5e3690efe308eb84"
+      "sha256": "a77ff55d9559b920749946a8ec3ef83516de0ea9f4190b9f0e9d718a34cf4a7c"
     },
     "pitch_a": {
       "avatar_id": "gflow_ls_pitch_a",
@@ -57,7 +57,7 @@
       "label": "话术讲解 A",
       "label_zh": "话术讲解 A",
       "label_en": "Pitch A",
-      "sha256": "633fdffbcb02f294131a9480ce1b80c3c46cf2b92f38bd068b5030268ec9da56"
+      "sha256": "10dbacea0ab053145339f443403319ab85071e23866c2c2c76c61a9a6dcc7a07"
     },
     "pitch_b": {
       "avatar_id": "gflow_ls_pitch_b",
@@ -65,7 +65,7 @@
       "label": "话术讲解 B",
       "label_zh": "话术讲解 B",
       "label_en": "Pitch B",
-      "sha256": "a2329b7dcab7aa5042ab872ec1a4d650c3939bb73a5d52d0441537cb1e8c461a"
+      "sha256": "e5f8ea6495da3a843ef11a4f82a65657a48c33cab2cc2302fcc837058b8c6428"
     },
     "point_cart": {
       "avatar_id": "gflow_ls_point_cart",
@@ -73,7 +73,7 @@
       "label": "指向购物车",
       "label_zh": "指向购物车",
       "label_en": "Point cart",
-      "sha256": "ac63cf9dcd4e9c421b60f1e5838283b71ef853ad2d0e797d0f92e433fe7bb949"
+      "sha256": "4b89e002c55976dd83bf92fec554db93245e43c69db509fcc512dee6ec5d5c02"
     },
     "showcase": {
       "avatar_id": "gflow_ls_showcase",
@@ -81,7 +81,7 @@
       "label": "展示商品",
       "label_zh": "展示商品",
       "label_en": "Showcase",
-      "sha256": "f2d3411aad216413bf2ee0373b89732a74b85ea4e8666849659d0316e135eeaf"
+      "sha256": "cc481ec90853fae16b0a4f76326aa326d6d63c682311fa3a1afb8273bf357dd7"
     },
     "heart": {
       "avatar_id": "gflow_ls_heart",
@@ -89,7 +89,7 @@
       "label": "比心互动",
       "label_zh": "比心互动",
       "label_en": "Heart gesture",
-      "sha256": "96102472ac0ed68e30ab41501f9dd1a9a6b7409736052e10406b798bdc4dfccf"
+      "sha256": "9f493d48ecc0d06b3433c5fed9e416993fe83283731a4c42bddc08d9c06df688"
     },
     "happy": {
       "avatar_id": "gflow_ls_happy",
@@ -97,7 +97,7 @@
       "label": "开心微笑",
       "label_zh": "开心微笑",
       "label_en": "Happy smile",
-      "sha256": "b009466d51a123ed0535cf4c54c4aa55f7188e59608ca26eb0b2af13fc91d1aa"
+      "sha256": "44282053c090647ec336d6df0b8fab0da49bb000844f39935cd70a0bcc3718aa"
     }
   },
   "emotion_slots": {
@@ -204,8 +204,8 @@
       "emo": "welcome",
       "file": "zh_welcome.mp4",
       "text_zh": "欢迎新进直播间的朋友们！今天带大家看看这款超自然的光影数字人主播。",
-      "duration_ms": 6698,
-      "sha256": "4f6a8bef4debeb9e3c0eda0d76ca15703a157d3674f3e5329518252452b42ef1"
+      "duration_ms": 7080,
+      "sha256": "c2728c44d1d7f8856e284a751e3f24576e923b19cd3cfcfa72bba9fa3651dd30"
     },
     {
       "id": "zh_pitch_a",
@@ -213,8 +213,8 @@
       "emo": "explain",
       "file": "zh_pitch_a.mp4",
       "text_zh": "大家看这个动作节奏和桌面细节，二十四小时轮班开播也能稳稳在线。",
-      "duration_ms": 6165,
-      "sha256": "e8caf2206b67ab605fa9541585bc5c39aa81d1b00e909240e20a2a3f6b7fecac"
+      "duration_ms": 6560,
+      "sha256": "a5e231f6d599b94fa3bb85435a640ba072c17db46b0a89461fc7dfe2385a96f2"
     },
     {
       "id": "zh_showcase",
@@ -222,8 +222,8 @@
       "emo": "explain",
       "file": "zh_showcase.mp4",
       "text_zh": "这边就是主推好物展示位，手势干净利落，完全不会挡住嘴型变化。",
-      "duration_ms": 6165,
-      "sha256": "abe08aaf5eed6551dc5b694d44b5a97f65c5267da96806137941cb75e4a40bdd"
+      "duration_ms": 6560,
+      "sha256": "bbd9cc7b7837a3305dd01e2847c78c620b4ab6b1bad69098dfab82ff89a15a0a"
     },
     {
       "id": "zh_point_cart",
@@ -231,8 +231,8 @@
       "emo": "explain",
       "file": "zh_point_cart.mp4",
       "text_zh": "喜欢的朋友快点左下角小黄车，立刻解锁同款高清直播演示方案哦！",
-      "duration_ms": 6058,
-      "sha256": "ab3d1fb3e20adfa81fe34f12279fb5e4f2687ff3626eb751e700e5eb82444673"
+      "duration_ms": 6440,
+      "sha256": "09fd021fbd355353e8ecd84e89d028f2bebfd889dddc9cea6536d09bdb306f12"
     },
     {
       "id": "zh_happy",
@@ -240,8 +240,8 @@
       "emo": "happy",
       "file": "zh_happy.mp4",
       "text_zh": "谢谢大家的点赞和支持，记得点个关注，下场福利马上安排！",
-      "duration_ms": 5205,
-      "sha256": "b589407668800f9e470fa6aca0b3508aa7dddf6ad01197c0d9d3591e17dbb981"
+      "duration_ms": 5600,
+      "sha256": "b6c3ca2222e67bb4afdef1b905095fdf3b2d7df64bee5c4ea35bc127f9737a57"
     }
   ],
   "default_profile": {
