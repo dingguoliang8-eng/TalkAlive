@@ -56,6 +56,80 @@ https://github.com/user-attachments/assets/731cd79f-e976-41b4-a9e4-26c132a18421
 
 </details>
 
+### 🎭 多角色高清成品展厅（7 条完整演示 · 千问原生 1080p & Google Flow 自然 720p）
+
+> 点击任意封面卡片即可播放或下载托管在 [`demo-assets-v1`](https://github.com/dingguoliang8-eng/TalkAlive/releases/tag/demo-assets-v1) 的完整有声成品（统一 `25fps`、`bt709`、`+faststart`）。写实角色采用 `MuseTalk 1.5` 口型同步，3D 角色采用原生动画动嘴对齐音频区间；Google Flow `v2` 全套底片均采用自然 `idle→idle` 全往返（零加速/零倒放）。
+
+#### 千问 / 万相（`wan2.7-i2v` · 原生 `1080×1920`，25fps）
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/qwen_showroom_presenter_showcase_1080p.mp4">
+        <img src="assets/demo/showcase_v2/qwen_showroom_presenter.webp" alt="千问展厅主播" width="210" />
+      </a><br/>
+      <b>展厅主播</b><br/>
+      <sub>1080×1920 原生 · 32.7s · MuseTalk 1.5</sub><br/>
+      <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/qwen_showroom_presenter_showcase_1080p.mp4">▶ 播放 / 下载（8.1 MB）</a>
+    </td>
+    <td align="center" width="33%">
+      <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/qwen_livestream_host_showcase_1080p.mp4">
+        <img src="assets/demo/showcase_v2/qwen_livestream_host.webp" alt="千问带货直播" width="210" />
+      </a><br/>
+      <b>带货直播</b><br/>
+      <sub>1080×1920 原生 · 31.8s · MuseTalk 1.5</sub><br/>
+      <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/qwen_livestream_host_showcase_1080p.mp4">▶ 播放 / 下载（11.7 MB）</a>
+    </td>
+    <td align="center" width="33%">
+      <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/qwen_stylized_3d_showcase_1080p.mp4">
+        <img src="assets/demo/showcase_v2/qwen_stylized_3d.webp" alt="千问 3D 卡通" width="210" />
+      </a><br/>
+      <b>3D 卡通（`3D-B`）</b><br/>
+      <sub>1080×1920 原生 · 25.4s · 原生动嘴</sub><br/>
+      <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/qwen_stylized_3d_showcase_1080p.mp4">▶ 播放 / 下载（10.8 MB）</a>
+    </td>
+  </tr>
+</table>
+
+#### Google Flow（`omni-1.2-flash` · 原生 `720×1280`，25fps，自然 `idle→idle`）
+
+<table>
+  <tr>
+    <td align="center" width="25%">
+      <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_host_showcase_720p_v2.mp4">
+        <img src="assets/demo/showcase_v2/gflow_livestream_host.webp" alt="Google Flow 带货直播" width="165" />
+      </a><br/>
+      <b>带货直播（`GF-LS-A`）</b><br/>
+      <sub>720×1280 原生 · 31.9s</sub><br/>
+      <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_host_showcase_720p_v2.mp4">▶ 8.3 MB</a>
+    </td>
+    <td align="center" width="25%">
+      <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_showroom_female_showcase_720p_v2.mp4">
+        <img src="assets/demo/showcase_v2/gflow_showroom_female.webp" alt="Google Flow 展厅女" width="165" />
+      </a><br/>
+      <b>展厅女（`GF-SF-D`）</b><br/>
+      <sub>720×1280 原生 · 32.3s</sub><br/>
+      <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_showroom_female_showcase_720p_v2.mp4">▶ 5.5 MB</a>
+    </td>
+    <td align="center" width="25%">
+      <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_showroom_male_showcase_720p_v2.mp4">
+        <img src="assets/demo/showcase_v2/gflow_showroom_male.webp" alt="Google Flow 展厅男" width="165" />
+      </a><br/>
+      <b>展厅男（`GF-SM-D`）</b><br/>
+      <sub>720×1280 原生 · 33.9s</sub><br/>
+      <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_showroom_male_showcase_720p_v2.mp4">▶ 5.3 MB</a>
+    </td>
+    <td align="center" width="25%">
+      <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_stylized_3d_showcase_720p_v3.mp4">
+        <img src="assets/demo/showcase_v2/gflow_stylized_3d.webp" alt="Google Flow 成年 3D" width="165" />
+      </a><br/>
+      <b>成年 3D（`GF-3D-D`）</b><br/>
+      <sub>720×1280 · 32.0s · 原生动嘴</sub><br/>
+      <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_stylized_3d_showcase_720p_v3.mp4">▶ 4.7 MB</a>
+    </td>
+  </tr>
+</table>
+
 <details>
 <summary>🖥️ TalkAlive 实时交互 Web 控制台截图（点击展开）</summary>
 
