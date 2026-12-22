@@ -72,7 +72,7 @@ def test_validate_catalog_rejects_cost_qc_and_muse2api(tmp_path: Path) -> None:
     cat_path = site / "catalog.json"
     data = json.loads(cat_path.read_text(encoding="utf-8"))
     data["models"][0]["cost"] = {"tier": "free", "label_zh": "0 现金"}
-    data["combos"][-1]["states"]["idle"]["qc"] = "pass"
+    data["combos"][-1].setdefault("states", {}).setdefault("idle", {})["qc"] = "pass"
     cat_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
     errors = validate_catalog(cat_path, live_demo_dir=site, repo_root=REPO_ROOT)
@@ -85,16 +85,16 @@ def test_validate_catalog_github_release_demo_assets_url_rules(tmp_path: Path) -
     shutil.copytree(LIVE_DEMO_DIR, site)
     cat_path = site / "catalog.json"
     data = json.loads(cat_path.read_text(encoding="utf-8"))
-    target_full = next(c for c in data["combos"] if c["id"] == "gflow.livestream.livestream_host")["states"]["welcome"]["full"]
+    target_hd = next(c for c in data["combos"] if c["id"] == "gflow.livestream.livestream_host")["showcase_hd"]
 
-    target_full[0]["host"] = "github_release"
-    target_full[0]["url"] = "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_livestream_host_welcome_1080p.mp4"
+    target_hd["host"] = "github_release"
+    target_hd["url"] = "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_host_showcase_720p_v2.mp4"
     cat_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     assert validate_catalog(cat_path, live_demo_dir=site, repo_root=REPO_ROOT) == []
     assert scan_public_copy(site) == []
 
     # Reject wrong host / foreign release URL
-    target_full[0]["url"] = "https://evil.example.com/demo-assets-v1/foo.mp4"
+    target_hd["url"] = "https://evil.example.com/demo-assets-v1/foo.mp4"
     cat_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     errs = validate_catalog(cat_path, live_demo_dir=site, repo_root=REPO_ROOT)
     assert any("github_release URL must match" in e for e in errs)

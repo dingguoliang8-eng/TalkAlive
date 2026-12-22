@@ -1,17 +1,24 @@
 {
   "schema_version": "1.2",
-  "avatar_pack": "demo_3d_9state",
+  "avatar_pack": "gflow_stylized_3d_v3",
+  "display_code": "GF-3D-D v3",
   "avatar_style": "stylized_3d",
   "lip_mode": "animated_talk",
   "lip_sync_required": false,
-  "description": "Stylized 3D 9-state avatar pack for TalkAlive zero-bake Mock mode (540x960 web preview, 24fps, H.264 High, BT.709, faststart, silent base clips). idle/thinking are closed-lip; the other 7 states carry baked cartoon mouth animation.",
-  "fps": 24,
-  "frame_count": 96,
+  "description": "GF-3D-D v3 (gflow/3d) compact 540x960 25fps H.264 High web interactive pack; source master: 720p 原片 (720x1280).",
+  "fps": 25,
+  "frame_count": 100,
   "duration_ms": 4000,
   "resolution": [
     540,
     960
   ],
+  "source_resolution": [
+    720,
+    1280
+  ],
+  "source_res_tag": "720p 原片",
+  "source_res_tag_en": "Native 720p",
   "codec": {
     "name": "h264",
     "profile": "High",
@@ -34,11 +41,8 @@
       "label": "呼吸待机",
       "label_zh": "呼吸待机",
       "label_en": "Idle breathing",
-      "lip_mode": "closed_lips",
-      "fps": 24,
-      "frame_count": 96,
-      "duration_ms": 4000,
-      "sha256": "28ba3ccb5e2350d50da7f1828e4301a480f78196c10517a3efa6fd468713d00f"
+      "sha256": "bd96f3f8ec3b154dec69cedf3d03fbba7a7c717f18990ee0bfba0855c6ffacc8",
+      "lip_mode": "closed_lips"
     },
     "welcome": {
       "avatar_id": "demo_3d_welcome",
@@ -46,11 +50,8 @@
       "label": "欢迎开场",
       "label_zh": "欢迎开场",
       "label_en": "Welcome / greeting",
-      "lip_mode": "animated_talk",
-      "fps": 24,
-      "frame_count": 96,
-      "duration_ms": 4000,
-      "sha256": "f6d51493ca2d14b6b0b9883aee18baa5d1c7d4096b66ad512ac33e20a30e6804"
+      "sha256": "3eff324823223dfab409f375eb67cd65716efe65bc8db6fb22262cb8b03702ff",
+      "lip_mode": "closed_lips"
     },
     "thinking": {
       "avatar_id": "demo_3d_thinking",
@@ -58,11 +59,8 @@
       "label": "思考查询",
       "label_zh": "思考查询",
       "label_en": "Thinking / lookup",
-      "lip_mode": "closed_lips",
-      "fps": 24,
-      "frame_count": 96,
-      "duration_ms": 4000,
-      "sha256": "8a95224b57c0d43f6127c2eb6d34ab661f8867846af050bac8c3f400bbd7896e"
+      "sha256": "c17f168b4393bab0bcb72f01cd12a42cd92ee12a08134944ab0455c68befae41",
+      "lip_mode": "closed_lips"
     },
     "explain_base": {
       "avatar_id": "demo_3d_explain_base",
@@ -70,11 +68,8 @@
       "label": "基础讲解",
       "label_zh": "基础讲解",
       "label_en": "Explain — base",
-      "lip_mode": "animated_talk",
-      "fps": 24,
-      "frame_count": 96,
-      "duration_ms": 4000,
-      "sha256": "2b78d415e59823d68d19071c8929877439eb54b1d7a0a69d2c76a5a4cb6f86b6"
+      "sha256": "e5ae97529e7ee387ffd4e7c55dc27bed342feccb79315564c913098376423a05",
+      "lip_mode": "closed_lips"
     },
     "explain_left": {
       "avatar_id": "demo_3d_explain_left",
@@ -82,11 +77,8 @@
       "label": "左向讲解",
       "label_zh": "左向讲解",
       "label_en": "Explain — gesture left",
-      "lip_mode": "animated_talk",
-      "fps": 24,
-      "frame_count": 96,
-      "duration_ms": 4000,
-      "sha256": "77f8d051e4e096f786c3800f40b9f2a521f709f0ab9e45d7bbab5b9765263fc5"
+      "sha256": "75b58c7ecfaff18b3bcf06bb7630fa81a03919c7260ac25504a61409583927f0",
+      "lip_mode": "closed_lips"
     },
     "explain_right": {
       "avatar_id": "demo_3d_explain_right",
@@ -94,11 +86,8 @@
       "label": "右向讲解",
       "label_zh": "右向讲解",
       "label_en": "Explain — gesture right",
-      "lip_mode": "animated_talk",
-      "fps": 24,
-      "frame_count": 96,
-      "duration_ms": 4000,
-      "sha256": "cc8d30962b19ffd07d4cbd95727619f9d1fd09196a65366983ad98b5ba291e3a"
+      "sha256": "46c77f8bb5242903278869f73cbe3f4883791b3c330854e3411aa217a598f90d",
+      "lip_mode": "closed_lips"
     },
     "explain": {
       "avatar_id": "demo_3d_explain",
@@ -106,11 +95,8 @@
       "label": "强调讲解",
       "label_zh": "强调讲解",
       "label_en": "Explain — emphasis",
-      "lip_mode": "animated_talk",
-      "fps": 24,
-      "frame_count": 96,
-      "duration_ms": 4000,
-      "sha256": "43b12c011cea8083d8354fa96cc0743f7dcad6d7766485da319d5e29fc5ee79d"
+      "sha256": "fdd48184cdc06fa4b0095284ea394f3e7e83a1abd3f0004118e86e531448629d",
+      "lip_mode": "closed_lips"
     },
     "happy": {
       "avatar_id": "demo_3d_happy",
@@ -118,11 +104,8 @@
       "label": "开心微笑",
       "label_zh": "开心微笑",
       "label_en": "Happy smile",
-      "lip_mode": "animated_talk",
-      "fps": 24,
-      "frame_count": 96,
-      "duration_ms": 4000,
-      "sha256": "5fa7759c5b92fed72a480e99d6b82a3f8baf196c244252671d9b485ce21cc6f1"
+      "sha256": "bbf9672ce7afd2f632a92f1a80f7ba947458d0f74b47f0a22731cb73a060fb5c",
+      "lip_mode": "closed_lips"
     },
     "nod": {
       "avatar_id": "demo_3d_nod",
@@ -130,16 +113,13 @@
       "label": "点头认可",
       "label_zh": "点头认可",
       "label_en": "Nod / acknowledge",
-      "lip_mode": "animated_talk",
-      "fps": 24,
-      "frame_count": 96,
-      "duration_ms": 4000,
-      "sha256": "64cbd3f713c1d0cb402f6586e3d0ce5e1abca9eec629f9a861d95dfcf601d05c"
+      "sha256": "f90aa88db022599fddcf75ee2e0ae979ceb02a4feece1248ada2fcaaf52ee978",
+      "lip_mode": "closed_lips"
     }
   },
   "emotion_slots": {
     "neutral": {
-      "description": "自然呼吸待机或平稳回应（闭唇）",
+      "description": "自然呼吸待机（闭唇）",
       "primary": "demo_3d_idle",
       "variants": [
         "demo_3d_idle"
@@ -221,7 +201,7 @@
       "enabled": true
     },
     "thinking": {
-      "description": "思考分析、工具查询或致歉共情（闭唇）",
+      "description": "思考分析、工具查询或致歉共情",
       "primary": "demo_3d_thinking",
       "variants": [
         "demo_3d_thinking"
@@ -238,6 +218,44 @@
       "enabled": true
     }
   },
+  "showcase_clips": [
+    {
+      "id": "zh_welcome",
+      "state": "welcome",
+      "emo": "welcome",
+      "file": "zh_welcome.mp4",
+      "text_zh": "嗨，欢迎来到 TalkAlive 潮玩实验室！我是你的三维实时数字人伙伴。",
+      "duration_ms": 6570,
+      "sha256": "bd8a2564a5bcd97e018639f0af095d32cdce317a58a5f4d7adef970da693fea5"
+    },
+    {
+      "id": "zh_explain_base",
+      "state": "explain_base",
+      "emo": "explain",
+      "file": "zh_explain_base.mp4",
+      "text_zh": "三维卡通角色直接采用原生动嘴底片驱动，搭配语音区间对齐，自然又轻巧。",
+      "duration_ms": 7160,
+      "sha256": "f8dbe9d4c969b2814ee4a33ac861fb99edae7bf90b24adc090395ad578062e49"
+    },
+    {
+      "id": "zh_explain_left",
+      "state": "explain_left",
+      "emo": "explain",
+      "file": "zh_explain_left.mp4",
+      "text_zh": "遇到打断指令时，我会在两帧内平滑切回闭唇待机态，随时等待下一句对话。",
+      "duration_ms": 6680,
+      "sha256": "01f953b974b7b2fb3c1ffbd2b227f69f032c87c5d39de72ce3be9fcfa09f36c9"
+    },
+    {
+      "id": "zh_happy",
+      "state": "happy",
+      "emo": "happy",
+      "file": "zh_happy.mp4",
+      "text_zh": "喜欢这个成年版造型的话，欢迎去仓库体验完整的多态切态演示哦！",
+      "duration_ms": 5880,
+      "sha256": "a6f2b0ff7cf681b4c6bce1e2018ceec1026ae3085682cf9c352ebbbd8f226e4e"
+    }
+  ],
   "default_profile": {
     "default_speaking_emo": "explain",
     "default_idle_emo": "neutral",
@@ -254,10 +272,7 @@
     "voice": {
       "engine": "edge_tts",
       "primary": "zh-CN",
-      "primary_voice": "zh-CN-YunxiNeural",
-      "secondary": "en-US",
-      "secondary_voice": "en-US-AndrewNeural",
-      "policy": "3D 卡通免烘焙直出轨：语言只影响配音与字幕，9 态底片复用同一套资产"
+      "primary_voice": "zh-CN-XiaoxiaoNeural"
     }
   }
 }

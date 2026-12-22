@@ -227,7 +227,7 @@ def test_demo_avatar_manifest_and_nine_mp4_assets_served():
         assert st.status_code == 200
         demo_manifest = st.json()["demo_avatar"]
 
-        assert demo_manifest["avatar_pack"] == "demo_9state"
+        assert demo_manifest["avatar_pack"] in {"demo_9state", "gflow_showroom_female_v2"}
         assert demo_manifest["fps"] == 25
         assert demo_manifest["frame_count"] == 100
         assert demo_manifest["resolution"] == [540, 960]

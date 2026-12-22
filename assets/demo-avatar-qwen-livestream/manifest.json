@@ -1,0 +1,266 @@
+{
+  "schema_version": "1.2",
+  "avatar_pack": "qwen_livestream_host_v2",
+  "display_code": "Qwen-LS v2",
+  "avatar_style": "realistic",
+  "lip_mode": "closed_lips",
+  "lip_sync_required": true,
+  "description": "Qwen-LS v2 (aliyun/livestream) compact 540x960 25fps H.264 High web interactive pack; source master: 1080p 原生 (1080x1920).",
+  "fps": 25,
+  "frame_count": 100,
+  "duration_ms": 4000,
+  "resolution": [
+    540,
+    960
+  ],
+  "source_resolution": [
+    1080,
+    1920
+  ],
+  "source_res_tag": "1080p 原生",
+  "source_res_tag_en": "Native 1080p",
+  "codec": {
+    "name": "h264",
+    "profile": "High",
+    "pix_fmt": "yuv420p",
+    "has_audio": false,
+    "faststart": true
+  },
+  "color": {
+    "matrix": "bt709",
+    "primaries": "bt709",
+    "transfer": "bt709",
+    "range": "tv"
+  },
+  "idle_source": "raw_dynamic",
+  "seam_lock_frames": 0,
+  "states": {
+    "idle": {
+      "avatar_id": "qwen_ls_idle",
+      "video": "qwen_ls_idle.mp4",
+      "label": "呼吸待机",
+      "label_zh": "呼吸待机",
+      "label_en": "Idle breathing",
+      "sha256": "b5849d1b2e8a537fc20c66b2b64e6ffaacfc6010970cd18a3e90d9f2777ea0cd"
+    },
+    "welcome": {
+      "avatar_id": "qwen_ls_welcome",
+      "video": "qwen_ls_welcome.mp4",
+      "label": "欢迎开场",
+      "label_zh": "欢迎开场",
+      "label_en": "Welcome / greeting",
+      "sha256": "b995e9fc42b942dffce6533f65b8d379db14e279669bd6311baf6c569311a8bc"
+    },
+    "pitch_a": {
+      "avatar_id": "qwen_ls_pitch_a",
+      "video": "qwen_ls_pitch_a.mp4",
+      "label": "话术讲解 A",
+      "label_zh": "话术讲解 A",
+      "label_en": "Pitch A",
+      "sha256": "68985aee68eacc5aa4020c75eaad8f623e8c95d538c339820ee3e9f68df22c8f"
+    },
+    "pitch_b": {
+      "avatar_id": "qwen_ls_pitch_b",
+      "video": "qwen_ls_pitch_b.mp4",
+      "label": "话术讲解 B",
+      "label_zh": "话术讲解 B",
+      "label_en": "Pitch B",
+      "sha256": "ba00274ea5f9c55eb575d742e79a94955e60d5d03867473ca6af726baa94e7d2"
+    },
+    "point_cart": {
+      "avatar_id": "qwen_ls_point_cart",
+      "video": "qwen_ls_point_cart.mp4",
+      "label": "指向购物车",
+      "label_zh": "指向购物车",
+      "label_en": "Point cart",
+      "sha256": "47b14e85c8a31f4c4061c25b70ad400b69fe5d7a27c1fd6288ab55c54d12c6de"
+    },
+    "showcase": {
+      "avatar_id": "qwen_ls_showcase",
+      "video": "qwen_ls_showcase.mp4",
+      "label": "展示商品",
+      "label_zh": "展示商品",
+      "label_en": "Showcase",
+      "sha256": "95124a45781c71f46b19b33c2af3ad325c2b6f0ec008d1f094958a27b8d6dfdf"
+    },
+    "heart": {
+      "avatar_id": "qwen_ls_heart",
+      "video": "qwen_ls_heart.mp4",
+      "label": "比心互动",
+      "label_zh": "比心互动",
+      "label_en": "Heart gesture",
+      "sha256": "0c6958111a0047f1f7d7cbc1d4020915bd9727c40c20a22f8f5aa20175bfe51f"
+    },
+    "happy": {
+      "avatar_id": "qwen_ls_happy",
+      "video": "qwen_ls_happy.mp4",
+      "label": "开心微笑",
+      "label_zh": "开心微笑",
+      "label_en": "Happy smile",
+      "sha256": "76a05cc1e6bf9baef885815683cd3c8359a43a159d4ac72de4d447a7bd9f091e"
+    }
+  },
+  "emotion_slots": {
+    "neutral": {
+      "description": "自然呼吸待机",
+      "primary": "qwen_ls_idle",
+      "variants": [
+        "qwen_ls_idle"
+      ],
+      "repeat_mode": "loop_idle",
+      "aliases": [
+        "idle",
+        "calm"
+      ],
+      "enabled": true
+    },
+    "welcome": {
+      "description": "热情开场欢迎",
+      "primary": "qwen_ls_welcome",
+      "variants": [
+        "qwen_ls_welcome"
+      ],
+      "repeat_mode": "once_then_explain",
+      "aliases": [
+        "greet",
+        "greeting"
+      ],
+      "short_text_fallback": "welcome",
+      "enabled": true
+    },
+    "explain": {
+      "description": "话术讲解、商品展示与指引购物车",
+      "primary": "qwen_ls_pitch_a",
+      "variants": [
+        "qwen_ls_pitch_a",
+        "qwen_ls_pitch_b",
+        "qwen_ls_showcase",
+        "qwen_ls_point_cart"
+      ],
+      "repeat_mode": "alternate_variants",
+      "aliases": [
+        "pitch_a",
+        "pitch_b",
+        "showcase",
+        "point_cart",
+        "present",
+        "guide"
+      ],
+      "short_text_fallback": "welcome",
+      "rotation_emotions": [
+        "nod"
+      ],
+      "enabled": true
+    },
+    "nod": {
+      "description": "比心互动致意",
+      "primary": "qwen_ls_heart",
+      "variants": [
+        "qwen_ls_heart"
+      ],
+      "repeat_mode": "once_then_explain",
+      "aliases": [
+        "heart",
+        "agree",
+        "ack"
+      ],
+      "enabled": true
+    },
+    "happy": {
+      "description": "开心微笑与感谢点赞",
+      "primary": "qwen_ls_happy",
+      "variants": [
+        "qwen_ls_happy"
+      ],
+      "repeat_mode": "once_then_explain",
+      "aliases": [
+        "smile",
+        "thanks",
+        "encourage"
+      ],
+      "short_text_fallback": "happy",
+      "enabled": true
+    },
+    "thinking": {
+      "description": "待机过渡",
+      "primary": "qwen_ls_idle",
+      "variants": [
+        "qwen_ls_idle"
+      ],
+      "repeat_mode": "once_then_explain",
+      "aliases": [
+        "ponder",
+        "wait"
+      ],
+      "optional": true,
+      "thinking_trigger_ms": 0,
+      "enabled": true
+    }
+  },
+  "showcase_clips": [
+    {
+      "id": "zh_welcome",
+      "state": "welcome",
+      "emo": "welcome",
+      "file": "zh_welcome.mp4",
+      "text_zh": "欢迎新进直播间的朋友们！今天带大家体验原生超清画质的全新数字人主播。",
+      "duration_ms": 6960,
+      "sha256": "4d5b9442d662d636627071edd6afba6753d731f8ec5c8522ca1871d3c05c7c64"
+    },
+    {
+      "id": "zh_pitch_a",
+      "state": "pitch_a",
+      "emo": "explain",
+      "file": "zh_pitch_a.mp4",
+      "text_zh": "大家看这个动作自然度和光影细节，二十四小时不间断直播也稳稳在线。",
+      "duration_ms": 6440,
+      "sha256": "5b3958b1216a8b6a8796cf8eb3ef57a4a8d98a105122135462e93be5947792cc"
+    },
+    {
+      "id": "zh_showcase",
+      "state": "showcase",
+      "emo": "explain",
+      "file": "zh_showcase.mp4",
+      "text_zh": "这里可以无缝展示您的主推好物位，手势干净利落，完全不挡口型。",
+      "duration_ms": 5720,
+      "sha256": "3936976b0b2a21db5cf6c1c7b1f9795fa6594f72a2926d89fd63ac896478acc2"
+    },
+    {
+      "id": "zh_point_cart",
+      "state": "point_cart",
+      "emo": "explain",
+      "file": "zh_point_cart.mp4",
+      "text_zh": "心动的话快点击左下角小黄车，现在就能解锁完整高清演示包哦！",
+      "duration_ms": 5760,
+      "sha256": "20b6ddf995da3e1a92e5bdb9983068c7c50618274465d6e3a9412e0435740fd7"
+    },
+    {
+      "id": "zh_happy",
+      "state": "happy",
+      "emo": "happy",
+      "file": "zh_happy.mp4",
+      "text_zh": "谢谢大家的支持与点赞，记得点个关注，下期福利更精彩！",
+      "duration_ms": 5162,
+      "sha256": "37b38dc5c7741362e53232f0d59c96674d571e3023dff1abd113c5491e5b94db"
+    }
+  ],
+  "default_profile": {
+    "default_speaking_emo": "explain",
+    "default_idle_emo": "neutral",
+    "tool_only_emo": "thinking"
+  },
+  "languages": {
+    "default_locale": "zh-CN",
+    "default_voice_locale": "zh-CN",
+    "primary_language": "zh-CN",
+    "supported_locales": [
+      "zh-CN",
+      "en-US"
+    ],
+    "voice": {
+      "engine": "edge_tts",
+      "primary": "zh-CN",
+      "primary_voice": "zh-CN-XiaoxiaoNeural"
+    }
+  }
+}

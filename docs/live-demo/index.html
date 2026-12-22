@@ -97,7 +97,7 @@
           <div class="cinema-frame">
             <video id="heroStageVideo" src="./assets/demo-avatar/demo_idle.mp4" autoplay loop muted playsinline preload="metadata"></video>
             <div class="cinema-top-overlay">
-              <span id="heroStageSpec" class="badge-pill badge-pill-dark">展厅 · HD</span>
+              <span id="heroStageSpec" class="badge-pill badge-pill-dark">展厅 · GF-SF-D · 720p 原片</span>
             </div>
             <button id="heroMuteBtn" class="icon-circle-btn stage-sound" type="button" aria-label="开启声音" aria-pressed="false" title="开启声音">
               <svg id="heroMuteIconOff" class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="m22 9-6 6m0-6 6 6"/></svg>
@@ -114,30 +114,45 @@
       </div>
     </section>
 
-    <!-- Scenes Gallery (3 White Cards) -->
+    <!-- All 7 Characters Gallery (Google Flow 4 + Qwen/Wan 3) -->
     <section id="scenes" class="section-band soft">
       <div class="container">
         <div class="section-head">
           <div>
-            <span class="eyebrow" data-i18n="galleryEyebrow">Scenes</span>
-            <h2 class="display-lg" data-i18n="galleryTitle">三类典型场景，一套引擎驱动</h2>
-            <p data-i18n="gallerySub">同一套角色动作编排与语音交互流程，覆盖企业展厅、直播带货与风格化角色表达。</p>
+            <span class="eyebrow" data-i18n="galleryEyebrow">7 Live Characters</span>
+            <h2 class="display-lg" data-i18n="galleryTitle">双引擎 7 套角色，全部在线可对话</h2>
+            <p data-i18n="gallerySub">Google Flow（720p 原片）与千问 / 万相（1080p 原生）覆盖展厅讲解、带货直播与风格化 3D 卡通。</p>
           </div>
         </div>
 
-        <div class="gallery-grid">
+        <div id="scenesGalleryGrid" class="gallery-grid">
           <a class="scene-card" href="./studio.html?model=gflow&amp;scene=showroom&amp;avatar=female">
             <div class="scene-card-media">
-              <video src="./assets/demo-avatar/demo_welcome.mp4" autoplay loop muted playsinline preload="metadata"></video>
+              <video src="./previews/gflow/showroom/demo/welcome.mp4" poster="./previews/gflow/showroom/demo/welcome.webp" autoplay loop muted playsinline preload="metadata"></video>
             </div>
             <div class="scene-card-body">
               <div class="scene-card-meta">
-                <h3 class="scene-card-title" data-i18n="cardShowroomTitle">展厅写实 · 女 / 男</h3>
-                <span class="spec-group">
-                  <span class="badge-pill">HD</span>
-                </span>
+                <h3 class="scene-card-title">GF-SF-D · 展厅女主播</h3>
+                <span class="spec-group"><span class="badge-pill">720p 原片</span></span>
               </div>
-              <p class="scene-card-desc" data-i18n="cardShowroomDesc">9 态无缝动作与 24 条有声片段，支持自然迎宾、讲解切换与实时对话打断。</p>
+              <p class="scene-card-desc">Google Flow v2 高颜值 9 态闭唇动作与 5 条真实有声口型演示。</p>
+              <div class="scene-card-footer">
+                <span data-i18n="cardActionTry">进入体验台</span>
+                <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+              </div>
+            </div>
+          </a>
+
+          <a class="scene-card" href="./studio.html?model=gflow&amp;scene=showroom&amp;avatar=male">
+            <div class="scene-card-media">
+              <video src="./previews/gflow/showroom/demo_male/welcome.mp4" poster="./previews/gflow/showroom/demo_male/welcome.webp" autoplay loop muted playsinline preload="metadata"></video>
+            </div>
+            <div class="scene-card-body">
+              <div class="scene-card-meta">
+                <h3 class="scene-card-title">GF-SM-D · 展厅男主播</h3>
+                <span class="spec-group"><span class="badge-pill">720p 原片</span></span>
+              </div>
+              <p class="scene-card-desc">Google Flow v2 男主播 9 态闭唇动作与 5 条真实有声口型演示。</p>
               <div class="scene-card-footer">
                 <span data-i18n="cardActionTry">进入体验台</span>
                 <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
@@ -151,15 +166,12 @@
             </div>
             <div class="scene-card-body">
               <div class="scene-card-meta">
-                <h3 class="scene-card-title" data-i18n="cardLiveTitle">带货直播 · 动作演绎</h3>
-                <span class="spec-group">
-                  <span class="badge-pill">720p</span>
-                  <span class="badge-pill">1080p</span>
-                </span>
+                <h3 class="scene-card-title">GF-LS-A v2 · 带货直播</h3>
+                <span class="spec-group"><span class="badge-pill">720p 原片</span></span>
               </div>
-              <p class="scene-card-desc" data-i18n="cardLiveDesc">覆盖迎宾、讲解、展示、比心等高频直播肢体动作。</p>
+              <p class="scene-card-desc">8 态带货动作与 5 条真实有声口型演示，支持文字对话与秒级打断。</p>
               <div class="scene-card-footer">
-                <span data-i18n="cardActionPreview">查看动作预览</span>
+                <span data-i18n="cardActionTry">进入体验台</span>
                 <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
               </div>
             </div>
@@ -167,16 +179,65 @@
 
           <a class="scene-card" href="./studio.html?model=gflow&amp;scene=3d&amp;avatar=3d">
             <div class="scene-card-media">
-              <video src="./assets/demo-avatar-3d/demo_3d_welcome.mp4" autoplay loop muted playsinline preload="metadata"></video>
+              <video src="./previews/gflow/3d/demo_3d/welcome.mp4" poster="./previews/gflow/3d/demo_3d/welcome.webp" autoplay loop muted playsinline preload="metadata"></video>
             </div>
             <div class="scene-card-body">
               <div class="scene-card-meta">
-                <h3 class="scene-card-title" data-i18n="card3dTitle">3D 卡通 · 风格化</h3>
-                <span class="spec-group">
-                  <span class="badge-pill">HD</span>
-                </span>
+                <h3 class="scene-card-title">GF-3D-D v3 · 成年 3D</h3>
+                <span class="spec-group"><span class="badge-pill">720p 原片</span></span>
               </div>
-              <p class="scene-card-desc" data-i18n="card3dDesc">面向教育陪伴与内容 IP 的风格化 3D 角色包，支持中英双语实时互动。</p>
+              <p class="scene-card-desc">9 态闭唇动作与 4 条无叠影原生动嘴有声演示。</p>
+              <div class="scene-card-footer">
+                <span data-i18n="cardActionTry">进入体验台</span>
+                <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+              </div>
+            </div>
+          </a>
+
+          <a class="scene-card" href="./studio.html?model=aliyun&amp;scene=showroom&amp;avatar=female">
+            <div class="scene-card-media">
+              <video src="./previews/aliyun/showroom/demo/welcome.mp4" poster="./previews/aliyun/showroom/demo/welcome.webp" autoplay loop muted playsinline preload="metadata"></video>
+            </div>
+            <div class="scene-card-body">
+              <div class="scene-card-meta">
+                <h3 class="scene-card-title">千问展厅 · Qwen-SR v2</h3>
+                <span class="spec-group"><span class="badge-pill">1080p 原生</span></span>
+              </div>
+              <p class="scene-card-desc">千问 / 万相 1080p 原生展厅主播：9 态闭唇动作与 5 条真实有声演示。</p>
+              <div class="scene-card-footer">
+                <span data-i18n="cardActionTry">进入体验台</span>
+                <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+              </div>
+            </div>
+          </a>
+
+          <a class="scene-card" href="./studio.html?model=aliyun&amp;scene=livestream&amp;avatar=female">
+            <div class="scene-card-media">
+              <video src="./previews/aliyun/livestream/livestream_host/welcome.mp4" poster="./previews/aliyun/livestream/livestream_host/welcome.webp" autoplay loop muted playsinline preload="metadata"></video>
+            </div>
+            <div class="scene-card-body">
+              <div class="scene-card-meta">
+                <h3 class="scene-card-title">千问直播 · Qwen-LS v2</h3>
+                <span class="spec-group"><span class="badge-pill">1080p 原生</span></span>
+              </div>
+              <p class="scene-card-desc">千问 / 万相 1080p 原生带货主播：8 态动作与 5 条真实有声演示。</p>
+              <div class="scene-card-footer">
+                <span data-i18n="cardActionTry">进入体验台</span>
+                <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+              </div>
+            </div>
+          </a>
+
+          <a class="scene-card" href="./studio.html?model=aliyun&amp;scene=3d&amp;avatar=3d">
+            <div class="scene-card-media">
+              <video src="./previews/aliyun/3d/demo_3d/welcome.mp4" poster="./previews/aliyun/3d/demo_3d/welcome.webp" autoplay loop muted playsinline preload="metadata"></video>
+            </div>
+            <div class="scene-card-body">
+              <div class="scene-card-meta">
+                <h3 class="scene-card-title">千问 3D-B · Qwen-3D-B v2</h3>
+                <span class="spec-group"><span class="badge-pill">1080p 原生</span></span>
+              </div>
+              <p class="scene-card-desc">千问 / 万相 1080p 原生 3D 卡通：9 态闭唇动作与 4 条原生动嘴有声演示。</p>
               <div class="scene-card-footer">
                 <span data-i18n="cardActionTry">进入体验台</span>
                 <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
