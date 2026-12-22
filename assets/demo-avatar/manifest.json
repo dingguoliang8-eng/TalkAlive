@@ -33,7 +33,7 @@
     "range": "tv"
   },
   "idle_source": "raw_dynamic",
-  "seam_lock_frames": 0,
+  "seam_lock_frames": 10,
   "states": {
     "idle": {
       "avatar_id": "demo_idle",
@@ -49,7 +49,7 @@
       "label": "欢迎开场",
       "label_zh": "欢迎开场",
       "label_en": "Welcome / greeting",
-      "sha256": "c6cbab8a5de18a02c20bb3b608249e1cb589501ee8fa80d17517a58d09cfbdef"
+      "sha256": "f9224715ca36584da0dc0eff65a42ca05a401560ff4f27008e775b923f5aa451"
     },
     "thinking": {
       "avatar_id": "demo_thinking",
@@ -57,7 +57,7 @@
       "label": "思考查询",
       "label_zh": "思考查询",
       "label_en": "Thinking / lookup",
-      "sha256": "35d615ac6ca8fe70c7c61bb7dfca304121c6fd49a46ea5d7cd977418e2035aaa"
+      "sha256": "e823c20c7cf6c502bf59e810012d308c66ae2d5be6c0353106dfbe2a7ef627b2"
     },
     "explain_base": {
       "avatar_id": "demo_explain_base",
@@ -65,7 +65,7 @@
       "label": "基础讲解",
       "label_zh": "基础讲解",
       "label_en": "Explain — base",
-      "sha256": "a9c8b845002babcd6eebb9e41542b8888c1f45bdf01538cf44d27bc806dc4fc6"
+      "sha256": "a662e9471da7f46c2f6641f9675a9dbc530fc9179d1f57fef3abb5e5e1f45f0e"
     },
     "explain_left": {
       "avatar_id": "demo_explain_left",
@@ -73,7 +73,7 @@
       "label": "左向讲解",
       "label_zh": "左向讲解",
       "label_en": "Explain — gesture left",
-      "sha256": "5142b853c4102f73cdddd26f717dcbce59f57392583fcd67291faf95ef577364"
+      "sha256": "056b980e7a52ade14e1f9d6f81537b9b0faa7cfa8e24df930efb56db7e6d6730"
     },
     "explain_right": {
       "avatar_id": "demo_explain_right",
@@ -81,7 +81,7 @@
       "label": "右向讲解",
       "label_zh": "右向讲解",
       "label_en": "Explain — gesture right",
-      "sha256": "aeeb295f3802724c09c89e343a2bce703f1136d938e25804810ef16c2ad83632"
+      "sha256": "105bf85eb987aec79dd02320b462b9d88d5fa739334918ba3cc907525800ba2e"
     },
     "explain": {
       "avatar_id": "demo_explain",
@@ -89,7 +89,7 @@
       "label": "强调讲解",
       "label_zh": "强调讲解",
       "label_en": "Explain — emphasis",
-      "sha256": "226d53ef0b85b0a8a3dd3105f19ae8fa8504e9248e2b5322ba4f279a25d87f4c"
+      "sha256": "020a0b557bd0752a60c76e22be11ed9685e47a077ebdaa4e124673748426f482"
     },
     "happy": {
       "avatar_id": "demo_happy",
@@ -97,7 +97,7 @@
       "label": "开心微笑",
       "label_zh": "开心微笑",
       "label_en": "Happy smile",
-      "sha256": "fc51e2937efb0f0de11b38326dd932a742b734bc5145debe8324f3c2928db28d"
+      "sha256": "eae65b96979877809f215d2d64b79cd6bb1db7c02a4db4d4b119e65e323387e3"
     },
     "nod": {
       "avatar_id": "demo_nod",
@@ -105,7 +105,7 @@
       "label": "点头认可",
       "label_zh": "点头认可",
       "label_en": "Nod / acknowledge",
-      "sha256": "d958a5d75485da0e214e8412079aeb90a3dcbebc7f3605d9065f43193fd1a8f7"
+      "sha256": "7439f83c7696d72ae4aa40bf2502223abc5fa66c59b944af7284087874b4135e"
     }
   },
   "emotion_slots": {
@@ -216,8 +216,8 @@
       "emo": "welcome",
       "file": "zh_welcome.mp4",
       "text_zh": "欢迎来到 TalkAlive 智能展厅，我是您的数字人讲解员。",
-      "duration_ms": 4970,
-      "sha256": "e0635c9b5e47d32f9847086ea4c0a2dba190f6a9ec3cc4690aee427b0a701f67"
+      "duration_ms": 5360,
+      "sha256": "f8576bfd9dac0c2527c28dd65336deddd37095996a687064a349f77c60cebc45"
     },
     {
       "id": "zh_explain_base",
@@ -225,8 +225,8 @@
       "emo": "explain",
       "file": "zh_explain_base.mp4",
       "text_zh": "TalkAlive 将九态动作底片与实时口型渲染彻底解耦，画质通透自然。",
-      "duration_ms": 6485,
-      "sha256": "b23212481df6e3af69052ef828397dfb5630254d0f13553c886f41ee3c46fd6f"
+      "duration_ms": 6880,
+      "sha256": "7e6da16b2913904a26e8fed02be2d3f1544676c7c17ee5ca85e5a20a6b8f9d26"
     },
     {
       "id": "zh_explain_left",
@@ -234,8 +234,8 @@
       "emo": "explain",
       "file": "zh_explain_left.mp4",
       "text_zh": "请看左侧画面，只需一张照片即可快速生成无缝回锚的闭唇母带。",
-      "duration_ms": 6442,
-      "sha256": "7f163996de29febb702efa82d45a14e285e005ca0fa4fd49fd38234a21461eab"
+      "duration_ms": 6840,
+      "sha256": "9de1283119ed10ba22e4b06a0a7312fd5ee0d871efeddc5f8a296784744fca4b"
     },
     {
       "id": "zh_explain_right",
@@ -243,8 +243,8 @@
       "emo": "explain",
       "file": "zh_explain_right.mp4",
       "text_zh": "再看右侧流程，多款口型引擎按需切换，随时响应毫秒级打断回待机。",
-      "duration_ms": 7125,
-      "sha256": "01672271a5b032867457c79d10f9a2cacbc5c506041ff5d5a30c80e6bf67fb92"
+      "duration_ms": 7520,
+      "sha256": "6df0bc3439db81f0a10397d366dac1ad6055dfa29064a79c154e6d145dc86cd8"
     },
     {
       "id": "zh_happy",
@@ -252,8 +252,8 @@
       "emo": "happy",
       "file": "zh_happy.mp4",
       "text_zh": "感谢您的到访与关注，欢迎体验开源实时数字人引擎 TalkAlive。",
-      "duration_ms": 5845,
-      "sha256": "2f5884429c025a8b524554a82813f502cffab24c3e8b93533f5aa90d05d1aa9e"
+      "duration_ms": 6240,
+      "sha256": "f3be9a0c8fe28da03e5590b3cecd6124b39b0f4a70eb9794df64b75f7e7f3633"
     }
   ],
   "default_profile": {

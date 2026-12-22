@@ -33,7 +33,7 @@
     "range": "tv"
   },
   "idle_source": "raw_dynamic",
-  "seam_lock_frames": 0,
+  "seam_lock_frames": 10,
   "states": {
     "idle": {
       "avatar_id": "qwen_3d_idle",
@@ -50,7 +50,7 @@
       "label": "欢迎开场",
       "label_zh": "欢迎开场",
       "label_en": "Welcome / greeting",
-      "sha256": "5c47457d4e89169a7339f5b993232abba7f89db73a4a4ac6482995bc2516258d",
+      "sha256": "174f239dddf04cefafe755bc31f9a5153a589f93266ab7cd9723bd1ef10df12f",
       "lip_mode": "closed_lips"
     },
     "thinking": {
@@ -59,7 +59,7 @@
       "label": "思考查询",
       "label_zh": "思考查询",
       "label_en": "Thinking / lookup",
-      "sha256": "9d2210220867dbc10b355e3f305fb97af203c15942e915c34d6fd446d7528cdd",
+      "sha256": "a5cfec82cfc8a2f3090655a5a740247510332eb7dab983fc9d203ce91370bb56",
       "lip_mode": "closed_lips"
     },
     "explain_base": {
@@ -68,7 +68,7 @@
       "label": "基础讲解",
       "label_zh": "基础讲解",
       "label_en": "Explain — base",
-      "sha256": "b1e18f725b20001510ad9ac0da15bf59c027134a4a4abbc09ebdbd769edcb699",
+      "sha256": "088c439ee434d54d70e708e31238491b20b6551f26751e0efdfedc7f31e1c7f6",
       "lip_mode": "closed_lips"
     },
     "explain_left": {
@@ -77,7 +77,7 @@
       "label": "左向讲解",
       "label_zh": "左向讲解",
       "label_en": "Explain — gesture left",
-      "sha256": "82239de80b7534bf03b9b91538ee27c29ea71ce138bf1d872e4c757f14151876",
+      "sha256": "4d17a8e0d98a731250f2a228497c49f2bfaef7de11d6109919d0d7b34b54df38",
       "lip_mode": "closed_lips"
     },
     "explain_right": {
@@ -86,7 +86,7 @@
       "label": "右向讲解",
       "label_zh": "右向讲解",
       "label_en": "Explain — gesture right",
-      "sha256": "0e2fe779feb3e9c10421e015996756c4578b7b92dcec86fc11b6276a8b7aa293",
+      "sha256": "6d7c8df67c4b645695607bea59f36d081d1940dafdba787a4b08ea74c94eee6e",
       "lip_mode": "closed_lips"
     },
     "explain": {
@@ -95,7 +95,7 @@
       "label": "强调讲解",
       "label_zh": "强调讲解",
       "label_en": "Explain — emphasis",
-      "sha256": "ffee4fefe7897da3a48eeb92d1c79b41e9b4eea54d29dcd4e6478af2cb5dfce9",
+      "sha256": "d3f7241164f4e584341350e3da85ff38ee41a78f5ca38d10e85866c54d77498e",
       "lip_mode": "closed_lips"
     },
     "happy": {
@@ -104,7 +104,7 @@
       "label": "开心微笑",
       "label_zh": "开心微笑",
       "label_en": "Happy smile",
-      "sha256": "b4a345ec6b732c3172ec7716e60b78ca91a2270db2e45a7272fb9ea20900d1b1",
+      "sha256": "b73b9e2deeb82f943796dd53d184cc32b4c929c8d2c60b0d15f24fe811db58f4",
       "lip_mode": "closed_lips"
     },
     "nod": {
@@ -113,7 +113,7 @@
       "label": "点头认可",
       "label_zh": "点头认可",
       "label_en": "Nod / acknowledge",
-      "sha256": "978f1e4cd027f88a08cb73924f210c614b4f3535c20ebbcddb4d0dddcf1e48d0",
+      "sha256": "bcb0cef6ffb0a54d30f1a61c633f066aaeddfc352fad9c9e50cd9dd295096aa9",
       "lip_mode": "closed_lips"
     }
   },
@@ -225,8 +225,8 @@
       "emo": "welcome",
       "file": "zh_welcome.mp4",
       "text_zh": "嗨大家好呀！我是 3D 卡通助手，欢迎来到 TalkAlive 奇妙世界！",
-      "duration_ms": 6144,
-      "sha256": "a46ece2e3860a5ba1e9c9f923a629bc18ca295123ae0950896905ea81378a18b"
+      "duration_ms": 6160,
+      "sha256": "f732eeec379b5c63d0ab62deabc862edd9d4ece919e3e4443cd07bce25ee1bc0"
     },
     {
       "id": "zh_explain_base",
@@ -235,7 +235,7 @@
       "file": "zh_explain_base.mp4",
       "text_zh": "我不但能流畅做出九种可爱动作，还能精准对齐每一句自然人声口型哦。",
       "duration_ms": 6080,
-      "sha256": "2ec00cdf30c2e065446e5765a56f2d98be650bd1775d4262166b29c0dca12b0e"
+      "sha256": "7c0c50f4082b276ec7ba889e67eab53a1947dcbc7fa6cfbe0dca60685239350a"
     },
     {
       "id": "zh_explain_left",
@@ -244,7 +244,7 @@
       "file": "zh_explain_left.mp4",
       "text_zh": "看看左边，不管是展厅讲解还是趣味互动，我的动作都能丝滑接回待机！",
       "duration_ms": 6480,
-      "sha256": "e121211c1f91d6dd73492873632a89709552e4a11e97cf788672cb849c6dcbd6"
+      "sha256": "984ae75c0e17f202407ea655a1f531201e486240012714814056eb77d5c95994"
     },
     {
       "id": "zh_happy",
@@ -252,8 +252,8 @@
       "emo": "happy",
       "file": "zh_happy.mp4",
       "text_zh": "太开心啦，快来体验 TalkAlive，打造你的专属实时数字人吧！",
-      "duration_ms": 5312,
-      "sha256": "ce1e64c2008f731a14927ac2e7f98e8dbce2d6efe09832b533dafc15f8199742"
+      "duration_ms": 5320,
+      "sha256": "4d49b0dabf5c395ab6f2d2cc4e2891ffcd358ded6610e6b809a51d2af4467df4"
     }
   ],
   "default_profile": {

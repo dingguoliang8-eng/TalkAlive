@@ -33,7 +33,7 @@
     "range": "tv"
   },
   "idle_source": "raw_dynamic",
-  "seam_lock_frames": 0,
+  "seam_lock_frames": 10,
   "states": {
     "idle": {
       "avatar_id": "demo_3d_idle",
@@ -50,7 +50,7 @@
       "label": "欢迎开场",
       "label_zh": "欢迎开场",
       "label_en": "Welcome / greeting",
-      "sha256": "3eff324823223dfab409f375eb67cd65716efe65bc8db6fb22262cb8b03702ff",
+      "sha256": "2cb33b491b73be52ac6e0cace41cadcd2bb86b69b404635125cef1e95feb43e8",
       "lip_mode": "closed_lips"
     },
     "thinking": {
@@ -59,7 +59,7 @@
       "label": "思考查询",
       "label_zh": "思考查询",
       "label_en": "Thinking / lookup",
-      "sha256": "c17f168b4393bab0bcb72f01cd12a42cd92ee12a08134944ab0455c68befae41",
+      "sha256": "5ee3a87fca45bd6a0279a9798907616a6edb3996c6f0af5dccfefcd63aaf8aa5",
       "lip_mode": "closed_lips"
     },
     "explain_base": {
@@ -68,7 +68,7 @@
       "label": "基础讲解",
       "label_zh": "基础讲解",
       "label_en": "Explain — base",
-      "sha256": "e5ae97529e7ee387ffd4e7c55dc27bed342feccb79315564c913098376423a05",
+      "sha256": "5e161a964a0f3581f1a77f2693cefceb38a0ccfc43ef16c637d6df1d40322080",
       "lip_mode": "closed_lips"
     },
     "explain_left": {
@@ -77,7 +77,7 @@
       "label": "左向讲解",
       "label_zh": "左向讲解",
       "label_en": "Explain — gesture left",
-      "sha256": "75b58c7ecfaff18b3bcf06bb7630fa81a03919c7260ac25504a61409583927f0",
+      "sha256": "ce308f3dcc3b63b37449f6d75f62c7bedafc2aec3236a5b7619cbe93c0b90d80",
       "lip_mode": "closed_lips"
     },
     "explain_right": {
@@ -86,7 +86,7 @@
       "label": "右向讲解",
       "label_zh": "右向讲解",
       "label_en": "Explain — gesture right",
-      "sha256": "46c77f8bb5242903278869f73cbe3f4883791b3c330854e3411aa217a598f90d",
+      "sha256": "48d0ea5ec1c3cb915fa2baacc9c120dfe133edfd9b4b464be2d611c6c474b2c7",
       "lip_mode": "closed_lips"
     },
     "explain": {
@@ -95,7 +95,7 @@
       "label": "强调讲解",
       "label_zh": "强调讲解",
       "label_en": "Explain — emphasis",
-      "sha256": "fdd48184cdc06fa4b0095284ea394f3e7e83a1abd3f0004118e86e531448629d",
+      "sha256": "9923a3e560df130094b63f4d7c1c4cfec8b34f914cf55a8a4af8df589e32b8ba",
       "lip_mode": "closed_lips"
     },
     "happy": {
@@ -104,7 +104,7 @@
       "label": "开心微笑",
       "label_zh": "开心微笑",
       "label_en": "Happy smile",
-      "sha256": "bbf9672ce7afd2f632a92f1a80f7ba947458d0f74b47f0a22731cb73a060fb5c",
+      "sha256": "7930823b3cb42ba2c176349ff9420e7a80048042a58fe6c98af2d06449feca89",
       "lip_mode": "closed_lips"
     },
     "nod": {
@@ -113,7 +113,7 @@
       "label": "点头认可",
       "label_zh": "点头认可",
       "label_en": "Nod / acknowledge",
-      "sha256": "f90aa88db022599fddcf75ee2e0ae979ceb02a4feece1248ada2fcaaf52ee978",
+      "sha256": "6863fae33b896cd1b7ac10a5482e6f84d8cf3a42550140aad37eb6bb23819152",
       "lip_mode": "closed_lips"
     }
   },
@@ -225,8 +225,8 @@
       "emo": "welcome",
       "file": "zh_welcome.mp4",
       "text_zh": "嗨，欢迎来到 TalkAlive 潮玩实验室！我是你的三维实时数字人伙伴。",
-      "duration_ms": 6570,
-      "sha256": "bd8a2564a5bcd97e018639f0af095d32cdce317a58a5f4d7adef970da693fea5"
+      "duration_ms": 6800,
+      "sha256": "f86501ac6837030f22a0856c1ec74841b232608b985e07f9e95b515bb8f600cd"
     },
     {
       "id": "zh_explain_base",
@@ -234,8 +234,8 @@
       "emo": "explain",
       "file": "zh_explain_base.mp4",
       "text_zh": "三维卡通角色直接采用原生动嘴底片驱动，搭配语音区间对齐，自然又轻巧。",
-      "duration_ms": 7160,
-      "sha256": "f8dbe9d4c969b2814ee4a33ac861fb99edae7bf90b24adc090395ad578062e49"
+      "duration_ms": 7960,
+      "sha256": "f2166eb7e189a0ce01fe3166ed57b78c41e13346f1a3fe14e89ee5165c7a0cc9"
     },
     {
       "id": "zh_explain_left",
@@ -243,8 +243,8 @@
       "emo": "explain",
       "file": "zh_explain_left.mp4",
       "text_zh": "遇到打断指令时，我会在两帧内平滑切回闭唇待机态，随时等待下一句对话。",
-      "duration_ms": 6680,
-      "sha256": "01f953b974b7b2fb3c1ffbd2b227f69f032c87c5d39de72ce3be9fcfa09f36c9"
+      "duration_ms": 7480,
+      "sha256": "3817a5b9229b65acb56de6380070679fb41af9dc63cbc4cd266fb770c2bb559f"
     },
     {
       "id": "zh_happy",
@@ -252,8 +252,8 @@
       "emo": "happy",
       "file": "zh_happy.mp4",
       "text_zh": "喜欢这个成年版造型的话，欢迎去仓库体验完整的多态切态演示哦！",
-      "duration_ms": 5880,
-      "sha256": "a6f2b0ff7cf681b4c6bce1e2018ceec1026ae3085682cf9c352ebbbd8f226e4e"
+      "duration_ms": 6120,
+      "sha256": "fab9e831a8b2f2ee16428021dc8cd99b976059bcaa38757292af36cef808c0e5"
     }
   ],
   "default_profile": {
