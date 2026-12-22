@@ -56,6 +56,80 @@ https://github.com/user-attachments/assets/731cd79f-e976-41b4-a9e4-26c132a18421
 
 </details>
 
+### 🎭 Multi-Character Showcase Gallery (7 HD Showcases · Qwen / Wan Native 1080p & Google Flow Natural 720p)
+
+> Click any poster card to play or download the voiced HD MP4 hosted on [`demo-assets-v1`](https://github.com/dingguoliang8-eng/TalkAlive/releases/tag/demo-assets-v1) (25fps, BT.709, `+faststart`). Realistic characters use `MuseTalk 1.5` lip-sync; 3D characters use native animated talking clips aligned to speech spans. All Google Flow `v2` clips use natural `idle→idle` full round-trips (no reverse/ping-pong looping).
+
+#### Qwen / Wan (`wan2.7-i2v` · Native `1080×1920`, 25fps)
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/qwen_showroom_presenter_showcase_1080p.mp4">
+        <img src="assets/demo/showcase_v2/qwen_showroom_presenter.webp" alt="Qwen Showroom Presenter" width="210" />
+      </a><br/>
+      <b>Showroom Presenter</b><br/>
+      <sub>1080×1920 Native · 32.7s · MuseTalk 1.5</sub><br/>
+      <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/qwen_showroom_presenter_showcase_1080p.mp4">▶ Play / Download (8.1 MB)</a>
+    </td>
+    <td align="center" width="33%">
+      <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/qwen_livestream_host_showcase_1080p.mp4">
+        <img src="assets/demo/showcase_v2/qwen_livestream_host.webp" alt="Qwen Livestream Host" width="210" />
+      </a><br/>
+      <b>Livestream Host</b><br/>
+      <sub>1080×1920 Native · 31.8s · MuseTalk 1.5</sub><br/>
+      <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/qwen_livestream_host_showcase_1080p.mp4">▶ Play / Download (11.7 MB)</a>
+    </td>
+    <td align="center" width="33%">
+      <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/qwen_stylized_3d_showcase_1080p.mp4">
+        <img src="assets/demo/showcase_v2/qwen_stylized_3d.webp" alt="Qwen Stylized 3D" width="210" />
+      </a><br/>
+      <b>Stylized 3D (`3D-B`)</b><br/>
+      <sub>1080×1920 Native · 25.4s · Animated Talk</sub><br/>
+      <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/qwen_stylized_3d_showcase_1080p.mp4">▶ Play / Download (10.8 MB)</a>
+    </td>
+  </tr>
+</table>
+
+#### Google Flow (`omni-1.2-flash` · Native `720×1280`, 25fps, natural `idle→idle`)
+
+<table>
+  <tr>
+    <td align="center" width="25%">
+      <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_host_showcase_720p_v2.mp4">
+        <img src="assets/demo/showcase_v2/gflow_livestream_host.webp" alt="Google Flow Livestream Host" width="165" />
+      </a><br/>
+      <b>Livestream (`GF-LS-A`)</b><br/>
+      <sub>720×1280 Native · 31.9s</sub><br/>
+      <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_livestream_host_showcase_720p_v2.mp4">▶ 8.3 MB</a>
+    </td>
+    <td align="center" width="25%">
+      <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_showroom_female_showcase_720p_v2.mp4">
+        <img src="assets/demo/showcase_v2/gflow_showroom_female.webp" alt="Google Flow Showroom Female" width="165" />
+      </a><br/>
+      <b>Showroom F (`GF-SF-D`)</b><br/>
+      <sub>720×1280 Native · 32.3s</sub><br/>
+      <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_showroom_female_showcase_720p_v2.mp4">▶ 5.5 MB</a>
+    </td>
+    <td align="center" width="25%">
+      <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_showroom_male_showcase_720p_v2.mp4">
+        <img src="assets/demo/showcase_v2/gflow_showroom_male.webp" alt="Google Flow Showroom Male" width="165" />
+      </a><br/>
+      <b>Showroom M (`GF-SM-D`)</b><br/>
+      <sub>720×1280 Native · 33.9s</sub><br/>
+      <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_showroom_male_showcase_720p_v2.mp4">▶ 5.3 MB</a>
+    </td>
+    <td align="center" width="25%">
+      <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_stylized_3d_showcase_720p_v3.mp4">
+        <img src="assets/demo/showcase_v2/gflow_stylized_3d.webp" alt="Google Flow Adult 3D" width="165" />
+      </a><br/>
+      <b>Adult 3D (`GF-3D-D`)</b><br/>
+      <sub>720×1280 · 32.0s · Animated Talk</sub><br/>
+      <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/gflow_stylized_3d_showcase_720p_v3.mp4">▶ 4.7 MB</a>
+    </td>
+  </tr>
+</table>
+
 <details>
 <summary>🖥️ TalkAlive Interactive Web Console Screenshot (click to expand)</summary>
 
