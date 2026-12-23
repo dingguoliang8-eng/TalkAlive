@@ -199,49 +199,49 @@
   },
   "showcase_clips": [
     {
-      "id": "zh_welcome",
+      "id": "zh_rehearsal_1_welcome",
       "state": "welcome",
       "emo": "welcome",
-      "file": "zh_welcome.mp4",
-      "text_zh": "欢迎新进直播间的朋友们！今天带大家看看这款超自然的光影数字人主播。",
-      "duration_ms": 7080,
-      "sha256": "c2728c44d1d7f8856e284a751e3f24576e923b19cd3cfcfa72bba9fa3651dd30"
+      "file": "zh_rehearsal_1_welcome.mp4",
+      "text_zh": "欢迎新进直播间的朋友们！",
+      "duration_ms": 4010,
+      "sha256": "8c5059f33b0bdbbd0ce5b369d24220198fd2c9f4f70790a38c22c03e5f885522"
     },
     {
-      "id": "zh_pitch_a",
+      "id": "zh_rehearsal_2_pitch",
       "state": "pitch_a",
       "emo": "explain",
-      "file": "zh_pitch_a.mp4",
-      "text_zh": "大家看这个动作节奏和桌面细节，二十四小时轮班开播也能稳稳在线。",
-      "duration_ms": 6560,
-      "sha256": "a5e231f6d599b94fa3bb85435a640ba072c17db46b0a89461fc7dfe2385a96f2"
+      "file": "zh_rehearsal_2_pitch.mp4",
+      "text_zh": "大家看动作节奏和光影细节，全天候稳稳在线。这边是主推好物展示位，完全不挡嘴型。快点左下角小黄车解锁演示包吧！",
+      "duration_ms": 11690,
+      "sha256": "8cbaa2a9b375c81a8b8a0fc53988371a3dcc14ea4476f1209e06023da56817b6"
     },
     {
-      "id": "zh_showcase",
-      "state": "showcase",
+      "id": "zh_rehearsal_3_heart",
+      "state": "heart",
+      "emo": "nod",
+      "file": "zh_rehearsal_3_heart.mp4",
+      "text_zh": "谢谢大家的点赞，比个心！",
+      "duration_ms": 4010,
+      "sha256": "6d5c1053fd490d050505ece0e7f39668c4c6b8a2b571e9217c66e9b4a275ad51"
+    },
+    {
+      "id": "zh_rehearsal_4_pitch_b",
+      "state": "pitch_b",
       "emo": "explain",
-      "file": "zh_showcase.mp4",
-      "text_zh": "这边就是主推好物展示位，手势干净利落，完全不会挡住嘴型变化。",
-      "duration_ms": 6560,
-      "sha256": "bbd9cc7b7837a3305dd01e2847c78c620b4ab6b1bad69098dfab82ff89a15a0a"
+      "file": "zh_rehearsal_4_pitch_b.mp4",
+      "text_zh": "全天候稳稳开播，动作自然流畅。",
+      "duration_ms": 4010,
+      "sha256": "8a2ef1cff3221cf8b59a2fa1249a2ad0607f4c49094159696bb5f81379c703e7"
     },
     {
-      "id": "zh_point_cart",
-      "state": "point_cart",
-      "emo": "explain",
-      "file": "zh_point_cart.mp4",
-      "text_zh": "喜欢的朋友快点左下角小黄车，立刻解锁同款高清直播演示方案哦！",
-      "duration_ms": 6440,
-      "sha256": "09fd021fbd355353e8ecd84e89d028f2bebfd889dddc9cea6536d09bdb306f12"
-    },
-    {
-      "id": "zh_happy",
+      "id": "zh_rehearsal_5_happy",
       "state": "happy",
       "emo": "happy",
-      "file": "zh_happy.mp4",
-      "text_zh": "谢谢大家的点赞和支持，记得点个关注，下场福利马上安排！",
-      "duration_ms": 5600,
-      "sha256": "b6c3ca2222e67bb4afdef1b905095fdf3b2d7df64bee5c4ea35bc127f9737a57"
+      "file": "zh_rehearsal_5_happy.mp4",
+      "text_zh": "记得点关注，随时打断互动哦！",
+      "duration_ms": 4010,
+      "sha256": "34d1398cc52d7595efdb992ad0a5daa8565e7e6c13ea439fd3c6de287b6ff842"
     }
   ],
   "default_profile": {
