@@ -211,49 +211,50 @@
   },
   "showcase_clips": [
     {
-      "id": "zh_welcome",
+      "id": "zh_rehearsal_1_welcome",
       "state": "welcome",
       "emo": "welcome",
-      "file": "zh_welcome.mp4",
-      "text_zh": "欢迎来到 TalkAlive 智能展厅，我是您的数字人讲解员。",
-      "duration_ms": 5360,
-      "sha256": "f8576bfd9dac0c2527c28dd65336deddd37095996a687064a349f77c60cebc45"
+      "file": "zh_rehearsal_1_welcome.mp4",
+      "text_zh": "你好！欢迎来到 TalkAlive 展厅。",
+      "duration_ms": 4010,
+      "sha256": "9cc2146cef9de2d259dab4d1de399d980a2e43b3ae08e6404f0e85b8c592b6d0"
     },
     {
-      "id": "zh_explain_base",
+      "id": "zh_rehearsal_2_explain",
       "state": "explain_base",
       "emo": "explain",
-      "file": "zh_explain_base.mp4",
-      "text_zh": "TalkAlive 将九态动作底片与实时口型渲染彻底解耦，画质通透自然。",
-      "duration_ms": 6880,
-      "sha256": "7e6da16b2913904a26e8fed02be2d3f1544676c7c17ee5ca85e5a20a6b8f9d26"
+      "file": "zh_rehearsal_2_explain.mp4",
+      "text_zh": "TalkAlive 将九态动作与实时口型彻底解耦。看左侧，一张照片就能生成闭唇母带。看右侧，多款引擎随时打断回待机。",
+      "duration_ms": 11690,
+      "sha256": "de1925a8bfa4905ced315a939a84d93eac7052defc616b76423feb541b12fea4"
     },
     {
-      "id": "zh_explain_left",
-      "state": "explain_left",
-      "emo": "explain",
-      "file": "zh_explain_left.mp4",
-      "text_zh": "请看左侧画面，只需一张照片即可快速生成无缝回锚的闭唇母带。",
-      "duration_ms": 6840,
-      "sha256": "9de1283119ed10ba22e4b06a0a7312fd5ee0d871efeddc5f8a296784744fca4b"
+      "id": "zh_rehearsal_3_thinking",
+      "state": "thinking",
+      "emo": "thinking",
+      "file": "zh_rehearsal_3_thinking.mp4",
+      "text_zh": "让我顺便查一下当前时间。",
+      "duration_ms": 4010,
+      "sha256": "c43913618c5478032be2e6afa4f0756177837e878b91c42cce6b8d292a5d0af6",
+      "tool": "get_current_time"
     },
     {
-      "id": "zh_explain_right",
-      "state": "explain_right",
-      "emo": "explain",
-      "file": "zh_explain_right.mp4",
-      "text_zh": "再看右侧流程，多款口型引擎按需切换，随时响应毫秒级打断回待机。",
-      "duration_ms": 7520,
-      "sha256": "6df0bc3439db81f0a10397d366dac1ad6055dfa29064a79c154e6d145dc86cd8"
+      "id": "zh_rehearsal_4_nod",
+      "state": "nod",
+      "emo": "nod",
+      "file": "zh_rehearsal_4_nod.mp4",
+      "text_zh": "时间核对好了，控制标签零泄漏。",
+      "duration_ms": 4010,
+      "sha256": "ba45fb953adee7627365daad1b9364b22054b7c71537f67bcc05a5552fd0fef4"
     },
     {
-      "id": "zh_happy",
+      "id": "zh_rehearsal_5_happy",
       "state": "happy",
       "emo": "happy",
-      "file": "zh_happy.mp4",
-      "text_zh": "感谢您的到访与关注，欢迎体验开源实时数字人引擎 TalkAlive。",
-      "duration_ms": 6240,
-      "sha256": "f3be9a0c8fe28da03e5590b3cecd6124b39b0f4a70eb9794df64b75f7e7f3633"
+      "file": "zh_rehearsal_5_happy.mp4",
+      "text_zh": "演示完成，随时点打断测试吧！",
+      "duration_ms": 4010,
+      "sha256": "0079b9aaac4bafadb656f89f0ee4b25f8c7105cf1ba4acc222cd5987f0e95f4b"
     }
   ],
   "default_profile": {

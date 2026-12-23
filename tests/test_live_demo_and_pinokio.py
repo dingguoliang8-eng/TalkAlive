@@ -40,7 +40,7 @@ def test_build_live_demo_packages_all_nine_states(tmp_path: Path) -> None:
     expected_packs = {
         "female": ("demo-avatar", 9, 5),
         "male": ("demo-avatar-male", 9, 5),
-        "3d": ("demo-avatar-3d", 9, 4),
+        "3d": ("demo-avatar-3d", 9, 5),
         "gflow_livestream": ("demo-avatar-gflow-livestream", 8, 5),
         "qwen_showroom": ("demo-avatar-qwen-showroom", 9, 5),
         "qwen_livestream": ("demo-avatar-qwen-livestream", 8, 5),
@@ -313,7 +313,7 @@ def test_live_demo_all_6_packs_manifest_and_showcase_integrity(tmp_path: Path) -
             assert m["lip_sync_required"] is False
         showcase_dir = manifest_path.parent / "showcase"
         clips = m.get("showcase_clips", [])
-        assert len(clips) in (4, 5), f"Unexpected showcase count for {cb['id']}: {len(clips)}"
+        assert len(clips) == 5, f"Unexpected showcase count for {cb['id']}: {len(clips)}"
         for sc in clips:
             assert (showcase_dir / sc["file"]).is_file(), f"Missing showcase clip: {cb['id']}/{sc['file']}"
             assert sc.get("text_zh"), f"Missing transcript for {cb['id']}/{sc['file']}"

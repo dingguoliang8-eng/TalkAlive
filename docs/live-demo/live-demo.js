@@ -111,7 +111,7 @@ const EXPLAIN_VARIANT_SEQUENCES = {
 };
 const EXPLAIN_VARIANT_IDS = Object.keys(EXPLAIN_VARIANT_SEQUENCES);
 const EXPLAIN_SEGMENT_MS = 4000;
-const SCENE_BRIDGE_MS = 260;
+const SCENE_BRIDGE_MS = 0;
 const SILENT_BEAT_MS = 1350;
 const STAGE_CROSSFADE_MS = 110;
 const INTERRUPT_FADE_MS = 55;
@@ -1003,12 +1003,12 @@ function updateQuickChipsForPack() {
   const configs = isLive
     ? [
         [els.quickHappyBtn, '开场迎宾', 'Welcome', byState.get('welcome')?.text_zh || '欢迎新进直播间的朋友们'],
-        [els.quickTimeBtn, '卖点讲解', 'Pitch A', byState.get('pitch_a')?.text_zh || '介绍一下这款产品'],
+        [els.quickTimeBtn, '卖点讲解', 'Pitch', byState.get('pitch_b')?.text_zh || byState.get('pitch_a')?.text_zh || '介绍一下这款产品卖点'],
         [els.quickExplainBtn, '指向购物车', 'Point Cart', byState.get('point_cart')?.text_zh || '带我看看左下角小黄车'],
       ]
     : [
         [els.quickHappyBtn, '微笑打招呼', 'Welcome', byState.get('happy')?.text_zh || '开心打个招呼并介绍 TalkAlive'],
-        [els.quickTimeBtn, '左向讲解', 'Explain Left', byState.get('explain_left')?.text_zh || '看左侧画面讲解一下'],
+        [els.quickTimeBtn, byState.has('thinking') ? '查时间' : '左向讲解', byState.has('thinking') ? 'Time' : 'Explain Left', byState.has('thinking') ? '帮我查一下当前时间' : (byState.get('explain_left')?.text_zh || '看左侧画面讲解一下')],
         [els.quickExplainBtn, '聊原理', 'How It Works', byState.get('explain_base')?.text_zh || '讲解一下 TalkAlive 的动作与口型解耦'],
       ];
 
@@ -1501,101 +1501,74 @@ function runSimulatedTurn(userText, rawSteps) {
 }
 
 function clipToTurnStep(sc) {
-  const emo = sc.emo || (sc.state === 'happy' ? 'happy' : (sc.state === 'welcome' ? 'welcome' : 'explain'));
+  const emo = sc.emo || (sc.state === 'happy' ? 'happy' : (sc.state === 'welcome' ? 'welcome' : (sc.state === 'thinking' ? 'thinking' : (sc.state === 'nod' || sc.state === 'heart' ? 'nod' : 'explain'))));
   const text = sc.text_zh || '';
-  return {
+  const step = {
     emo,
     stateKey: sc.state,
     clip: sc.file,
     chunks: [`[emo:${emo}] `, text],
   };
+  if (sc.state === 'thinking' || sc.tool) {
+    step.tool = sc.tool || 'get_current_time';
+  }
+  return step;
 }
 
 function buildRehearsalSteps(clips) {
-  const states = manifest?.states || {};
-  const steps = [];
-  const total = clips.length;
-  clips.forEach((sc, idx) => {
-    const isLast = idx === total - 1;
-    // Inject a brief silent tool-call / gesture beat before the closing happy line
-    if (isLast && total >= 3) {
-      if (states.thinking) {
-        steps.push({
-          emo: 'thinking',
-          stateKey: 'thinking',
-          silentBeat: true,
-          tool: 'get_current_time',
-          durationMs: SILENT_BEAT_MS,
-          bridgeMs: 180,
-          chunks: ['[emo:thinking] '],
-        });
-      } else if (states.heart) {
-        steps.push({
-          emo: 'nod',
-          stateKey: 'heart',
-          silentBeat: true,
-          durationMs: 1600,
-          bridgeMs: 180,
-          chunks: ['[emo:nod] '],
-        });
-      }
-    }
-    const step = clipToTurnStep(sc);
-    step.bridgeMs = isLast ? 0 : SCENE_BRIDGE_MS;
-    steps.push(step);
-  });
-  return steps;
+  return clips.map((sc, idx) => ({
+    ...clipToTurnStep(sc),
+    bridgeMs: idx === clips.length - 1 ? 0 : SCENE_BRIDGE_MS,
+  }));
 }
 
 function matchLocalReply(userText) {
   const clips = getShowcaseClipsList(manifest);
-  const states = manifest?.states || {};
   if (clips.length > 0) {
     const byState = new Map(clips.map((c) => [c.state, c]));
     const low = String(userText || '').trim().toLowerCase();
     const pick = (...names) => names.map((s) => byState.get(s)).find(Boolean) || clips[0];
 
-    if (/时间|几点|clock|time/.test(low) && states.thinking) {
-      const follow = pick('nod', 'explain_base', 'happy');
-      return [
-        {
-          emo: 'thinking',
-          stateKey: 'thinking',
-          silentBeat: true,
-          tool: 'get_current_time',
-          durationMs: SILENT_BEAT_MS,
-          bridgeMs: 180,
-          chunks: ['[emo:thinking] '],
-        },
-        ...(follow ? [{ ...clipToTurnStep(follow), bridgeMs: 0 }] : []),
-      ];
+    if (/时间|几点|clock|time/.test(low)) {
+      const think = byState.get('thinking');
+      const nod = byState.get('nod');
+      if (think && nod) {
+        return [
+          { ...clipToTurnStep(think), bridgeMs: 0 },
+          { ...clipToTurnStep(nod), bridgeMs: 0 },
+        ];
+      }
+      return [clipToTurnStep(pick('thinking', 'nod', 'heart', 'happy'))];
     }
     if (/原理|怎么工作|解耦|架构|打断|how it works|architecture|explain/.test(low)) {
-      const pair = [byState.get('explain_base') || byState.get('pitch_a'), byState.get('explain_left') || byState.get('showcase')].filter(Boolean);
-      if (pair.length >= 2) {
-        return pair.map((c, i) => ({ ...clipToTurnStep(c), bridgeMs: i === pair.length - 1 ? 0 : SCENE_BRIDGE_MS }));
-      }
+      return [clipToTurnStep(pick('explain_base', 'pitch_a', 'pitch_b'))];
     }
-    if (/小黄车|购物车|下单|购买|链接|cart|buy|link/.test(low) && byState.has('point_cart')) {
-      return [clipToTurnStep(byState.get('point_cart'))];
+    if (/小黄车|购物车|下单|购买|链接|cart|buy|link/.test(low)) {
+      return [clipToTurnStep(pick('point_cart', 'pitch_a', 'pitch_b'))];
     }
-    if (/商品|展示|好物|showcase|product/.test(low) && byState.has('showcase')) {
-      return [clipToTurnStep(byState.get('showcase'))];
+    if (/商品|展示|好物|showcase|product/.test(low)) {
+      return [clipToTurnStep(pick('showcase', 'pitch_a', 'pitch_b'))];
     }
-    if (/卖点|直播|二十四|24|轮班|pitch/.test(low) && byState.has('pitch_a')) {
-      return [clipToTurnStep(byState.get('pitch_a'))];
+    if (/卖点|直播|二十四|24|轮班|pitch/.test(low)) {
+      return [clipToTurnStep(pick('pitch_b', 'pitch_a', 'explain_base'))];
     }
-    if (/左|left|管线|闭唇母带/.test(low) && byState.has('explain_left')) {
-      return [clipToTurnStep(byState.get('explain_left'))];
+    if (/比心|心|heart/.test(low) && byState.has('heart')) {
+      return [clipToTurnStep(byState.get('heart'))];
     }
-    if (/右|right|收势/.test(low) && byState.has('explain_right')) {
-      return [clipToTurnStep(byState.get('explain_right'))];
+    if (/点头|确认|标签|泄漏|nod/.test(low) && byState.has('nod')) {
+      return [clipToTurnStep(byState.get('nod'))];
+    }
+    if (/左|left|管线|闭唇母带/.test(low)) {
+      return [clipToTurnStep(pick('explain_left', 'explain_base', 'pitch_a'))];
+    }
+    if (/右|right|收势/.test(low)) {
+      return [clipToTurnStep(pick('explain_right', 'explain_base', 'pitch_a'))];
     }
     if (/欢迎|你好|您好|开场|hello|hi|welcome/.test(low)) {
       return [clipToTurnStep(pick('welcome', 'happy'))];
     }
     if (/开心|微笑|谢谢|点赞|关注|happy|thanks|smile/.test(low)) {
-      return [clipToTurnStep(pick('happy', 'welcome'))];
+      return [clipToTurnStep(pick('happy', 'heart', 'welcome'))];
     }
     // Rotate fallback showcase clips so consecutive free-text prompts don't feel monotonous
     const nextIdx = (lastFallbackReplyIdx + 1) % clips.length;

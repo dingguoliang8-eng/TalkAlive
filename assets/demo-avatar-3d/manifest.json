@@ -220,40 +220,50 @@
   },
   "showcase_clips": [
     {
-      "id": "zh_welcome",
+      "id": "zh_rehearsal_1_welcome",
       "state": "welcome",
       "emo": "welcome",
-      "file": "zh_welcome.mp4",
-      "text_zh": "嗨，欢迎来到 TalkAlive 潮玩实验室！我是你的三维实时数字人伙伴。",
-      "duration_ms": 6800,
-      "sha256": "f86501ac6837030f22a0856c1ec74841b232608b985e07f9e95b515bb8f600cd"
+      "file": "zh_rehearsal_1_welcome.mp4",
+      "text_zh": "嗨！欢迎来到 TalkAlive 展厅。",
+      "duration_ms": 4010,
+      "sha256": "2c465435b0c0c5c75b7944bb50d724c4060507cf1a5147ea02fdcfd20d2b15bf"
     },
     {
-      "id": "zh_explain_base",
+      "id": "zh_rehearsal_2_explain",
       "state": "explain_base",
       "emo": "explain",
-      "file": "zh_explain_base.mp4",
-      "text_zh": "三维卡通角色直接采用原生动嘴底片驱动，搭配语音区间对齐，自然又轻巧。",
-      "duration_ms": 7960,
-      "sha256": "f2166eb7e189a0ce01fe3166ed57b78c41e13346f1a3fe14e89ee5165c7a0cc9"
+      "file": "zh_rehearsal_2_explain.mp4",
+      "text_zh": "三维卡通角色直接复用原生动嘴底片，搭配自然语音节奏，全程连贯不重影。遇到打断也能立刻回到闭唇待机态，轻巧又自然。",
+      "duration_ms": 12138,
+      "sha256": "dbecd02e4db59586c553423fab39694a0b05d847df3a3a54d8a599e748ef3852"
     },
     {
-      "id": "zh_explain_left",
-      "state": "explain_left",
-      "emo": "explain",
-      "file": "zh_explain_left.mp4",
-      "text_zh": "遇到打断指令时，我会在两帧内平滑切回闭唇待机态，随时等待下一句对话。",
-      "duration_ms": 7480,
-      "sha256": "3817a5b9229b65acb56de6380070679fb41af9dc63cbc4cd266fb770c2bb559f"
+      "id": "zh_rehearsal_3_thinking",
+      "state": "thinking",
+      "emo": "thinking",
+      "file": "zh_rehearsal_3_thinking.mp4",
+      "text_zh": "让我顺便查一下当前时间。",
+      "duration_ms": 4010,
+      "sha256": "ac654640b13a2bc37abad1d68926bc13d45d99eba96419df0ce996214c6eb102",
+      "tool": "get_current_time"
     },
     {
-      "id": "zh_happy",
+      "id": "zh_rehearsal_4_nod",
+      "state": "nod",
+      "emo": "nod",
+      "file": "zh_rehearsal_4_nod.mp4",
+      "text_zh": "时间核对好了，控制标签零泄漏。",
+      "duration_ms": 4010,
+      "sha256": "5ab8d6747485774196e742d420bfc8b20349abc991288d53a4e0a87aaacde372"
+    },
+    {
+      "id": "zh_rehearsal_5_happy",
       "state": "happy",
       "emo": "happy",
-      "file": "zh_happy.mp4",
-      "text_zh": "喜欢这个成年版造型的话，欢迎去仓库体验完整的多态切态演示哦！",
-      "duration_ms": 6120,
-      "sha256": "fab9e831a8b2f2ee16428021dc8cd99b976059bcaa38757292af36cef808c0e5"
+      "file": "zh_rehearsal_5_happy.mp4",
+      "text_zh": "演示完成，随时点打断测试吧！",
+      "duration_ms": 4010,
+      "sha256": "36e046b5d02870cf26ff2c190d0de2742697cd2ea4432e96f529dacda5bd8829"
     }
   ],
   "default_profile": {

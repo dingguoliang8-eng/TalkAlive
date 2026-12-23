@@ -211,49 +211,50 @@
   },
   "showcase_clips": [
     {
-      "id": "zh_welcome",
+      "id": "zh_rehearsal_1_welcome",
       "state": "welcome",
       "emo": "welcome",
-      "file": "zh_welcome.mp4",
-      "text_zh": "您好，欢迎光临 TalkAlive 数字展厅，由我为您介绍核心架构。",
-      "duration_ms": 6360,
-      "sha256": "8d291a55d9a04126cd288aacb785ce415e71461466b793ae848ef4c2e08db5ca"
+      "file": "zh_rehearsal_1_welcome.mp4",
+      "text_zh": "你好！欢迎来到 TalkAlive 展厅。",
+      "duration_ms": 4010,
+      "sha256": "22adfc5fabe0552e79f704ce5a6e080d0076eac3d632e66576ec3c2a2fb81fc5"
     },
     {
-      "id": "zh_explain_base",
+      "id": "zh_rehearsal_2_explain",
       "state": "explain_base",
       "emo": "explain",
-      "file": "zh_explain_base.mp4",
-      "text_zh": "系统支持九态动作与语音口型解耦驱动，兼顾低延迟与稳定画质。",
-      "duration_ms": 6640,
-      "sha256": "01026bb9d21c94f22223a739743be0ddce2b0d5cd6c70838f33a3dbe0b00a31a"
+      "file": "zh_rehearsal_2_explain.mp4",
+      "text_zh": "这套引擎把九态动作与实时口型彻底分开。左侧是单图生成全套闭唇母带。右侧支持多种驱动引擎，随时打断秒回待机。",
+      "duration_ms": 11690,
+      "sha256": "d9a8e00698a7a9a041c1e0b48a8e73fa064027fa02c9f1857fa8f5285d7a8c9f"
     },
     {
-      "id": "zh_explain_left",
-      "state": "explain_left",
-      "emo": "explain",
-      "file": "zh_explain_left.mp4",
-      "text_zh": "左侧展示端到端生成管线，所有动作均严格首尾回锚，切换丝滑无跳帧。",
-      "duration_ms": 7400,
-      "sha256": "1a29a50db50e36cc10fa261f8ac1deb60315d78b045bf136440bad28492fde38"
+      "id": "zh_rehearsal_3_thinking",
+      "state": "thinking",
+      "emo": "thinking",
+      "file": "zh_rehearsal_3_thinking.mp4",
+      "text_zh": "让我顺便查一下当前时间。",
+      "duration_ms": 4010,
+      "sha256": "dc4d3479761d8893cbb6d93ec7df3afc5f138673b2a8d06f806822974334f575",
+      "tool": "get_current_time"
     },
     {
-      "id": "zh_explain_right",
-      "state": "explain_right",
-      "emo": "explain",
-      "file": "zh_explain_right.mp4",
-      "text_zh": "右侧接入实时打断机制，一旦有新指令输入，即可瞬时收势回到待机态。",
-      "duration_ms": 7720,
-      "sha256": "b14f2e172c52e417bd33bc1d80afeffdf79f0e561178be4513b7d8df382578a7"
+      "id": "zh_rehearsal_4_nod",
+      "state": "nod",
+      "emo": "nod",
+      "file": "zh_rehearsal_4_nod.mp4",
+      "text_zh": "时间核对好了，控制标签零泄漏。",
+      "duration_ms": 4010,
+      "sha256": "1d69f6d8650d522a833284a0680aa44a3ef4935014a8aea5d922763b59b2cc26"
     },
     {
-      "id": "zh_happy",
+      "id": "zh_rehearsal_5_happy",
       "state": "happy",
       "emo": "happy",
-      "file": "zh_happy.mp4",
-      "text_zh": "期待与您携手探索实时交互新体验，欢迎前往仓库了解详情。",
-      "duration_ms": 6880,
-      "sha256": "63f00a575a2d5747e56d67a7b023e53f531e952cf7e4495b648b6e75720cdd76"
+      "file": "zh_rehearsal_5_happy.mp4",
+      "text_zh": "演示完成，随时点打断测试吧！",
+      "duration_ms": 4010,
+      "sha256": "01f8d9a896408b47b723012415d6f5bec2099610906a2de7436d80657c6e692b"
     }
   ],
   "default_profile": {
