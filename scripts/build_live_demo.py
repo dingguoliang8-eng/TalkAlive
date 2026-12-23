@@ -157,7 +157,7 @@ def build_live_demo(out_dir: Path, repo_root: Path = REPO_ROOT) -> dict[str, obj
     cfg_out.mkdir(parents=True, exist_ok=True)
     shutil.copy2(config_src, cfg_out / "emotions.default.json")
 
-    # 4. Copy all 7 interactive demo avatar packs (preserving legacy female/male/3d keys)
+    # 4. Copy all 6 interactive demo avatar packs (preserving legacy female/male/3d keys)
     pack_specs = [
         ("female", "assets/demo-avatar"),
         ("male", "assets/demo-avatar-male"),
@@ -165,7 +165,6 @@ def build_live_demo(out_dir: Path, repo_root: Path = REPO_ROOT) -> dict[str, obj
         ("gflow_livestream", "assets/demo-avatar-gflow-livestream"),
         ("qwen_showroom", "assets/demo-avatar-qwen-showroom"),
         ("qwen_livestream", "assets/demo-avatar-qwen-livestream"),
-        ("qwen_3d", "assets/demo-avatar-qwen-3d"),
     ]
     female_info = _copy_avatar_pack(avatar_src, out_dir / "assets" / "demo-avatar")
     avatars: dict[str, dict[str, object]] = {"female": female_info}

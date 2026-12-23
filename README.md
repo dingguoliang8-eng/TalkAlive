@@ -56,7 +56,7 @@ https://github.com/user-attachments/assets/731cd79f-e976-41b4-a9e4-26c132a18421
 
 </details>
 
-### 🎭 Multi-Character Showcase Gallery (7 HD Showcases · Qwen / Wan Native 1080p & Google Flow Natural 720p)
+### 🎭 Multi-Character Showcase Gallery (6 HD Showcases · Qwen / Wan Native 1080p & Google Flow Natural 720p)
 
 > Click any poster card to play or download the voiced HD MP4 hosted on [`demo-assets-v1`](https://github.com/dingguoliang8-eng/TalkAlive/releases/tag/demo-assets-v1) (25fps, BT.709, `+faststart`). Realistic characters use `MuseTalk 1.5` lip-sync; 3D characters use native animated talking clips aligned to speech spans. All Google Flow `v2` clips use natural `idle→idle` full round-trips (no reverse/ping-pong looping).
 
@@ -64,7 +64,7 @@ https://github.com/user-attachments/assets/731cd79f-e976-41b4-a9e4-26c132a18421
 
 <table>
   <tr>
-    <td align="center" width="33%">
+    <td align="center" width="50%">
       <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/qwen_showroom_presenter_showcase_1080p.mp4">
         <img src="assets/demo/showcase_v2/qwen_showroom_presenter.webp" alt="Qwen Showroom Presenter" width="210" />
       </a><br/>
@@ -72,21 +72,13 @@ https://github.com/user-attachments/assets/731cd79f-e976-41b4-a9e4-26c132a18421
       <sub>1080×1920 Native · 32.7s · MuseTalk 1.5</sub><br/>
       <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/qwen_showroom_presenter_showcase_1080p.mp4">▶ Play / Download (8.1 MB)</a>
     </td>
-    <td align="center" width="33%">
+    <td align="center" width="50%">
       <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/qwen_livestream_host_showcase_1080p.mp4">
         <img src="assets/demo/showcase_v2/qwen_livestream_host.webp" alt="Qwen Livestream Host" width="210" />
       </a><br/>
       <b>Livestream Host</b><br/>
       <sub>1080×1920 Native · 31.8s · MuseTalk 1.5</sub><br/>
       <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/qwen_livestream_host_showcase_1080p.mp4">▶ Play / Download (11.7 MB)</a>
-    </td>
-    <td align="center" width="33%">
-      <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/qwen_stylized_3d_showcase_1080p.mp4">
-        <img src="assets/demo/showcase_v2/qwen_stylized_3d.webp" alt="Qwen Stylized 3D" width="210" />
-      </a><br/>
-      <b>Stylized 3D (`3D-B`)</b><br/>
-      <sub>1080×1920 Native · 25.4s · Animated Talk</sub><br/>
-      <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/qwen_stylized_3d_showcase_1080p.mp4">▶ Play / Download (10.8 MB)</a>
     </td>
   </tr>
 </table>

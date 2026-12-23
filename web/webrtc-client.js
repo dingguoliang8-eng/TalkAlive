@@ -66,6 +66,10 @@ export class TalkAliveMediaClient {
     this._ttsToken = 0;
     this._blobCache = new Map();
     this._blobPending = new Map();
+    this._layerFadeMs = 0;
+    this._activeFadeCleanup = null;
+    this._pendingPromoteEl = null;
+    this._pendingDeactivateEl = null;
 
     // Double-buffered <video> pair for zero-flash mock clip transitions
     this.activeVideoEl = videoEl;
@@ -132,16 +136,18 @@ export class TalkAliveMediaClient {
   _createStandbyVideo(primaryEl) {
     if (!primaryEl || !primaryEl.parentElement) return null;
     const fit = window.getComputedStyle?.(primaryEl)?.objectFit || 'cover';
-    const applyLayerStyle = (el, visible) => {
+    const applyLayerStyle = (el, visible, zIndex) => {
       el.style.position = 'absolute';
       el.style.inset = '0';
       el.style.width = '100%';
       el.style.height = '100%';
       el.style.objectFit = fit === 'fill' ? 'cover' : fit;
+      el.style.transition = 'none';
+      el.style.zIndex = String(zIndex);
       el.style.opacity = visible ? '1' : '0';
       el.style.pointerEvents = 'none';
     };
-    applyLayerStyle(primaryEl, true);
+    applyLayerStyle(primaryEl, true, 1);
 
     const standby = document.createElement('video');
     standby.className = primaryEl.className;
@@ -153,9 +159,120 @@ export class TalkAliveMediaClient {
     standby.preload = 'auto';
     standby.setAttribute('playsinline', '');
     standby.setAttribute('muted', '');
-    applyLayerStyle(standby, false);
+    applyLayerStyle(standby, false, 2);
     primaryEl.insertAdjacentElement('afterend', standby);
     return standby;
+  }
+
+  setTransitionDuration(ms = 0) {
+    this._layerFadeMs = Number.isFinite(ms) && ms > 0 ? Math.round(ms) : 0;
+  }
+
+  _finalizeActiveFade({ cancelToBottom = false } = {}) {
+    const cleanup = this._activeFadeCleanup;
+    if (!cleanup) return;
+    cleanup(cancelToBottom);
+  }
+
+  _commitLayerSwap(incoming, outgoing, token) {
+    if (!incoming) return;
+    if (!outgoing || incoming === outgoing) {
+      incoming.style.transition = 'none';
+      incoming.style.zIndex = '1';
+      incoming.style.opacity = '1';
+      incoming.classList.remove('hidden');
+      this.canvasEl.classList.add('hidden');
+      return;
+    }
+
+    // Zero-bleed z-index overlay: bottom layer stays strictly opacity=1 throughout fade
+    outgoing.style.transition = 'none';
+    outgoing.style.zIndex = '1';
+    outgoing.style.opacity = '1';
+    outgoing.classList.remove('hidden');
+
+    incoming.style.transition = 'none';
+    incoming.style.zIndex = '2';
+    incoming.style.opacity = '0';
+    incoming.classList.remove('hidden');
+    this.canvasEl.classList.add('hidden');
+
+    this.activeVideoEl = incoming;
+    this.standbyVideoEl = outgoing;
+
+    const fadeMs = this._layerFadeMs;
+    if (fadeMs <= 0) {
+      incoming.style.opacity = '1';
+      outgoing.style.opacity = '0';
+      outgoing.style.zIndex = '1';
+      outgoing.pause();
+      outgoing.muted = true;
+      return;
+    }
+
+    // Commit initial opacity:0 on upper layer before starting 0->1 transition
+    void incoming.offsetWidth;
+    incoming.style.transition = `opacity ${fadeMs}ms ease-out`;
+    incoming.style.opacity = '1';
+
+    this._pendingPromoteEl = incoming;
+    this._pendingDeactivateEl = outgoing;
+    let finished = false;
+    let fallbackTimer = null;
+
+    const onTransitionEnd = (ev) => {
+      if (ev && ev.propertyName && ev.propertyName !== 'opacity') return;
+      finish(false);
+    };
+
+    const finish = (cancelToBottom = false) => {
+      if (finished) return;
+      finished = true;
+      if (fallbackTimer !== null) {
+        clearTimeout(fallbackTimer);
+        fallbackTimer = null;
+      }
+      incoming.removeEventListener?.('transitionend', onTransitionEnd);
+      if (this._activeFadeCleanup === finish) {
+        this._activeFadeCleanup = null;
+        this._pendingPromoteEl = null;
+        this._pendingDeactivateEl = null;
+      }
+
+      if (cancelToBottom) {
+        // Restore bottom layer as active so rapid interrupt back to it is 0ms zero-flash
+        incoming.style.transition = 'none';
+        incoming.style.opacity = '0';
+        incoming.style.zIndex = '1';
+        incoming.pause();
+        incoming.muted = true;
+        outgoing.style.transition = 'none';
+        outgoing.style.opacity = '1';
+        outgoing.style.zIndex = '1';
+        this.activeVideoEl = outgoing;
+        this.standbyVideoEl = incoming;
+        return;
+      }
+
+      // Snap upper layer fully opaque before hiding & pausing bottom layer
+      incoming.style.transition = 'none';
+      incoming.style.opacity = '1';
+      incoming.style.zIndex = '2';
+      outgoing.style.transition = 'none';
+      outgoing.style.opacity = '0';
+      outgoing.style.zIndex = '1';
+      if (this.mode === 'mock' && this.standbyVideoEl === outgoing) {
+        outgoing.pause();
+        outgoing.muted = true;
+      } else if (token !== this._switchToken && this.activeVideoEl !== outgoing) {
+        outgoing.pause();
+        outgoing.muted = true;
+      }
+    };
+
+    this._activeFadeCleanup = finish;
+    incoming.addEventListener?.('transitionend', onTransitionEnd);
+    fallbackTimer = setTimeout(() => finish(false), fadeMs + 40);
   }
 
   _preloadAllClips() {
@@ -169,47 +286,144 @@ export class TalkAliveMediaClient {
   }
 
   _ensureClipBlob(url) {
-    if (this._blobCache.has(url) || this._blobPending.has(url)) return;
+    if (this._blobCache.has(url)) return Promise.resolve(this._blobCache.get(url));
+    if (this._blobPending.has(url)) return this._blobPending.get(url);
+    if (typeof fetch !== 'function') return Promise.resolve(null);
     const p = fetch(url)
       .then((resp) => (resp.ok ? resp.blob() : null))
       .then((blob) => {
         if (blob) {
           const blobUrl = URL.createObjectURL(blob);
           this._blobCache.set(url, blobUrl);
+          return blobUrl;
         }
+        return null;
       })
-      .catch(() => {})
+      .catch(() => null)
       .finally(() => {
         this._blobPending.delete(url);
       });
     this._blobPending.set(url, p);
+    return p;
   }
 
   _resolvedSrc(url) {
     return this._blobCache.get(url) || url;
   }
 
-  _waitFirstFramePainted(videoEl, token) {
+  async _resolveReadySrc(url, token) {
+    if (!url) return url;
+    if (this._blobCache.has(url)) return this._blobCache.get(url);
+    if (typeof fetch !== 'function') return url;
+    const pending = this._blobPending.get(url) || this._ensureClipBlob(url);
+    const blobUrl = await pending;
+    if (token !== undefined && token !== this._switchToken) return null;
+    return blobUrl || url;
+  }
+
+  _waitFirstFramePainted(videoEl, token, { timeoutMs = 12000 } = {}) {
     return new Promise((resolve) => {
       let done = false;
-      const finish = () => {
+      let vfcId = null;
+      let timer = null;
+      let pollTimer = null;
+
+      const onLoadedData = () => {
+        if (done) return;
+        if (token !== this._switchToken) {
+          finish(false);
+          return;
+        }
+        if (videoEl.readyState >= 2) {
+          waitTwoRafs();
+        }
+      };
+
+      const onError = () => {
+        finish(false);
+      };
+
+      const cleanup = () => {
+        if (timer !== null) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        if (pollTimer !== null) {
+          clearInterval(pollTimer);
+          pollTimer = null;
+        }
+        if (vfcId !== null && typeof videoEl.cancelVideoFrameCallback === 'function') {
+          try { videoEl.cancelVideoFrameCallback(vfcId); } catch {}
+          vfcId = null;
+        }
+        videoEl.removeEventListener?.('loadeddata', onLoadedData);
+        videoEl.removeEventListener?.('playing', onLoadedData);
+        videoEl.removeEventListener?.('error', onError);
+      };
+
+      const finish = (ok) => {
         if (done) return;
         done = true;
-        resolve(token === this._switchToken);
+        cleanup();
+        resolve(Boolean(ok) && token === this._switchToken);
       };
-      const timer = setTimeout(finish, 450);
-      const wrapFinish = () => {
-        clearTimeout(timer);
-        finish();
+
+      const waitTwoRafs = () => {
+        if (done) return;
+        if (token !== this._switchToken) {
+          finish(false);
+          return;
+        }
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(() => {
+            if (done) return;
+            requestAnimationFrame(() => finish(videoEl.readyState >= 2));
+          });
+        } else {
+          finish(videoEl.readyState >= 2);
+        }
       };
+
+      if (token !== this._switchToken) {
+        resolve(false);
+        return;
+      }
+
+      // Guard against stale tokens promptly without ever blind-switching an undecoded frame
+      pollTimer = setInterval(() => {
+        if (token !== this._switchToken) {
+          finish(false);
+        }
+      }, 60);
+
+      timer = setTimeout(() => {
+        // Hard safety fallback (12s): only allow swap if a frame is actually decoded
+        finish(videoEl.readyState >= 2);
+      }, timeoutMs);
+
+      videoEl.addEventListener?.('error', onError, { once: true });
+
       if (typeof videoEl.requestVideoFrameCallback === 'function') {
-        videoEl.requestVideoFrameCallback(() => wrapFinish());
+        const onFrame = () => {
+          vfcId = null;
+          if (done) return;
+          if (token !== this._switchToken) {
+            finish(false);
+            return;
+          }
+          if (videoEl.readyState >= 2) {
+            finish(true);
+          } else {
+            vfcId = videoEl.requestVideoFrameCallback(onFrame);
+          }
+        };
+        vfcId = videoEl.requestVideoFrameCallback(onFrame);
+        videoEl.addEventListener?.('loadeddata', onLoadedData, { once: true });
       } else if (videoEl.readyState >= 2) {
-        requestAnimationFrame(() => requestAnimationFrame(wrapFinish));
+        waitTwoRafs();
       } else {
-        videoEl.addEventListener('loadeddata', () => {
-          requestAnimationFrame(() => requestAnimationFrame(wrapFinish));
-        }, { once: true });
+        videoEl.addEventListener?.('loadeddata', onLoadedData, { once: true });
+        videoEl.addEventListener?.('playing', onLoadedData, { once: true });
       }
     });
   }
@@ -217,10 +431,13 @@ export class TalkAliveMediaClient {
   _stageStandbyClip(avatarId) {
     const standby = this.standbyVideoEl;
     if (!standby || this.mode !== 'mock') return;
+    if (this._activeFadeCleanup) return;
     const rawUrl = this._videoForAvatar(avatarId);
     if (!rawUrl) return;
     const src = this._resolvedSrc(rawUrl);
     standby.classList.remove('hidden');
+    standby.style.transition = 'none';
+    standby.style.zIndex = '2';
     standby.style.opacity = '0';
     standby.muted = true;
     standby.loop = true;
@@ -271,35 +488,56 @@ export class TalkAliveMediaClient {
       return;
     }
     this._clearPendingMockSwitch();
+    // If an upper-layer fade is mid-flight, snap it opaque before recycling bottom layer
+    this._finalizeActiveFade({ cancelToBottom: false });
+
     if (avatarId) this.currentAvatarId = avatarId;
     this._isPlayingSpokenClip = true;
     const token = ++this._switchToken;
-    const src = this._resolvedSrc(clipUrl);
     const active = this.activeVideoEl;
     const standby = this.standbyVideoEl || active;
 
-    // Silence previous spoken audio immediately if switching mid-sentence
+    // Keep previous bottom layer fully opaque and visible (silence audio immediately)
     if (active && active !== standby) {
       active.muted = true;
+      active.style.transition = 'none';
+      active.style.zIndex = '1';
+      active.style.opacity = '1';
     }
 
     standby.classList.remove('hidden');
     if (standby !== active) {
+      standby.style.transition = 'none';
+      standby.style.zIndex = '2';
       standby.style.opacity = '0';
     }
     standby.loop = false;
     standby.muted = !this.soundEnabled;
-    standby.dataset.rawSrc = clipUrl;
-    standby.dataset.src = clipUrl;
-    standby.onerror = () => {
-      if (token === this._switchToken) {
-        this._isPlayingSpokenClip = false;
-        onError?.();
-      }
-    };
-    standby.src = src;
 
     const startAndSwap = async () => {
+      const src = await this._resolveReadySrc(clipUrl, token);
+      if (!src || token !== this._switchToken || this.mode !== 'mock') return;
+
+      standby.onerror = () => {
+        if (token === this._switchToken) {
+          this._isPlayingSpokenClip = false;
+          onError?.();
+        }
+      };
+
+      const isSameLoaded = standby.dataset.rawSrc === clipUrl && standby.src === src && standby.readyState >= 2;
+      if (isSameLoaded) {
+        try {
+          standby.currentTime = 0;
+        } catch {
+          // ignore seek errors
+        }
+      } else {
+        standby.dataset.rawSrc = clipUrl;
+        standby.dataset.src = clipUrl;
+        standby.src = src;
+      }
+
       try {
         await standby.play();
       } catch {
@@ -319,25 +557,14 @@ export class TalkAliveMediaClient {
       if (!ok || this.mode !== 'mock') {
         standby.pause();
         standby.muted = true;
+        if (token === this._switchToken) {
+          this._isPlayingSpokenClip = false;
+          onError?.();
+        }
         return;
       }
 
-      if (standby !== active) {
-        standby.style.opacity = '1';
-        active.style.opacity = '0';
-        this.canvasEl.classList.add('hidden');
-        this.activeVideoEl = standby;
-        this.standbyVideoEl = active;
-        requestAnimationFrame(() => {
-          if (this.standbyVideoEl === active && this.mode === 'mock') {
-            active.pause();
-            active.muted = true;
-          }
-        });
-      } else {
-        standby.style.opacity = '1';
-        this.canvasEl.classList.add('hidden');
-      }
+      this._commitLayerSwap(standby, active, token);
 
       this._spokenEndedVideoEl = standby;
       this._spokenEndedHandler = () => {
@@ -351,7 +578,7 @@ export class TalkAliveMediaClient {
       if (avatarId) this.onAvatarApplied?.(avatarId);
     };
 
-    startAndSwap();
+    void startAndSwap();
   }
 
   _applyMockAvatarNow(avatarId) {
@@ -363,7 +590,13 @@ export class TalkAliveMediaClient {
     const token = ++this._switchToken;
 
     if (rawUrl && this.mode === 'mock') {
-      const src = this._resolvedSrc(rawUrl);
+      // If a fade was in flight back to the target URL on bottom layer, cancel instantly to bottom
+      if (this._activeFadeCleanup && this._pendingDeactivateEl?.dataset?.rawSrc === rawUrl) {
+        this._finalizeActiveFade({ cancelToBottom: true });
+      } else {
+        this._finalizeActiveFade({ cancelToBottom: false });
+      }
+
       const active = this.activeVideoEl;
       const standby = this.standbyVideoEl;
 
@@ -371,7 +604,16 @@ export class TalkAliveMediaClient {
       if (!active.classList.contains('hidden') && active.dataset.rawSrc === rawUrl) {
         active.loop = true;
         active.muted = true;
+        active.style.transition = 'none';
+        active.style.zIndex = '1';
         active.style.opacity = '1';
+        if (standby && standby !== active) {
+          standby.style.transition = 'none';
+          standby.style.zIndex = '2';
+          standby.style.opacity = '0';
+          standby.pause();
+          standby.muted = true;
+        }
         if (active.paused || active.ended) {
           active.play().catch(() => {});
         }
@@ -388,6 +630,8 @@ export class TalkAliveMediaClient {
       if (!standby || !hasVisibleActive) {
         active.classList.remove('hidden');
         this.canvasEl.classList.add('hidden');
+        active.style.transition = 'none';
+        active.style.zIndex = '1';
         active.style.opacity = '1';
         active.loop = true;
         active.muted = true;
@@ -400,65 +644,71 @@ export class TalkAliveMediaClient {
             this.canvasEl.classList.remove('hidden');
           }
         };
-        active.src = src;
+        active.src = this._resolvedSrc(rawUrl);
         active.play().catch(() => {});
         this.onAvatarApplied?.(avatarId);
         return;
       }
 
-      // Double-buffered zero-flash swap: decode & paint frame 0 on standby, then atomically swap
+      // Keep active layer strictly opaque on z-index 1 while standby decodes on z-index 2
+      active.style.transition = 'none';
+      active.style.zIndex = '1';
+      active.style.opacity = '1';
+
       standby.classList.remove('hidden');
+      standby.style.transition = 'none';
+      standby.style.zIndex = '2';
       standby.style.opacity = '0';
       standby.loop = true;
       standby.muted = true;
-      standby.onerror = () => {
-        if (this.mode === 'mock' && token === this._switchToken) {
-          standby.classList.add('hidden');
-          active.classList.add('hidden');
-          this.canvasEl.classList.remove('hidden');
-        }
-      };
-
-      if (standby.dataset.rawSrc !== rawUrl) {
-        standby.dataset.rawSrc = rawUrl;
-        standby.dataset.src = rawUrl;
-        standby.src = src;
-      } else {
-        try {
-          standby.currentTime = 0;
-        } catch {
-          // ignore
-        }
-      }
 
       const startAndSwap = async () => {
+        const src = await this._resolveReadySrc(rawUrl, token);
+        if (!src || token !== this._switchToken || this.mode !== 'mock') return;
+
+        standby.onerror = () => {
+          if (this.mode === 'mock' && token === this._switchToken) {
+            // Keep active layer visible if possible; only fall back to canvas if nothing plays
+            standby.style.opacity = '0';
+            standby.pause();
+            if (active.readyState < 2) {
+              standby.classList.add('hidden');
+              active.classList.add('hidden');
+              this.canvasEl.classList.remove('hidden');
+            }
+          }
+        };
+
+        const isSameLoaded = standby.dataset.rawSrc === rawUrl && standby.src === src && standby.readyState >= 2;
+        if (!isSameLoaded) {
+          standby.dataset.rawSrc = rawUrl;
+          standby.dataset.src = rawUrl;
+          standby.src = src;
+        } else {
+          try {
+            standby.currentTime = 0;
+          } catch {
+            // ignore
+          }
+        }
+
         try {
           await standby.play();
         } catch {
           // autoplay policy fallback handled gracefully
         }
         const ok = await this._waitFirstFramePainted(standby, token);
-        if (!ok || this.mode !== 'mock') return;
+        if (!ok || this.mode !== 'mock') {
+          standby.pause();
+          return;
+        }
 
-        // Atomic single-tick visibility flip while both layers hold valid decoded frames
-        standby.style.opacity = '1';
-        active.style.opacity = '0';
-        this.canvasEl.classList.add('hidden');
-
-        // Swap references so activeVideoEl always points to the currently visible video
-        this.activeVideoEl = standby;
-        this.standbyVideoEl = active;
-
-        // Pause the old layer on the next frame so it never flashes black during the flip
-        requestAnimationFrame(() => {
-          if (this.standbyVideoEl === active && this.mode === 'mock') {
-            active.pause();
-          }
-        });
+        this._commitLayerSwap(standby, active, token);
       };
 
-      startAndSwap();
+      void startAndSwap();
     } else if (this.mode === 'mock') {
+      this._finalizeActiveFade({ cancelToBottom: false });
       this.activeVideoEl.classList.add('hidden');
       if (this.standbyVideoEl) this.standbyVideoEl.classList.add('hidden');
       this.canvasEl.classList.remove('hidden');
@@ -651,11 +901,14 @@ export class TalkAliveMediaClient {
     pc.ontrack = (event) => {
       if (event.streams && event.streams[0]) {
         this._clearPendingMockSwitch();
+        this._finalizeActiveFade({ cancelToBottom: false });
         this._switchToken += 1;
         if (this.standbyVideoEl) {
           this.standbyVideoEl.pause();
           this.standbyVideoEl.classList.add('hidden');
+          this.standbyVideoEl.style.transition = 'none';
           this.standbyVideoEl.style.opacity = '0';
+          this.standbyVideoEl.style.zIndex = '2';
         }
         this.activeVideoEl = this.videoEl;
         delete this.videoEl.dataset.src;
@@ -663,6 +916,8 @@ export class TalkAliveMediaClient {
         this.videoEl.onerror = null;
         this.videoEl.loop = false;
         this.videoEl.muted = false;
+        this.videoEl.style.transition = 'none';
+        this.videoEl.style.zIndex = '1';
         this.videoEl.style.opacity = '1';
         this.videoEl.srcObject = event.streams[0];
         this.videoEl.classList.remove('hidden');
