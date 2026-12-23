@@ -8,6 +8,7 @@ const LANG_STORAGE_KEY = 'talkalive_live_demo_lang';
 const HERO_AVATARS = {
   female: {
     idle: './assets/demo-avatar/demo_idle.mp4',
+    poster: './previews/gflow/showroom/demo/welcome.webp',
     welcome: './assets/demo-avatar/showcase/zh_welcome.mp4',
     welcomeEn: './assets/demo-avatar/showcase/zh_welcome.mp4',
     specZh: '展厅 · GF-SF-D · 720p 原片',
@@ -15,6 +16,7 @@ const HERO_AVATARS = {
   },
   male: {
     idle: './assets/demo-avatar-male/demo_male_idle.mp4',
+    poster: './previews/gflow/showroom/demo_male/welcome.webp',
     welcome: './assets/demo-avatar-male/showcase/zh_welcome.mp4',
     welcomeEn: './assets/demo-avatar-male/showcase/zh_welcome.mp4',
     specZh: '展厅 · GF-SM-D · 720p 原片',
@@ -22,6 +24,7 @@ const HERO_AVATARS = {
   },
   '3d': {
     idle: './assets/demo-avatar-3d/demo_3d_idle.mp4',
+    poster: './previews/gflow/3d/demo_3d/welcome.webp',
     welcome: './assets/demo-avatar-3d/showcase/zh_welcome.mp4',
     welcomeEn: './assets/demo-avatar-3d/showcase/zh_welcome.mp4',
     specZh: '3D 卡通 · GF-3D-D v3 · 720p 原片',
@@ -47,8 +50,8 @@ const I18N = {
     pillFemale: '展厅女主',
     pillMale: '展厅男主',
     pill3d: '3D 卡通',
-    galleryEyebrow: '7 Live Characters',
-    galleryTitle: '双引擎 7 套角色，全部在线可对话',
+    galleryEyebrow: '6 Live Characters',
+    galleryTitle: '双引擎 6 套角色，全部在线可对话',
     gallerySub: 'Google Flow（720p 原片）与千问 / 万相（1080p 原生）覆盖展厅讲解、带货直播与风格化 3D 卡通。',
     cardShowroomTitle: '展厅写实 · 女 / 男',
     cardShowroomDesc: '9 态无缝动作与 24 条有声片段，支持自然迎宾、讲解切换与实时对话打断。',
@@ -100,8 +103,8 @@ const I18N = {
     pillFemale: 'Showroom Female',
     pillMale: 'Showroom Male',
     pill3d: 'Stylized 3D',
-    galleryEyebrow: '7 Live Characters',
-    galleryTitle: '7 live characters across 2 engines',
+    galleryEyebrow: '6 Live Characters',
+    galleryTitle: '6 live characters across 2 engines',
     gallerySub: 'Google Flow (Native 720p) and Qwen / Wan (Native 1080p) spanning showroom, livestream, and stylized 3D.',
     cardShowroomTitle: 'Showroom · Female / Male',
     cardShowroomDesc: '9-state seamless motion with 24 spoken demo clips, welcoming intros, and instant interruption.',
@@ -238,6 +241,15 @@ function switchHeroAvatar(avatarKey) {
     btn.classList.toggle('active', btn.dataset.heroAvatar === avatarKey);
   }
   if (heroVideo) {
+    if (preset.poster) {
+      heroVideo.poster = preset.poster;
+      const frame = heroVideo.closest?.('.cinema-frame');
+      if (frame) {
+        frame.style.backgroundImage = `url("${preset.poster}")`;
+        frame.style.backgroundSize = 'cover';
+        frame.style.backgroundPosition = 'top center';
+      }
+    }
     const nextSrc = soundOn
       ? (currentLang === 'en' ? preset.welcomeEn : preset.welcome)
       : preset.idle;

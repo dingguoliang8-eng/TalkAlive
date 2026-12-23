@@ -36,7 +36,7 @@ def test_build_live_demo_packages_all_nine_states(tmp_path: Path) -> None:
     for clip_name in showcase_clips:
         assert (out_dir / "assets" / "demo-avatar" / "showcase" / clip_name).is_file()
 
-    # All 7 v2/v3 interactive avatar packs must be bundled
+    # All 6 v2/v3 interactive avatar packs must be bundled
     expected_packs = {
         "female": ("demo-avatar", 9, 5),
         "male": ("demo-avatar-male", 9, 5),
@@ -44,8 +44,10 @@ def test_build_live_demo_packages_all_nine_states(tmp_path: Path) -> None:
         "gflow_livestream": ("demo-avatar-gflow-livestream", 8, 5),
         "qwen_showroom": ("demo-avatar-qwen-showroom", 9, 5),
         "qwen_livestream": ("demo-avatar-qwen-livestream", 8, 5),
-        "qwen_3d": ("demo-avatar-qwen-3d", 9, 4),
     }
+    assert "qwen_3d" not in summary["avatars"]
+    assert not (out_dir / "assets" / "demo-avatar-qwen-3d").exists()
+    assert not (out_dir / "previews" / "aliyun" / "3d").exists()
     for key, (folder, exp_states, exp_sc) in expected_packs.items():
         assert key in summary["avatars"], f"Missing avatar pack key: {key}"
         m_path = out_dir / "assets" / folder / "manifest.json"
@@ -266,7 +268,7 @@ def test_live_demo_dual_avatar_switcher_and_male_showcase_packaging(tmp_path: Pa
     # Relative asset paths only (GitHub Pages subpath safe)
     assert '"/assets/demo-avatar' not in js and "'/assets/demo-avatar" not in js
 
-    # .gitignore whitelist for all 7 avatar packs
+    # .gitignore whitelist for all 6 avatar packs
     gitignore = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
     for folder in (
         "demo-avatar",
@@ -275,10 +277,10 @@ def test_live_demo_dual_avatar_switcher_and_male_showcase_packaging(tmp_path: Pa
         "demo-avatar-gflow-livestream",
         "demo-avatar-qwen-showroom",
         "demo-avatar-qwen-livestream",
-        "demo-avatar-qwen-3d",
     ):
         assert f"!assets/{folder}/*.mp4" in gitignore
         assert f"!assets/{folder}/showcase/*.mp4" in gitignore
+    assert "demo-avatar-qwen-3d" not in gitignore
 
     # Verify female & male v2 packs have 5 real voiced showcase clips each
     female_sc = sorted(p.name for p in (out_dir / "assets" / "demo-avatar" / "showcase").glob("*.mp4"))
@@ -287,12 +289,13 @@ def test_live_demo_dual_avatar_switcher_and_male_showcase_packaging(tmp_path: Pa
     assert len(male_sc) == 5
 
 
-def test_live_demo_all_7_packs_manifest_and_showcase_integrity(tmp_path: Path) -> None:
+def test_live_demo_all_6_packs_manifest_and_showcase_integrity(tmp_path: Path) -> None:
     out_dir = tmp_path / "_site"
     build_live_demo(out_dir, repo_root=REPO_ROOT)
 
     cat = json.loads((out_dir / "catalog.json").read_text(encoding="utf-8"))
-    assert len(cat["combos"]) == 7
+    assert len(cat["combos"]) == 6
+    assert all(cb["id"] != "aliyun.3d.demo_3d" for cb in cat["combos"])
 
     for cb in cat["combos"]:
         assert cb["status"] == "interactive"

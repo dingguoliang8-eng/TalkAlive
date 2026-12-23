@@ -473,48 +473,6 @@
       },
       "notes_zh": "千问 / 万相 v2 带货直播：8 态直播动作与 5 条真实有声口型演示（母源 1080p 原生，Web 交互包 540×960）。",
       "notes_en": "Qwen / Wan v2 livestream host: 8-state motion with 5 voiced lip-sync clips (native 1080p source)."
-    },
-    {
-      "id": "aliyun.3d.demo_3d",
-      "model": "aliyun",
-      "scene": "3d",
-      "character": "demo_3d",
-      "status": "interactive",
-      "display_code": "Qwen-3D-B v2",
-      "badge_zh": "1080p 原生",
-      "badge_en": "Native 1080p",
-      "spec_label": "1080p 原生 · 3D 实时对话",
-      "poster": "previews/aliyun/3d/demo_3d/welcome.webp",
-      "preview": "previews/aliyun/3d/demo_3d/welcome.mp4",
-      "showcase_hd": {
-        "res_tag": "1080p 原生",
-        "native": true,
-        "host": "github_release",
-        "voiced": true,
-        "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/qwen_stylized_3d_showcase_1080p.mp4"
-      },
-      "lipsync": {
-        "backend": "stylized_3d",
-        "label_zh": "风格化 3D",
-        "label_en": "Stylized 3D"
-      },
-      "stage": {
-        "mode": "interactive",
-        "manifest_url": "./assets/demo-avatar-qwen-3d/manifest.json"
-      },
-      "counts": {
-        "total": 9,
-        "ready": 9,
-        "voiced": 4
-      },
-      "states_fill": "from_manifest",
-      "cli_template": "aliyun",
-      "cli_vars": {
-        "scene_preset": "stylized_3d",
-        "character_id": "my_qwen_stylized_3d"
-      },
-      "notes_zh": "千问 / 万相 v2 3D-B：9 态闭唇动作与 4 条原生动嘴有声演示（母源 1080p 原生，Web 交互包 540×960）。",
-      "notes_en": "Qwen / Wan v2 3D-B: 9-state closed-lip motion with 4 animated-talk voiced clips (native 1080p source)."
     }
   ]
 }

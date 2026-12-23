@@ -513,9 +513,22 @@ let lastExplainVariant = '';
 let lastFallbackReplyIdx = -1;
 
 function setStageLayerTransition(ms = 0) {
-  const value = ms > 0 ? `opacity ${ms}ms ease-out` : 'none';
-  for (const el of [media?.activeVideoEl, media?.standbyVideoEl, els.avatarVideo]) {
-    if (el && el.style) el.style.transition = value;
+  if (typeof media?.setTransitionDuration === 'function') {
+    media.setTransitionDuration(ms);
+  }
+}
+
+function updateStagePoster(posterRelPath) {
+  if (!posterRelPath) return;
+  const url = posterRelPath.startsWith('./') || posterRelPath.startsWith('http')
+    ? posterRelPath
+    : `./${posterRelPath}`;
+  if (els.avatarVideo) els.avatarVideo.poster = url;
+  const frame = els.avatarVideo?.closest?.('.cinema-frame');
+  if (frame) {
+    frame.style.backgroundImage = `url("${url}")`;
+    frame.style.backgroundSize = 'cover';
+    frame.style.backgroundPosition = 'top center';
   }
 }
 
@@ -1988,7 +2001,8 @@ async function switchCombo(combo, { initialState = '', persist = true } = {}) {
       : (startStateKey === 'idle' ? 'neutral' : (startStateKey === 'heart' ? 'nod' : startStateKey));
 
     renderInteractiveStateBar(startStateKey);
-    setStageLayerTransition(0);
+    if (combo.poster) updateStagePoster(combo.poster);
+    setStageLayerTransition(STAGE_CROSSFADE_MS);
     media.setMockAvatar(startAvatarId, { immediate: true });
     setStatusDisplay(startEmo, startAvatarId);
     if (els.latencyBadge) els.latencyBadge.textContent = getStageTrackLabel();
@@ -2019,7 +2033,7 @@ async function switchAvatar(avatarKey, { persist = true } = {}) {
 async function bootstrap() {
   applyLanguage(currentLang);
 
-  // Load catalog.json and populate AVATAR_PRESETS dynamically for all 7 combos
+  // Load catalog.json and populate AVATAR_PRESETS dynamically for all 6 combos
   try {
     catalog = await loadCatalog(CATALOG_URL);
     populatePresetsFromCatalog(catalog);
@@ -2087,7 +2101,9 @@ async function bootstrap() {
   controller = createEmotionController(profile);
 
   renderNineStateChips();
+  if (activeCombo?.poster) updateStagePoster(activeCombo.poster);
   const idleId = getIdleAvatarId();
+  setStageLayerTransition(0);
   media.setMockAvatar(idleId, { immediate: true });
   setStatusDisplay('neutral', idleId);
   els.latencyBadge.textContent = getStageTrackLabel();

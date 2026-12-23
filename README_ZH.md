@@ -56,7 +56,7 @@ https://github.com/user-attachments/assets/731cd79f-e976-41b4-a9e4-26c132a18421
 
 </details>
 
-### 🎭 多角色高清成品展厅（7 条完整演示 · 千问原生 1080p & Google Flow 自然 720p）
+### 🎭 多角色高清成品展厅（6 条完整演示 · 千问原生 1080p & Google Flow 自然 720p）
 
 > 点击任意封面卡片即可播放或下载托管在 [`demo-assets-v1`](https://github.com/dingguoliang8-eng/TalkAlive/releases/tag/demo-assets-v1) 的完整有声成品（统一 `25fps`、`bt709`、`+faststart`）。写实角色采用 `MuseTalk 1.5` 口型同步，3D 角色采用原生动画动嘴对齐音频区间；Google Flow `v2` 全套底片均采用自然 `idle→idle` 全往返（零加速/零倒放）。
 
@@ -64,7 +64,7 @@ https://github.com/user-attachments/assets/731cd79f-e976-41b4-a9e4-26c132a18421
 
 <table>
   <tr>
-    <td align="center" width="33%">
+    <td align="center" width="50%">
       <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/qwen_showroom_presenter_showcase_1080p.mp4">
         <img src="assets/demo/showcase_v2/qwen_showroom_presenter.webp" alt="千问展厅主播" width="210" />
       </a><br/>
@@ -72,21 +72,13 @@ https://github.com/user-attachments/assets/731cd79f-e976-41b4-a9e4-26c132a18421
       <sub>1080×1920 原生 · 32.7s · MuseTalk 1.5</sub><br/>
       <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/qwen_showroom_presenter_showcase_1080p.mp4">▶ 播放 / 下载（8.1 MB）</a>
     </td>
-    <td align="center" width="33%">
+    <td align="center" width="50%">
       <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/qwen_livestream_host_showcase_1080p.mp4">
         <img src="assets/demo/showcase_v2/qwen_livestream_host.webp" alt="千问带货直播" width="210" />
       </a><br/>
       <b>带货直播</b><br/>
       <sub>1080×1920 原生 · 31.8s · MuseTalk 1.5</sub><br/>
       <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/qwen_livestream_host_showcase_1080p.mp4">▶ 播放 / 下载（11.7 MB）</a>
-    </td>
-    <td align="center" width="33%">
-      <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/qwen_stylized_3d_showcase_1080p.mp4">
-        <img src="assets/demo/showcase_v2/qwen_stylized_3d.webp" alt="千问 3D 卡通" width="210" />
-      </a><br/>
-      <b>3D 卡通（`3D-B`）</b><br/>
-      <sub>1080×1920 原生 · 25.4s · 原生动嘴</sub><br/>
-      <a href="https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/qwen_stylized_3d_showcase_1080p.mp4">▶ 播放 / 下载（10.8 MB）</a>
     </td>
   </tr>
 </table>

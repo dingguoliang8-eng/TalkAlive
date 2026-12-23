@@ -46,9 +46,9 @@ test('Model/scene aliases resolve and hidden/unknown query values fall back clea
   assert.equal(bad.view, 'stage');
 });
 
-test('Public catalog enforces 1-A: no muse2api, no missing combos, no cost/qc keys, all 7 combos interactive with honest badges', () => {
+test('Public catalog enforces 1-A: no muse2api, no missing combos, no cost/qc keys, all 6 combos interactive with honest badges', () => {
   assert.deepEqual(getAvailableModels(catalog).map((m) => m.id), ['gflow', 'aliyun']);
-  assert.equal(catalog.combos.length, 7);
+  assert.equal(catalog.combos.length, 6);
   for (const m of catalog.models) {
     assert.equal('cost' in m, false);
   }
@@ -72,8 +72,11 @@ test('Public catalog enforces 1-A: no muse2api, no missing combos, no cost/qc ke
   assert.equal(gflowLs.display_code, 'GF-LS-A v2');
   const aliyunSr = getCombo(catalog, 'aliyun', 'showroom', 'female');
   assert.equal(aliyunSr.display_code, 'Qwen-SR v2');
-  const aliyun3d = getCombo(catalog, 'aliyun', '3d', '3d');
-  assert.equal(aliyun3d.display_code, 'Qwen-3D-B v2');
+  assert.equal(getCombo(catalog, 'aliyun', '3d', '3d'), null);
+  assert.deepEqual(
+    catalog.combos.filter((c) => c.scene === '3d').map((c) => c.id),
+    ['gflow.3d.demo_3d'],
+  );
 });
 
 test('Cascade fallback from unavailable character (aliyun showroom male) redirects cleanly to available character', () => {

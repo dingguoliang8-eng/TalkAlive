@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>TalkAlive — 开源实时数字人引擎</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23292524'/><text x='50%25' y='55%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-size='18' font-family='Georgia,serif'>T</text></svg>" />
   <script>
     (function () {
       var params = new URLSearchParams(window.location.search);
@@ -94,8 +95,8 @@
         </div>
 
         <div class="hero-stage-wrap">
-          <div class="cinema-frame">
-            <video id="heroStageVideo" src="./assets/demo-avatar/demo_idle.mp4" autoplay loop muted playsinline preload="metadata"></video>
+          <div class="cinema-frame" style="background-image:url('./previews/gflow/showroom/demo/welcome.webp');background-size:cover;background-position:top center;">
+            <video id="heroStageVideo" src="./assets/demo-avatar/demo_idle.mp4" poster="./previews/gflow/showroom/demo/welcome.webp" autoplay loop muted playsinline preload="metadata"></video>
             <div class="cinema-top-overlay">
               <span id="heroStageSpec" class="badge-pill badge-pill-dark">展厅 · GF-SF-D · 720p 原片</span>
             </div>
@@ -114,13 +115,13 @@
       </div>
     </section>
 
-    <!-- All 7 Characters Gallery (Google Flow 4 + Qwen/Wan 3) -->
+    <!-- All 6 Characters Gallery (Google Flow 4 + Qwen/Wan 2) -->
     <section id="scenes" class="section-band soft">
       <div class="container">
         <div class="section-head">
           <div>
-            <span class="eyebrow" data-i18n="galleryEyebrow">7 Live Characters</span>
-            <h2 class="display-lg" data-i18n="galleryTitle">双引擎 7 套角色，全部在线可对话</h2>
+            <span class="eyebrow" data-i18n="galleryEyebrow">6 Live Characters</span>
+            <h2 class="display-lg" data-i18n="galleryTitle">双引擎 6 套角色，全部在线可对话</h2>
             <p data-i18n="gallerySub">Google Flow（720p 原片）与千问 / 万相（1080p 原生）覆盖展厅讲解、带货直播与风格化 3D 卡通。</p>
           </div>
         </div>
@@ -221,23 +222,6 @@
                 <span class="spec-group"><span class="badge-pill">1080p 原生</span></span>
               </div>
               <p class="scene-card-desc">千问 / 万相 1080p 原生带货主播：8 态动作与 5 条真实有声演示。</p>
-              <div class="scene-card-footer">
-                <span data-i18n="cardActionTry">进入体验台</span>
-                <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
-              </div>
-            </div>
-          </a>
-
-          <a class="scene-card" href="./studio.html?model=aliyun&amp;scene=3d&amp;avatar=3d">
-            <div class="scene-card-media">
-              <video src="./previews/aliyun/3d/demo_3d/welcome.mp4" poster="./previews/aliyun/3d/demo_3d/welcome.webp" autoplay loop muted playsinline preload="metadata"></video>
-            </div>
-            <div class="scene-card-body">
-              <div class="scene-card-meta">
-                <h3 class="scene-card-title">千问 3D-B · Qwen-3D-B v2</h3>
-                <span class="spec-group"><span class="badge-pill">1080p 原生</span></span>
-              </div>
-              <p class="scene-card-desc">千问 / 万相 1080p 原生 3D 卡通：9 态闭唇动作与 4 条原生动嘴有声演示。</p>
               <div class="scene-card-footer">
                 <span data-i18n="cardActionTry">进入体验台</span>
                 <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
