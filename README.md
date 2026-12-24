@@ -17,7 +17,7 @@
 
 **English** | [简体中文](README_ZH.md)
 
-[Live Demo](#-live-demo) · [Why TalkAlive](#-key-highlights--why-talkalive) · [Architecture](#️-system-architecture) · [60s Quickstart](#-60-second-zero-gpu-quickstart) · [Custom Avatar (1 Photo)](#-build-your-own-avatar-from-1-photo-avatar-pack-skill) · [Hardware](#-hardware--lip-sync-backend-comparison) · [Choreography Evolution](#-next-gen-choreography-evolution-multi-view-keyframes--action-driven-motion) · [Community](#-community--contributing)
+[Live Demo](#-live-demo) · [Why TalkAlive](#-key-highlights--why-talkalive) · [Architecture](#️-system-architecture) · [60s Quickstart](#-60-second-zero-gpu-quickstart) · [Custom Avatar (1 Photo / Zero Photo)](#-build-your-own-avatar-from-1-photo-or-zero-photos-avatar-pack-skill) · [Hardware](#-hardware--lip-sync-backend-comparison) · [Choreography Evolution](#-next-gen-choreography-evolution-multi-view-keyframes--action-driven-motion) · [Community](#-community--contributing)
 
 </div>
 
@@ -326,18 +326,46 @@ curl http://127.0.0.1:8000/api/v1/health
 
 ---
 
-## 🎨 Build Your Own Avatar from 1 Photo (`avatar-pack` Skill)
+## 🎨 Build Your Own Avatar from 1 Photo or Zero Photos (`avatar-pack` Skill)
 
-Want to put **your own character** into TalkAlive? **Don't hand-craft loose single-clip videos** — always generate your 9-state avatar pack through the built-in **`skills/avatar-pack`** (AI Agent Skill + standard CLI). Starting from **just 1 clear frontal photo**, it guides a 6-question intake, enforces Step 0.0 visual screening & Step 0 studio anchor framing (pluggable `showroom_presenter` scene presets with dark-3D / white-studio templates and `#000000` hologram pure-black lock), real dynamic breathing `idle`, 3-frame anti-ghosting BT.709 `seamlock`, deterministic closed-lip (dark-cavity + bright-teeth) QA gates, and multimodal visual review.
+Want to put **your own character** into TalkAlive? **Don't hand-craft loose single-clip videos** — always generate your 9-state avatar pack through the built-in **`skills/avatar-pack`** (AI Agent Skill + standard CLI). Start from **1 clear frontal photo** (`generate` / `upload`) or **zero photos** (`cast` virtual character casting). It guides a **`/grill-me` one-question-at-a-time interview**, compiles 4-layer decoupled prompts, deterministically aligns full-body framing to **`4% / 92% / 4%`** (or any custom ratio), enforces real dynamic breathing `idle`, per-pixel motion-gated BT.709 `seamlock`, `wan2.7-i2v` `[3:-1]` auto edge trim, 4 structured QA checks, closed-lip gates, and mandatory `manifest.json` in `SHA256SUMS`.
 
-- **🤖 Fastest Way — Feed the Skill to Your AI Agent**: Load [`skills/avatar-pack/SKILL.md`](skills/avatar-pack/SKILL.md) in **Claude Code, Cursor, Codex, Antigravity, or OpenClaw** and send one prompt with your photo path — your agent runs 6-question intake → `precheck` → Step 0 anchor review → 9-state generation (including real dynamic `idle`) → `build` → `verify` → visual review & single-state re-roll → adapter export automatically.
+- **🤖 Fastest Way — Feed the Skill to Your AI Agent**: Load [`skills/avatar-pack/SKILL.md`](skills/avatar-pack/SKILL.md) in **Claude Code, Cursor, Codex, Antigravity, or OpenClaw** and send one prompt (with your photo path, or a 1-sentence character description for `cast`). Your agent runs one-question-at-a-time intake (reply `default` to skip remaining questions) → `precheck` → Step 0 anchor / 4-up candidate grid review → 9-state generation (natural `idle→idle` round-trip) → `build` → `verify` → visual review & single-state re-roll → adapter export automatically.
 - **✅ Primary Closed-Source Routes (Live-Verified)**:
-  - **Google Flow / Gemini** *(Official Dual Female/Male Demo Route)*: `nano3` 2K 3-Ref anchor + `Google Omni 1.2 Flash` start/end same-image locked `4s / 9:16` silent clips (`examples/project.google_gflow.yaml` / `examples/project.google_gemini.yaml` / `examples/project.local_import.yaml`).
-  - **Aliyun DashScope Wan2.7 Suite** *(China-Friendly Native API)*: `wan2.7-image-pro` (async 2K Plan B 2-Ref strict role-isolation anti-bleed + 5600K 3:1 studio lighting) + `wan2.7-i2v` (`4s / 1080P` pure-Chinese positive closed-lip prompt; `examples/project.aliyun_dashscope.yaml`).
+  - **Google Flow / Gemini** *(Official Dual Female/Male Demo Route)*: `nano3` 2K anchor + `Google Omni 1.2 Flash` start/end same-image locked `4s / 9:16` silent clips (capped at native `720p`; 25–28 adult proportions recommended for 3D avatars; [`examples/project.google_gflow.yaml`](skills/avatar-pack/examples/project.google_gflow.yaml) / [`examples/project.google_gemini.yaml`](skills/avatar-pack/examples/project.google_gemini.yaml) / [`examples/project.local_import.yaml`](skills/avatar-pack/examples/project.local_import.yaml)).
+  - **Aliyun DashScope Wan2.7 Suite** *(China-Friendly Native API)*: `wan2.7-image-pro` (async 2K Plan B 2-Ref strict role-isolation anti-bleed + 5600K 3:1 studio lighting) + `wan2.7-i2v` (`4s / 1080P` pure-Chinese positive closed-lip prompt, automatic `[3:-1]` edge trim; [`examples/project.aliyun_dashscope.yaml`](skills/avatar-pack/examples/project.aliyun_dashscope.yaml)).
 - **🎬 Built-in Official Sample Packs (Royalty-Free, 9 States)**: This repo ships **two** official photorealistic 9-state packs out of the box — the default female anchor [`assets/demo-avatar/`](assets/demo-avatar/manifest.json) and the male anchor [`assets/demo-avatar-male/`](assets/demo-avatar-male/manifest.json) (both with 24 MuseTalk 1.5 lip-synced demo clips and 3-action randomized `explain` variants) — plus a zero-GPU synthesis script [`scripts/build_stylized_3d_showcase.py`](scripts/build_stylized_3d_showcase.py) that turns any `stylized_3d` 9-state pack into normalized native-FPS web clips and 24 Edge-TTS spoken showcase clips under `assets/demo-avatar-3d/` (see [`examples/project.aliyun_stylized_3d.yaml`](skills/avatar-pack/examples/project.aliyun_stylized_3d.yaml)).
 - **🧩 Open Model-Agnostic Foundation**: Plug in and benchmark any commercial or open-source video generation model via `local_import`, `http_template`, or a custom `VideoGenProvider` while reusing the same 9-state prompts, anti-ghosting `seamlock`, closed-lip/background QA gates, and visual-Agent review loop.
 
-👉 **Step-by-Step Guide (Agent Prompt Template + CLI + FAQ)**: **[English Guide](docs/avatar-pack-guide_en.md)** · **[简体中文指南](docs/avatar-pack-guide.md)** · **[Full Skill Spec & Model Matrix](skills/avatar-pack/SKILL.md)**
+<details>
+<summary>📐 Quick Python Usage: Zero-Photo Casting Prompt &amp; Custom Framing Alignment (click to expand)</summary>
+
+```python
+from avatar_pack.anchor import normalize_fullbody_framing
+from avatar_pack.prompts import demo_casting_prompt, load_prompts
+
+# 4-layer decoupled casting prompt (default 4% headroom / 92% height / 4% footroom)
+prompt = demo_casting_prompt(
+    load_prompts(),
+    background_preset="showroom_bright",       # or studio_light / livestream_warm / hologram_pure_black
+    pose_preset="full_body_natural",           # or full_body_folded / half_body_desk / half_body_relaxed
+    subject_description="28-year-old male presenter in a navy suit",
+    framing_ratios=(0.04, 0.92, 0.04),         # customizable triplet summing to 1.0, e.g. (0.06, 0.88, 0.06)
+)
+
+# Deterministic aspect-preserving crop & padding (works on any background)
+report = normalize_fullbody_framing(
+    "candidate_A.jpg",
+    "candidate_A_aligned.png",
+    headroom_ratio=0.04,
+    target_fill_ratio=0.92,
+    footroom_ratio=0.04,
+)
+```
+
+</details>
+
+👉 **Step-by-Step Guide (Agent Prompt Template + CLI + FAQ)**: **[English Guide](docs/avatar-pack-guide_en.md)** · **[简体中文指南](docs/avatar-pack-guide.md)** · **[`avatar-pack` README & Stability Guide](skills/avatar-pack/README.md)** · **[Full Skill Spec & Model Matrix](skills/avatar-pack/SKILL.md)**
 
 ---
 

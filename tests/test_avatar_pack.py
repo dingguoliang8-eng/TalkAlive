@@ -910,14 +910,14 @@ def test_anchor_dual_prompt_templates_and_cli_anchor_prompt(tmp_path: Path):
 
     neg_joined = " | ".join(anchor_negative_constraints(prompts)).lower()
     for required_neg in (
-        "over-smoothed plastic skin",
+        "over-smoothed plastic waxy skin",
         "heavy beauty filter",
         "generic influencer face",
         "altered bone structure",
-        "age change",
+        "eye bags",
         "sloppy posture",
         "messy flyaway hair",
-        "harsh flat flash lighting",
+        "harsh flat frontal flash lighting",
     ):
         assert required_neg in neg_joined, f"missing negative constraint: {required_neg}"
 

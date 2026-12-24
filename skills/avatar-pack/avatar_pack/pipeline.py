@@ -22,6 +22,7 @@ from .media import (
     check_video_tail_convergence,
     normalize_fps_value,
     normalize_video,
+    resolve_auto_edge_trim,
     sha256_file,
     strip_audio_inplace,
     video_info,
@@ -850,6 +851,25 @@ class Pipeline:
                 raw_path = self.raw_dir / f"{state}.mp4"
                 self.provider.generate_video("", Path(), None, raw_path, state=state)
 
+    def _resolve_clip_trim(
+        self,
+        raw_clip: Path,
+        *,
+        video_model: str | None,
+        trim_start: int | None,
+        trim_end: int | None,
+        auto_edge_trim: bool,
+    ) -> tuple[int, int]:
+        if trim_start is not None or trim_end is not None:
+            return (int(trim_start or 0), int(trim_end or 0))
+        if auto_edge_trim and video_model == "wan2.7-i2v":
+            return resolve_auto_edge_trim(
+                video_info(raw_clip).nb_frames,
+                video_model=video_model,
+                auto_edge_trim=True,
+            )
+        return 0, 0
+
     def stage_build(
         self,
         *,
@@ -862,6 +882,9 @@ class Pipeline:
         blend_frames: int = DEFAULT_BLEND_FRAMES,
         preset: str = "medium",
         skip_adapter: bool | None = None,
+        trim_start: int | None = None,
+        trim_end: int | None = None,
+        auto_edge_trim: bool = True,
     ) -> dict[str, Any]:
         self.ensure_dirs()
         self._stage_raw_inputs_if_local()
@@ -878,6 +901,7 @@ class Pipeline:
         should_skip_adapter = (
             skip_adapter if skip_adapter is not None else (not self.spec.lip_sync_required)
         )
+        video_model = self.spec.effective_video_provider_config.video_model
 
         raw_idle = self._find_raw_clip("idle") if self.spec.provider.use_imported_idle else None
         resolved_master_fps: int | float
@@ -897,6 +921,13 @@ class Pipeline:
             raw_clip = self._find_raw_clip(state)
             if raw_clip is None:
                 raise InputError(f"missing raw action video for state={state}: {self.raw_dir / f'{state}.mp4'}")
+            t_start, t_end = self._resolve_clip_trim(
+                raw_clip,
+                video_model=video_model,
+                trim_start=trim_start,
+                trim_end=trim_end,
+                auto_edge_trim=auto_edge_trim,
+            )
             normalize_video(
                 raw_clip,
                 self.normalized_dir / f"{state}.mp4",
@@ -904,6 +935,8 @@ class Pipeline:
                 fps=resolved_master_fps,
                 width=target_width,
                 height=target_height,
+                trim_start=t_start,
+                trim_end=t_end,
                 preset=preset,
             )
 
@@ -911,6 +944,13 @@ class Pipeline:
         idle_source = "raw_dynamic" if use_dynamic_idle else "synth_idle_fallback"
         build_warnings: list[str] = [] if use_dynamic_idle else [SYNTH_IDLE_FALLBACK_WARNING]
         if use_dynamic_idle and raw_idle is not None:
+            t_start, t_end = self._resolve_clip_trim(
+                raw_idle,
+                video_model=video_model,
+                trim_start=trim_start,
+                trim_end=trim_end,
+                auto_edge_trim=auto_edge_trim,
+            )
             normalize_video(
                 raw_idle,
                 self.normalized_dir / "idle.mp4",
@@ -918,6 +958,8 @@ class Pipeline:
                 fps=resolved_master_fps,
                 width=target_width,
                 height=target_height,
+                trim_start=t_start,
+                trim_end=t_end,
                 preset=preset,
             )
 
@@ -1147,6 +1189,9 @@ class Pipeline:
         adapter_frames: int | None = None,
         blend_frames: int = DEFAULT_BLEND_FRAMES,
         preset: str = "medium",
+        trim_start: int | None = None,
+        trim_end: int | None = None,
+        auto_edge_trim: bool = True,
     ) -> dict[str, Any]:
         """Rebuild specific state clips while strictly reusing frozen common_anchor.png."""
         common_anchor = self.anchors / "common_anchor.png"
@@ -1164,6 +1209,7 @@ class Pipeline:
             adapter_frames if adapter_frames is not None else self.spec.resolved_adapter_frames
         )
         should_skip_adapter = not self.spec.lip_sync_required
+        video_model = self.spec.effective_video_provider_config.video_model
         self._stage_raw_inputs_if_local()
 
         resolved_master_fps: int | float
@@ -1216,6 +1262,13 @@ class Pipeline:
                         f"missing raw video for rebuild state={state}: {self.raw_dir / f'{state}.mp4'}"
                     )
                 norm = self.normalized_dir / f"{state}.mp4"
+                t_start, t_end = self._resolve_clip_trim(
+                    raw_clip,
+                    video_model=video_model,
+                    trim_start=trim_start,
+                    trim_end=trim_end,
+                    auto_edge_trim=auto_edge_trim,
+                )
                 normalize_video(
                     raw_clip,
                     norm,
@@ -1223,6 +1276,8 @@ class Pipeline:
                     fps=resolved_master_fps,
                     width=target_width,
                     height=target_height,
+                    trim_start=t_start,
+                    trim_end=t_end,
                     preset=preset,
                 )
                 seamlock_clip(

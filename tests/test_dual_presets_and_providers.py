@@ -154,16 +154,16 @@ def test_anchor_reference_legacy_override():
 def test_dashscope_prompt_compilation_length_and_boss_v3_relighting():
     prompts = load_prompts()
 
-    # Step 0 Boss v3 executive 3-point lighting & background presets checks
+    # Step 0 flagship 3-point lighting & background presets checks
     pure_black_p = anchor_prompt(prompts, has_background_image=False, framing="full_body")
-    assert "5200K" in pure_black_p
-    assert "85mm" in pure_black_p and "2.5:1" in pure_black_p
+    assert "5400K-5600K" in pure_black_p
+    assert "85mm" in pure_black_p and "2.2:1-3:1" in pure_black_p
     assert "#000000" in pure_black_p
     assert "floor-horizon" not in pure_black_p.lower()
     assert "ground-contact shadows" not in pure_black_p.lower()
 
     custom_p = anchor_prompt(prompts, has_background_image=True, framing="full_body")
-    assert "5200K" in custom_p
+    assert "5400K-5600K" in custom_p
     assert "edge ambient wrap" in custom_p.lower()
     assert "soft ground-contact shadows" in custom_p.lower()
 
