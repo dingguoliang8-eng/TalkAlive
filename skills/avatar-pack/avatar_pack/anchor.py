@@ -35,6 +35,101 @@ def normalize_anchor_image(src: str | Path, out: str | Path, *, width: int = 108
     return out
 
 
+def normalize_fullbody_framing(
+    src: str | Path,
+    out: str | Path,
+    *,
+    width: int = 1080,
+    height: int = 1920,
+    headroom_ratio: float = 0.04,
+    target_fill_ratio: float = 0.92,
+    footroom_ratio: float = 0.04,
+    crown_offset_ratio: float = 0.45,
+) -> dict:
+    """Deterministically align any full-body anchor (any background) to exact headroom/fill/footroom.
+
+    Defaults to the TalkAlive 4% / 92% / 4% full-body standard. Estimates crown from the
+    detected face box and shoe bottom from the lower-center foreground edge (dark shoes or
+    strong gradient contrast vs. floor margin). Uses aspect-preserving crop with edge-replicate
+    padding when source margins are tighter than requested, so proportions never stretch.
+    Falls back cleanly to ``normalize_anchor_image`` when no usable face/subject is detected.
+    """
+    src, out = Path(src), Path(out)
+    if target_fill_ratio <= 0.1 or abs((headroom_ratio + target_fill_ratio + footroom_ratio) - 1.0) > 0.02:
+        raise InputError("headroom_ratio + target_fill_ratio + footroom_ratio must sum to 1.0")
+    image = cv2.imread(str(src), cv2.IMREAD_COLOR)
+    if image is None:
+        raise InputError(f"cannot read anchor image: {src}")
+    ih, iw = image.shape[:2]
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+
+    faces = detect_faces(image) if is_mediapipe_available() else []
+    if not faces:
+        fc = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+        raw_faces = fc.detectMultiScale(gray, 1.1, 5, minSize=(max(48, iw // 18), max(48, iw // 18)))
+        faces = [(int(x), int(y), int(fw), int(fh)) for (x, y, fw, fh) in raw_faces]
+    if not faces:
+        normalize_anchor_image(src, out, width=width, height=height)
+        return {"aligned": False, "reason": "no_face_detected", "out": str(out)}
+
+    fx, fy, fw, fh = max(faces, key=lambda r: r[2] * r[3])
+    face_cx = fx + fw / 2.0
+    crown_y = max(0.0, fy - crown_offset_ratio * fh)
+
+    # Detect bottom-most shoe edge inside central 50% horizontal strip, bottom 25% of frame.
+    y_start = int(ih * 0.75)
+    x_l, x_r = int(iw * 0.25), int(iw * 0.75)
+    strip = gray[y_start:int(ih * 0.995), x_l:x_r]
+    # Compare against bottom-most 12 px median floor brightness to support both dark shoes on bright
+    # showrooms and bright shoes on dark studios.
+    floor_med = float(np.median(gray[int(ih * 0.97):ih, x_l:x_r]))
+    diff_rows = np.max(np.abs(strip.astype(np.float32) - floor_med), axis=1)
+    edge_rows = np.where(diff_rows > 55.0)[0]
+    if len(edge_rows) == 0:
+        normalize_anchor_image(src, out, width=width, height=height)
+        return {"aligned": False, "reason": "no_foot_edge_detected", "out": str(out)}
+    foot_y = float(y_start + int(edge_rows[-1]))
+    subj_h = foot_y - crown_y
+    if subj_h < ih * 0.45 or subj_h > ih * 1.02:
+        normalize_anchor_image(src, out, width=width, height=height)
+        return {"aligned": False, "reason": "implausible_subject_height", "subj_h_ratio": round(subj_h / ih, 3), "out": str(out)}
+
+    # Compute exact aspect-preserving scale so subject height = height * target_fill_ratio.
+    scale = (height * target_fill_ratio) / subj_h
+    target_w_in_src = width / scale
+    target_h_in_src = height / scale
+    crop_y0 = crown_y - (height * headroom_ratio) / scale
+    crop_x0 = face_cx - target_w_in_src / 2.0
+
+    # Affine transform maps source (crop_x0, crop_y0) -> destination (0, 0) with edge replication.
+    mat = np.array([[scale, 0.0, -crop_x0 * scale], [0.0, scale, -crop_y0 * scale]], dtype=np.float32)
+    canvas = cv2.warpAffine(
+        image,
+        mat,
+        (width, height),
+        flags=cv2.INTER_LANCZOS4,
+        borderMode=cv2.BORDER_REPLICATE,
+    )
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if not cv2.imwrite(str(out), canvas, [cv2.IMWRITE_PNG_COMPRESSION, 3]):
+        raise RuntimeFailure(f"cannot write aligned anchor image: {out}")
+    return {
+        "aligned": True,
+        "out": str(out),
+        "source_size": [iw, ih],
+        "output_size": [width, height],
+        "source_headroom_pct": round(crown_y / ih * 100.0, 2),
+        "source_fill_pct": round(subj_h / ih * 100.0, 2),
+        "source_footroom_pct": round((ih - foot_y) / ih * 100.0, 2),
+        "target_pct": [
+            round(headroom_ratio * 100.0, 1),
+            round(target_fill_ratio * 100.0, 1),
+            round(footroom_ratio * 100.0, 1),
+        ],
+        "scale": round(scale, 4),
+    }
+
+
 def postprocess_hologram_anchor(
     src: str | Path,
     out: str | Path,

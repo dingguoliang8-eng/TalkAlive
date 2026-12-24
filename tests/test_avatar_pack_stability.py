@@ -429,5 +429,135 @@ def test_prompts_wrist_spin_and_3d_mouth_restraint_and_skill_rules():
         "seam_lock_frames=10",
         "SHA256SUMS",
         "manifest.json",
+        "demo_casting_hard_base",
+        "demo_casting_poses",
+        "pose_description",
+        "demo_casting_backgrounds",
+        "demo_casting_presets",
+        "③ cast",
+        "showroom_bright",
+        "/grill-me",
+        "每轮只问 1 题",
+        "4% / 92% / 4%",
+        "framing_ratios",
+        "normalize_fullbody_framing",
+        "4 选 1 候选四宫格",
     ):
         assert required in skill_md, f"missing required rule in SKILL.md: {required}"
+
+
+def test_high_beauty_anchor_and_demo_casting_prompts():
+    from avatar_pack.errors import InputError
+    from avatar_pack.prompts import _default_prompts, anchor_negative_constraints, anchor_prompt, demo_casting_prompt
+
+    prompts = load_prompts()
+    for bg in ("hologram_pure_black", "hologram_dark", "studio_light"):
+        p = anchor_prompt(prompts, framing="full_body", background_preset=bg).lower()
+        assert "under-eye bags" in p and "dark circles" in p and "radiance" in p
+        assert "never alter perceived age" not in p
+        assert "real skin pores and texture" not in p
+
+    p_custom = anchor_prompt(prompts, has_background_image=True, framing="half_body").lower()
+    assert "under-eye bags" in p_custom and "radiance" in p_custom
+    assert "never alter perceived age" not in p_custom
+
+    fallback_p = anchor_prompt(_default_prompts(), framing="full_body", background_preset="studio_white").lower()
+    assert "under-eye bags" in fallback_p and "dark circles" in fallback_p
+
+    negs = " ".join(anchor_negative_constraints(prompts)).lower()
+    assert "eye bags" in negs and "dark circles" in negs and "paper-cutout" in negs
+
+    livestream = load_scene_preset("livestream_host")
+    ls_pose = livestream["poses"]["natural_hands"]
+    for field in ("prompt_2ref", "prompt_3ref"):
+        assert "眼袋黑眼圈" in ls_pose[field]
+        assert "去疲态" in ls_pose[field]
+        assert "塑料磨皮" in ls_pose[field]
+    assert "暗黄疲态" in livestream["negative_prompt"]
+    assert "纸片人" in livestream["negative_prompt"]
+
+    # Layer 1-4: bright/studio defaults, 0-degree straight-on pose lock, 4%/92%/4% full-body lock, and zero-accessory hard base.
+    for archetype in ("showroom_female", "showroom_male", "livestream_female", "stylized_3d_adult"):
+        cast_p = demo_casting_prompt(prompts, archetype).lower()
+        assert "9:16" in cast_p and "zero teeth" in cast_p and "watermark" in cast_p
+        assert "zero watches" in cast_p and "necklaces" in cast_p and "brooches" in cast_p
+        assert "0-degree torso rotation" in cast_p and "zero tilt" in cast_p
+        assert "#000000" not in cast_p
+    for fb_arch in ("showroom_female", "showroom_male", "stylized_3d_adult"):
+        fb_p = demo_casting_prompt(prompts, fb_arch).lower()
+        assert "4% top headroom" in fb_p and "92% full-body height" in fb_p and "4% clean floor margin" in fb_p
+    assert "travertine" in demo_casting_prompt(prompts, "showroom_female").lower()
+    assert "travertine" in demo_casting_prompt(prompts, "showroom_male").lower()
+    assert "light-grey seamless studio cyclorama" in demo_casting_prompt(prompts, "stylized_3d_adult").lower()
+    assert "25-28 years old" in demo_casting_prompt(prompts, "stylized_3d_adult").lower()
+    assert "both forearms and relaxed hands" in demo_casting_prompt(prompts, "livestream_female").lower()
+
+    # Pose preset switch & opt-in hologram pure black with wardrobe contrast hint.
+    folded_holo = demo_casting_prompt(
+        prompts,
+        "showroom_female",
+        pose_preset="full_body_folded",
+        background_preset="hologram_pure_black",
+    ).lower()
+    assert "folded in front of the abdomen" in folded_holo
+    assert "#000000" in folded_holo and "wardrobe contrast" in folded_holo
+    assert "travertine" not in folded_holo
+
+    # Cast mode: user's persona + custom pose description still inherit hard base + decoupled background.
+    custom_p = demo_casting_prompt(
+        prompts,
+        subject_description="27-year-old approachable female educator wearing a mist-blue tailored blazer.",
+        pose_description="standing straight with right palm gently gesturing outward at waist height",
+        background_preset="showroom_bright",
+    ).lower()
+    assert "mist-blue tailored blazer" in custom_p
+    assert "pose: standing straight with right palm gently gesturing outward" in custom_p
+    assert "travertine" in custom_p
+    assert "zero teeth" in custom_p and "zero watches" in custom_p and "necklaces" in custom_p
+
+    # Custom framing_ratios override replaces default 4%/92%/4% cleanly.
+    custom_ratio_p = demo_casting_prompt(
+        prompts,
+        "showroom_male",
+        framing_ratios=(0.06, 0.88, 0.06),
+    ).lower()
+    assert "6% top headroom" in custom_ratio_p and "88% full-body height" in custom_ratio_p and "6% clean floor margin" in custom_ratio_p
+    assert "4% top headroom" not in custom_ratio_p and "92% full-body height" not in custom_ratio_p
+
+    # Custom framing_ratios also works alongside custom pose_description.
+    custom_pose_ratio_p = demo_casting_prompt(
+        prompts,
+        subject_description="28-year-old male presenter in navy suit.",
+        pose_description="hands gently folded",
+        framing_ratios=(0.08, 0.84, 0.08),
+    ).lower()
+    assert "pose: hands gently folded" in custom_pose_ratio_p
+    assert "8% top headroom" in custom_pose_ratio_p and "84% full-body height" in custom_pose_ratio_p
+
+    with pytest.raises(InputError):
+        demo_casting_prompt(prompts, "nonexistent_archetype")
+    with pytest.raises(InputError):
+        demo_casting_prompt(prompts, "showroom_female", background_preset="nonexistent_bg")
+    with pytest.raises(InputError):
+        demo_casting_prompt(prompts, "showroom_female", pose_preset="nonexistent_pose")
+    with pytest.raises(InputError):
+        demo_casting_prompt(prompts, "showroom_female", framing_ratios=(0.1, 0.9, 0.1))
+
+
+def test_normalize_fullbody_framing_fallback_and_validation(tmp_path):
+    from avatar_pack.anchor import normalize_fullbody_framing
+    from avatar_pack.errors import InputError
+
+    # Blank image falls back cleanly without crashing.
+    blank = tmp_path / "blank.png"
+    out = tmp_path / "out.png"
+    cv2.imwrite(str(blank), np.full((1920, 1080, 3), 220, dtype=np.uint8))
+    meta = normalize_fullbody_framing(blank, out)
+    assert meta["aligned"] is False
+    assert out.exists()
+    img = cv2.imread(str(out))
+    assert img.shape[:2] == (1920, 1080)
+
+    # Ratios not summing to 1.0 are rejected.
+    with pytest.raises(InputError):
+        normalize_fullbody_framing(blank, out, headroom_ratio=0.1, target_fill_ratio=0.92, footroom_ratio=0.1)

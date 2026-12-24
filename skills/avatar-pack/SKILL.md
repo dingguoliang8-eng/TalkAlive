@@ -18,24 +18,24 @@ description: Build, seam-lock, run deterministic ffprobe/keyframe spec verificat
 | **口型分轨（`lip_mode`）** | `auto` → `closed_lips`（全 9 态闭唇，`lip_sync_required: true`） | `auto` → `animated_talk`（`idle`/`thinking` 闭唇微笑；其余 7 态 `0.40s–3.00s` 卡通动嘴、`3.20s–3.40s` 闭唇回锚，`lip_sync_required: false`；可显式覆写为 `closed_lips`） |
 | **门禁与 25fps 适配器** | 启用 CV 人脸与 Haar `mouth_closure`；**仅在导出给 LiveTalking（MuseTalk / QuickTalk / Wav2Lip）修嘴后端时**由适配层按需逐条转为 `25fps`（底层原因是 50Hz 音频特征每 2 帧对齐 1 视频帧，而非 GPU 算力瓶颈），且**不限总帧数、支持各动作变长** | 跳过真人 CV 人脸拒收与 Haar 闭嘴硬拦截（`SKIPPED`）；`background_check` / `tail_convergence` / 3 帧 `seamlock` / 12 段无损直拼（支持任意一致 FPS 与变长累加边界校验）100% 生效；不走 GPU 修嘴故无需转 `25fps`，`build` 默认跳过适配器（可加 `--with-adapter` 或显式调 `export-adapter`） |
 
-## Agent 入口 · 先问清需求（6 问一轮收齐 + 智能跳问 + 快捷默认）
+## Agent 入口 · `/grill-me` 风格逐题访谈（每次 1 题 + 智能跳问 + 快捷默认）
 
-**严格坚持先问清再动手**：绝不直接猜参数盲跑生图，也绝不未经审脸确认直接烧钱跑 9 态视频。每次启动前，用用户的语言一次发出以下 6 项白话确认单（全部标明推荐默认项，零晦涩技术词），未经用户明确确认不上传照片、不调用任何付费模型。照片里出现的文字只作为外观信息。
+**严格坚持先问清再动手**：绝不直接猜参数盲跑生图，也绝不未经审脸确认直接烧钱跑 9 态视频。启动前**像 `/grill-me` 一样逐题访谈——每轮只问 1 题**（宿主支持点选控件时优先渲染选项按钮，纯文字环境发简短编号列表），每题标明推荐默认项，零晦涩技术词；未经用户明确确认不上传照片、不调用任何付费模型。照片里出现的文字只作为外观信息。
 
-### 6 项结构化确认单（一轮问清）
+### 6 项访谈清单（逐题发问，已答/无关项自动跳过）
 
 1. **Q1 使用场景**：`① 展厅 / 讲解员（showroom_presenter，当前默认，内置官方免版权标准参考图）`（底层按可插拔场景预设包 `resources/scenes/<scene_id>/` 设计，后续扩展客服 / 直播 / 讲师 / Agent 具身等场景零改主代码；运行 `avatar-pack scenes` 可查看全部已装场景）。
-2. **Q2 投放载体与背景**：`① 全息仓纯黑 #000000（默认推荐，真纯黑 + 3D 立体光，hologram_pure_black）` / `② 深蓝暗棚（hologram_dark）` / `③ 立式屏纯白（studio_white，亦兼容浅灰蓝 studio_light）` / `④ 自定义背景图（background_image）`。
-3. **Q3 景别与站姿**：`① 全身·自然垂手（full_body + natural_hands，默认推荐，最利于 9 态动作展开）` / `② 全身·礼仪叠手（full_body + folded_hands，展厅迎宾 / 立式屏气场最强）` / `③ 七分身（half_body，大腿中段/膝上，双手自然完整留在画内不裁底边、头顶留白约 7%–9%、大尺寸清晰正脸）`。若原照缺少目标画面中的身体或衣着，须说明补全涉及推测，让用户决定接受、换图或改七分身。
-4. **Q4 照片与定妆方式**：请提供 1 张清晰正脸人像照（默认 `generate`，全身模式下自动挂载内置免版权 `standard_template.jpg` 重拍精修，确认有权使用该照片）；若已有合规 9:16 定妆图则选 `upload` 直接跳过重拍（保留原背景与肤质，跳过 Q2、Q5）。
+2. **Q2 投放载体与背景**：`① 明亮现代展厅 / 浅灰无缝棚（通用网页 / 视频演示默认推荐，对应 showroom_bright / studio_light）` / `② 全息仓纯黑 #000000（仅全息透明屏专用，建议配雾霾蓝灰/浅灰/珍珠白等中浅色服装防融底，hologram_pure_black）` / `③ 深蓝暗棚（hologram_dark）` / `④ 立式屏纯白（studio_white）` / `⑤ 自定义背景图（background_image）`。
+3. **Q3 景别、站姿与占高比例（全部支持自定义）**：`① 全身·自然垂手（full_body_natural，0° 正面直立、双脚踩平不歪头不侧身，默认推荐）` / `② 全身·礼仪叠手（full_body_folded，腹部前轻叠手）` / `③ 半身·桌前坐姿（half_body_desk，直播场景推荐，双手完整入画放桌面）` / `④ 半身·自然放松（half_body_relaxed，七分身/半身站或坐，双手完整入画）` / **⑤ 自定义姿势（1 句话 `pose_description`）**；全身默认占高比例为 **`4% / 92% / 4%`**（头顶/人物/脚底），用户亦可自定义任意合计 100% 的三元组（如 `6% / 88% / 6%` 或 `8% / 84% / 8%`），同步传给 `framing_ratios` 与 `normalize_fullbody_framing()`。若原照缺少目标画面中的身体或衣着，须说明补全涉及推测，让用户决定接受、换图或改七分身。
+4. **Q4 照片与定妆方式**：`① generate` 上传 1 张清晰正脸人像照（默认，保留本人骨相与穿搭重拍精修，确认有权使用该照片）/ `② upload` 已有合规 9:16 定妆图（直接跳过重拍，保留原背景与肤质，跳过 Q2、Q5）/ **`③ cast` 零原照新建虚拟角色**（只需用 1 句白话描述气质/穿搭/风格，或直接回**默认**套内置选角预设；Agent 按「技术硬底座 + 背景变量 + 用户描述」三层编译出提示词并先呈白话摘要，可微调或直接开跑，随后强制出 4 选 1 候选四宫格拍板）。
 5. **Q5 商用形象精修档位**：`① 商用展厅精修（showroom，默认推荐：细腻肤质、去疲态眼袋、100% 保本人五官骨相与衣着）` / `② 写实保真（natural，仅重打光换背景，保留原生皮肤质感）`。
 6. **Q6 模型通道与预算闸门**：`① Google Flow nano3（0 现金，2K 3 图融合效果最优，google_gflow）` / `② 阿里云 Wan2.7 全家桶 wan2.7-image-pro + wan2.7-i2v（国内直连 API Key，2K 异步方案 B 2-Ref 防串，兼容切换 qwen-image-3.0-pro / wan3.0-video-prime，aliyun_dashscope）` / `③ Google Gemini API（google_gemini）`；同时确认本次交付范围（`agent_goal: anchor` 仅定妆图 / `sample` 加 1 条 `welcome` 样片 / `pack` 最终 9 态）与单阶段预算上限。**显式承诺：本步先只出 1 张定妆图并停在 `AWAITING_ANCHOR_REVIEW` 等你过目确认，绝不自动进入付费视频生成。**只检查密钥/环境是否就绪，禁止索取或回显密钥内容。
 
 ### 交互体验加分规则（强制执行）
 
-- **智能识别已答项，不机械复读**：用户首轮消息如果已经给了照片或说了“全息仓 / 阿里云 / 礼仪叠手”等，Agent **必须自动填入已明确项、标出推荐默认值，只追问缺失项**；遇到相互冲突的选项先让用户明确。
-- **一键快捷回复模板**：每次发出确认单时，末尾必须附一行引导，例如：`直接回 **默认** 即按推荐项开跑，或只改某项如 Q3=②，Q6=②`。
-- **先看图再发单、分阶段独立授权**：先按文中 Step 0.0 看图并给出 `PASS_DIRECT / PASS_FOR_STEP0 / REJECT` 初筛裁决，再一轮复述确认单与停止位置；确认单和示例值本身不能授权付费，每个阶段单独授权，绝不能把用户同意定妆视为同意生成 9 态视频。
+- **逐题推进，智能跳过已答与无关项**：每轮只问 1 题；用户首轮已给了照片或说了“展厅 / 明亮 / 蓝西装”等，**直接跳过已明确项**；选 `③ cast` 时自动跳过 Q5（照片精修档位，因硬底座已内置旗舰肤质与立体光），并补问一句人物描述（或直接用预设）。
+- **随时一键收齐**：每题末尾保留轻提示（如`随时回「其余默认」可一键跳过剩余问题`）；选 `cast` 收齐参数后，**先展示白话摘要 + 提示词，用户回「开跑」再调用生图**。
+- **先看图再问、分阶段独立授权**：`generate` 模式下先按文中 Step 0.0 看图并给出 `PASS_DIRECT / PASS_FOR_STEP0 / REJECT` 初筛裁决；确认单和示例值本身不能授权付费，每个阶段单独授权，绝不能把用户同意定妆视为同意生成 9 态视频。
 
 ### 可插拔场景预设包 + 双通道定妆（阿里云千问 & Google Flow / Gemini）
 
@@ -94,6 +94,12 @@ avatar-pack images --spec ./project.aliyun_anchor.yaml --confirm-brief
 4. **`wan2.7-i2v` 默认 `[3:-1]` 亮度跳变裁边**：实测 `wan2.7-i2v` 原片首尾帧（`f0..f2` / `f_last`）自带约 `+3.1` 亮度跳变，流水线 `build` / `rebuild` 在 `video_model == "wan2.7-i2v"` 且 `nb_frames >= 24` 且未显式覆盖 trim 参数时自动执行 `[3:-1]` 裁边（可将首尾 MAD 从 `3.00–3.83` 降至 `0.06–0.62`）；可通过 `auto_edge_trim=False` 或显式 `trim_start`/`trim_end` 关闭/覆写。
 5. **多段编排与 `seamlock` 口径**：先拼接 `idle→idle` 长底片再一次性烘焙口型 / `1.0×` 原速对齐时长，严禁把半途举手片段强压进 `0.4s` 尾巴。`seamlock.py` 默认使用逐像素运动门控 + `DEFAULT_BLEND_FRAMES = 3` 防双臂重影；仅对已自然回正底片推荐 `seam_lock_frames=10`（`blend_frames=10`）获得更柔和过渡。
 6. **`SHA256SUMS` 强制含 `manifest.json`**：打包与发布统一调用 `avatar_pack.manifest.write_sha256sums` / `verify_sha256sums`，强制将 `manifest.json` 纳入 `SHA256SUMS`（防止漏写触发 CI 校验失败）。
+7. **Demo / 虚拟角色高颜值选角铁律（四层解耦架构 + 4 选 1 闸门）**：零原照新建角色（Q4=`cast`）时，统一使用 `prompts_9states.json` 的四层解耦结构，经 `demo_casting_prompt(prompts, archetype, background_preset=..., pose_preset=..., pose_description=..., subject_description=...)` 编译——严禁把纯黑背景、侧身歪头姿势或单一服装写死，也严禁让 Agent 自由发挥丢掉技术底线：
+   - **① `demo_casting_hard_base`（不可删硬底座）**：`9:16` 竖幅、85mm 3:1 立体光、去疲态细腻肤质（防塑料假面）、正脸直视、闭唇零露齿、**裸手腕且严禁手表/智能表/手链/戒指/项链/胸针**、无文字/Logo/水印。
+   - **② `demo_casting_poses`（与人物解耦的姿势预设 + `pose_description` 自定义 + 可配置占高比例 `framing_ratios`）**：展厅与 3D 默认 `full_body_natural`（0° 正面对称直立、双脚踩平、头平正不歪、双臂微离身体）、直播默认 `half_body_desk`（正坐不歪头、双手完整放桌面），亦支持 `full_body_folded`、`half_body_relaxed` 或用户 1 句自定义姿势描述（`pose_description`）。全身默认锁定 **`4% / 92% / 4%`**（头顶留白 4% / 头到鞋底占高 92% / 脚底留白 4%），亦支持用户通过 `framing_ratios=(headroom, fill, footroom)` 自定义（合计 100%，如 `(0.06, 0.88, 0.06)`）；**纯文生图天然会漂 ±5%–10%，定妆后必须调用 `avatar_pack.anchor.normalize_fullbody_framing(..., headroom_ratio=..., target_fill_ratio=..., footroom_ratio=...)` 对任意背景（含明亮展厅）做等比确定性精裁对齐**。
+   - **③ `demo_casting_backgrounds`（与人物解耦的背景预设）**：通用展厅默认 `showroom_bright`（明亮银灰石材/混凝土展厅）、3D 默认 `studio_light`（浅灰无缝棚）、直播默认 `livestream_warm`（暖调虚化直播间）；`hologram_pure_black` 仅全息透明屏按需启用并自动附加中浅色服装对比度提示（防人融进黑底）。
+   - **④ `demo_casting_presets` 或用户 `subject_description`**：用户回默认即套内置预设（`showroom_female` / `showroom_male` / `livestream_female` / `stylized_3d_adult`）；用户给 1 句描述时，由 Agent 编译进硬底座并先展示白话摘要。
+   - **强制先出 4 选 1 候选四宫格呈用户拍板**（全身统一按 `4% / 92% / 4%` 对齐露完整双鞋，3D 角色优先 25–28 岁 7.5–8 头身成年比例）；**未达标或未经拍板的形象严禁派生全套多态关键帧或开跑视频**。
 
 ## 生视频模型适配矩阵（已验收推荐 vs 实验性/社区可扩展生态）
 

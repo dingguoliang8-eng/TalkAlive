@@ -197,40 +197,46 @@ def test_agent_upload_has_no_image_generation(flow, brief):
 
 
 def test_skill_and_readme_6q_intake_protocol_and_hygiene():
-    """Guard the 6-question single-round intake, smart skip, and shortcut reply protocol in SKILL.md & README.md."""
+    """Guard the /grill-me 6-question intake, smart skip, cast mode, and hygiene rules in SKILL.md & README.md."""
     from pathlib import Path
 
     root = Path(__file__).parents[1] / "skills/avatar-pack"
     skill_md = (root / "SKILL.md").read_text(encoding="utf-8")
     readme_md = (root / "README.md").read_text(encoding="utf-8")
 
-    # SKILL.md 6-question structured intake + smart skip + shortcut reply
+    # SKILL.md /grill-me逐题访谈 + 智能跳问 + 快捷默认 + cast 模式
     for token in (
+        "/grill-me",
         "Q1 使用场景",
         "showroom_presenter",
         "Q2 投放载体与背景",
         "hologram_pure_black",
-        "Q3 景别与站姿",
-        "natural_hands",
-        "folded_hands",
+        "Q3 景别、站姿与占高比例",
+        "full_body_natural",
+        "full_body_folded",
+        "framing_ratios",
         "Q4 照片与定妆方式",
+        "cast",
         "Q5 商用形象精修档位",
         "Q6 模型通道与预算闸门",
         "nano3",
         "qwen-image-3.0-pro",
         "AWAITING_ANCHOR_REVIEW",
-        "智能识别已答项",
-        "一键快捷回复模板",
-        "Q3=②",
+        "智能跳过已答与无关项",
+        "其余默认",
     ):
         assert token in skill_md, f"missing required intake token in SKILL.md: {token}"
 
     # README.md parity
     for token in (
+        "/grill-me",
         "Q1 Scene preset",
         "showroom_presenter",
-        "natural_hands",
-        "folded_hands",
+        "full_body_natural",
+        "full_body_folded",
+        "framing_ratios",
+        "demo_casting_prompt",
+        "normalize_fullbody_framing",
         "nano3",
         "AWAITING_ANCHOR_REVIEW",
     ):

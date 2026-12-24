@@ -96,10 +96,12 @@ def _default_prompts() -> dict:
                 "hologram_pure_black": (
                     "Create a native 9:16 (1080x1920) vertical portrait anchor from Image 1. "
                     "PRIORITY 1 (identity fidelity): strictly preserve authentic bone structure, facial proportions, "
-                    "eye/brow features, age, and natural likeness (no face-swap, no influencer face, no plastic smoothing). "
-                    "PRIORITY 2 (commercial 85mm executive portrait polish): sculpted 3-point lighting with 45-degree 5200K "
-                    "key softbox (gentle 2.5:1 facial tonal modeling, never flat passport flash), subtle crisp eye catchlights, "
-                    "real skin pores and texture, tamed hair, crisp collar, upright shoulders, and calm confident closed-lip poise. "
+                    "eye/brow features, and unmistakable likeness (no face-swap, no generic influencer face). "
+                    "PRIORITY 2 (commercial 85mm flagship portrait polish): sculpted 3-point lighting with 45-degree 5400K-5600K "
+                    "key softbox (clean 2.2:1-3:1 facial tonal modeling, never flat frontal flash or paper-cutout lighting), "
+                    "bright rested healthy youthful radiance, delicately refined luminous skin (visibly soften under-eye bags, "
+                    "dark circles, nasolabial folds, and mouth dullness while keeping fine micro-texture — zero plastic waxy smoothing), "
+                    "crisp eye catchlights, tamed hair, crisp collar, upright shoulders, and calm confident closed-lip poise. "
                     "BACKGROUND (TRANSPARENT HOLOGRAM PURE BLACK): Solid pure pitch-black #000000 seamless void background — "
                     "zero glow, zero gradient, zero gray haze, zero floor plane, zero horizon line, and zero cast shadow. "
                     "Add subtle crisp cool-white rim/edge separation light along {{RIM_ZONES}}. "
@@ -108,10 +110,12 @@ def _default_prompts() -> dict:
                 "hologram_dark": (
                     "Create a native 9:16 (1080x1920) vertical dark-studio portrait anchor from Image 1. "
                     "PRIORITY 1 (identity fidelity): strictly preserve authentic bone structure, facial proportions, "
-                    "eye/brow features, age, and natural likeness (no face-swap, no influencer face, no plastic smoothing). "
-                    "PRIORITY 2 (commercial 85mm executive portrait polish): sculpted 3-point lighting with 45-degree 5200K "
-                    "key softbox (gentle 2.5:1 facial tonal modeling, never flat passport flash), subtle crisp eye catchlights, "
-                    "real skin pores and texture, tamed hair, crisp collar, upright shoulders, and calm confident closed-lip poise. "
+                    "eye/brow features, and unmistakable likeness (no face-swap, no generic influencer face). "
+                    "PRIORITY 2 (commercial 85mm flagship portrait polish): sculpted 3-point lighting with 45-degree 5400K-5600K "
+                    "key softbox (clean 2.2:1-3:1 facial tonal modeling, never flat frontal flash or paper-cutout lighting), "
+                    "bright rested healthy youthful radiance, delicately refined luminous skin (visibly soften under-eye bags, "
+                    "dark circles, nasolabial folds, and mouth dullness while keeping fine micro-texture — zero plastic waxy smoothing), "
+                    "crisp eye catchlights, tamed hair, crisp collar, upright shoulders, and calm confident closed-lip poise. "
                     "BACKGROUND (HOLOGRAM DARK STUDIO): Deep dark studio void fading to near-pure black (#000000-#050B14) "
                     "with zero horizon line split, restrained subtle deep-navy backlight glow behind subject, and crisp dual-side rim light. "
                     "{{FRAMING_SPEC}} Direct eye contact, zero teeth, bare wrists with zero watches or jewelry."
@@ -119,10 +123,12 @@ def _default_prompts() -> dict:
                 "studio_light": (
                     "Create a native 9:16 (1080x1920) vertical studio portrait anchor from Image 1. "
                     "PRIORITY 1 (identity fidelity): strictly preserve authentic bone structure, facial proportions, "
-                    "eye/brow features, age, and natural likeness (no face-swap, no influencer face, no plastic smoothing). "
-                    "PRIORITY 2 (commercial 85mm executive portrait polish): sculpted 3-point lighting with 45-degree 5200K "
-                    "key softbox (gentle 2.5:1 facial tonal modeling, never flat passport flash), subtle crisp eye catchlights, "
-                    "gentle hair rim light, real skin pores and texture, tamed hair, crisp collar, upright shoulders, and calm confident closed-lip poise. "
+                    "eye/brow features, and unmistakable likeness (no face-swap, no generic influencer face). "
+                    "PRIORITY 2 (commercial 85mm flagship portrait polish): sculpted 3-point lighting with 45-degree 5400K-5600K "
+                    "key softbox (clean 2.2:1-3:1 facial tonal modeling, never flat frontal flash or paper-cutout lighting), "
+                    "bright rested healthy youthful radiance, delicately refined luminous skin (visibly soften under-eye bags, "
+                    "dark circles, nasolabial folds, and mouth dullness while keeping fine micro-texture — zero plastic waxy smoothing), "
+                    "crisp eye catchlights, gentle hair rim light, tamed hair, crisp collar, upright shoulders, and calm confident closed-lip poise. "
                     "Upscale static light blue-gray to neutral-gray gradient studio backdrop with soft bokeh falloff. "
                     "{{FRAMING_SPEC}} Direct eye contact, zero teeth, bare wrists with zero watches or jewelry, "
                     "zero clutter and zero drift."
@@ -130,10 +136,12 @@ def _default_prompts() -> dict:
                 "studio_white": (
                     "Create a native 9:16 (1080x1920) vertical commercial white-studio portrait anchor from Image 1. "
                     "PRIORITY 1 (identity fidelity): strictly preserve authentic bone structure, facial proportions, "
-                    "eye/brow features, age, and natural likeness (no face-swap, no influencer face, no plastic smoothing). "
-                    "PRIORITY 2 (commercial 85mm portrait polish): sculpted 3-point lighting with 45-degree 5400K "
-                    "key softbox (gentle 2.2:1 facial tonal modeling, never flat passport flash), subtle crisp eye catchlights, "
-                    "real skin pores and texture, tamed hair, crisp collar, upright shoulders, and calm confident closed-lip poise. "
+                    "eye/brow features, and unmistakable likeness (no face-swap, no generic influencer face). "
+                    "PRIORITY 2 (commercial 85mm flagship portrait polish): sculpted 3-point lighting with 45-degree 5400K-5600K "
+                    "key softbox (clean 2.2:1-3:1 facial tonal modeling, never flat frontal flash or paper-cutout lighting), "
+                    "bright rested healthy youthful radiance, delicately refined luminous skin (visibly soften under-eye bags, "
+                    "dark circles, nasolabial folds, and mouth dullness while keeping fine micro-texture — zero plastic waxy smoothing), "
+                    "crisp eye catchlights, tamed hair, crisp collar, upright shoulders, and calm confident closed-lip poise. "
                     "Clean seamless pure-white commercial studio cyclorama backdrop with soft natural ground contact shadows. "
                     "{{FRAMING_SPEC}} Direct eye contact, zero teeth, bare wrists with zero watches or jewelry, "
                     "zero clutter and zero drift."
@@ -142,10 +150,12 @@ def _default_prompts() -> dict:
             "default_studio_prompt": (
                 "Create a native 9:16 (1080x1920) vertical studio portrait anchor from Image 1. "
                 "PRIORITY 1 (identity fidelity): strictly preserve authentic bone structure, facial proportions, "
-                "eye/brow features, age, and natural likeness (no face-swap, no influencer face, no plastic smoothing). "
-                "PRIORITY 2 (commercial 85mm executive portrait polish): sculpted 3-point lighting with 45-degree 5200K "
-                "key softbox (gentle 2.5:1 facial tonal modeling, never flat passport flash), subtle crisp eye catchlights, "
-                "gentle hair rim light, real skin pores and texture, tamed hair, crisp collar, upright shoulders, and calm confident closed-lip poise. "
+                "eye/brow features, and unmistakable likeness (no face-swap, no generic influencer face). "
+                "PRIORITY 2 (commercial 85mm flagship portrait polish): sculpted 3-point lighting with 45-degree 5400K-5600K "
+                "key softbox (clean 2.2:1-3:1 facial tonal modeling, never flat frontal flash or paper-cutout lighting), "
+                "bright rested healthy youthful radiance, delicately refined luminous skin (visibly soften under-eye bags, "
+                "dark circles, nasolabial folds, and mouth dullness while keeping fine micro-texture — zero plastic waxy smoothing), "
+                "crisp eye catchlights, gentle hair rim light, tamed hair, crisp collar, upright shoulders, and calm confident closed-lip poise. "
                 "Upscale static light blue-gray to neutral-gray gradient studio backdrop with soft bokeh falloff. "
                 "{{FRAMING_SPEC}} Direct eye contact, zero teeth, bare wrists with zero watches or jewelry, "
                 "zero clutter and zero drift."
@@ -153,19 +163,28 @@ def _default_prompts() -> dict:
             "custom_background_prompt": (
                 "Create a native 9:16 (1080x1920) vertical portrait anchor from Image 1 naturally integrated into "
                 "the custom background in Image 2. PRIORITY 1 (identity fidelity): strictly preserve authentic bone "
-                "structure, facial proportions, eye/brow features, age, natural likeness, and exact outfit of Image 1 "
-                "(no face-swap, no influencer face, no plastic smoothing). PRIORITY 2 (commercial 85mm executive portrait polish): "
-                "sculpted 3-point lighting with matched 45-degree 5200K key softbox (gentle 2.5:1 facial tonal modeling), "
-                "subtle crisp eye catchlights, gentle rim light, real skin texture, tamed hair, "
+                "structure, facial proportions, eye/brow features, unmistakable likeness, and exact outfit of Image 1 "
+                "(no face-swap, no generic influencer face). PRIORITY 2 (commercial 85mm flagship portrait polish): "
+                "sculpted 3-point lighting with matched 45-degree 5400K-5600K key softbox (clean 2.2:1-3:1 facial tonal modeling), "
+                "bright rested healthy youthful radiance, delicately refined luminous skin (visibly soften under-eye bags, "
+                "dark circles, nasolabial folds, and mouth dullness while keeping fine micro-texture — zero plastic waxy smoothing), "
+                "crisp eye catchlights, gentle rim light, tamed hair, "
                 "crisp collar/garment, upright relaxed shoulders, and calm confident closed-lip warmth. "
                 "Locked static camera perspective and cohesive edge ambient wrap light matching Image 2 (no harsh cutout or sticker look). "
                 "{{FRAMING_SPEC}} Direct eye contact, zero teeth, bare wrists with zero watches or jewelry."
             ),
             "negative_constraints": [
-                "over-smoothed plastic skin, heavy beauty filter, generic influencer face, altered bone structure, age change",
-                "sloppy posture, messy flyaway hair, harsh flat flash lighting",
+                "over-smoothed plastic waxy skin, heavy beauty filter, generic influencer face, altered bone structure",
+                "tired sallow complexion, eye bags, dark circles, tear troughs, harsh nasolabial folds, coarse pores, rough grainy skin, dull shadows around mouth",
+                "sloppy posture, messy flyaway hair, harsh flat frontal flash lighting, paper-cutout look",
                 "open mouth, teeth, camera movement, extra people, wristwatch, bracelet, jewelry",
             ],
+            "demo_casting_hard_base": "",
+            "demo_casting_default_backgrounds": {},
+            "demo_casting_backgrounds": {},
+            "demo_casting_default_poses": {},
+            "demo_casting_poses": {},
+            "demo_casting_presets": {},
             "retry_prompts": {},
         },
         "states": states,
@@ -672,6 +691,91 @@ def anchor_negative_constraints(prompts: dict) -> list[str]:
     if isinstance(raw, str) and raw.strip():
         return [_sanitize(raw).strip()]
     return []
+
+
+def _format_pct(ratio: float) -> str:
+    pct = ratio * 100.0
+    return f"{int(round(pct))}%" if abs(pct - round(pct)) < 1e-6 else f"{pct:.1f}%"
+
+
+def demo_casting_prompt(
+    prompts: dict,
+    archetype: str | None = None,
+    *,
+    background_preset: str | None = None,
+    pose_preset: str | None = None,
+    pose_description: str | None = None,
+    subject_description: str | None = None,
+    framing_ratios: tuple[float, float, float] | None = None,
+) -> str:
+    """Compose a zero-source-photo casting anchor prompt using 4 decoupled layers:
+
+    1. Persona & framing layer: built-in ``demo_casting_presets`` archetype or
+       user-supplied ``subject_description`` (``cast`` mode).
+    2. Pose layer: decoupled ``demo_casting_poses`` preset (0-degree straight-on I2V-safe
+       stance by default, optional ``framing_ratios=(headroom, fill, footroom)`` defaulting
+       to ``(0.04, 0.92, 0.04)`` for full-body poses) or user-supplied ``pose_description``.
+    3. Background layer: ``demo_casting_backgrounds`` (bright showroom / light-grey studio
+       default for demos; ``hologram_pure_black`` opt-in with contrast hint).
+    4. Immutable engineering hard base (``demo_casting_hard_base``: 9:16, closed lips,
+       bare wrists, zero watch/necklace/brooch, refined rested lighting/skin).
+    """
+    anchor = prompts.get("anchor") or {}
+    presets = anchor.get("demo_casting_presets") or {}
+    backgrounds = anchor.get("demo_casting_backgrounds") or {}
+    default_bgs = anchor.get("demo_casting_default_backgrounds") or {}
+    poses = anchor.get("demo_casting_poses") or {}
+    default_poses = anchor.get("demo_casting_default_poses") or {}
+    hard_base = _sanitize(anchor.get("demo_casting_hard_base") or "").strip()
+
+    custom_subject = _sanitize(subject_description or "").strip()
+    if custom_subject:
+        subject_text = custom_subject
+        if archetype and archetype in presets and not background_preset:
+            bg_key = str(default_bgs.get(archetype) or "showroom_bright")
+        else:
+            bg_key = str(background_preset or "showroom_bright").strip()
+        if archetype and archetype in presets and not pose_preset:
+            pose_key = str(default_poses.get(archetype) or "full_body_natural")
+        else:
+            pose_key = str(pose_preset or "full_body_natural").strip()
+    else:
+        if not archetype or archetype not in presets or not str(presets[archetype]).strip():
+            supported = ", ".join(sorted(presets.keys())) or "none"
+            raise InputError(f"unknown demo casting archetype '{archetype}' (available: {supported})")
+        subject_text = _sanitize(presets[archetype]).strip()
+        bg_key = str(background_preset or default_bgs.get(archetype) or "showroom_bright").strip()
+        pose_key = str(pose_preset or default_poses.get(archetype) or "full_body_natural").strip()
+
+    custom_pose = _sanitize(pose_description or "").strip()
+    if custom_pose:
+        pose_text = custom_pose if custom_pose.upper().startswith("POSE:") else f"POSE: {custom_pose}"
+    else:
+        if pose_key not in poses or not str(poses[pose_key]).strip():
+            supported_poses = ", ".join(sorted(poses.keys())) or "none"
+            raise InputError(f"unknown demo casting pose '{pose_key}' (available: {supported_poses})")
+        pose_text = _sanitize(poses[pose_key]).strip()
+
+    if framing_ratios is not None:
+        if len(framing_ratios) != 3 or any(r < 0 for r in framing_ratios) or framing_ratios[1] <= 0.1 or abs(sum(framing_ratios) - 1.0) > 0.02:
+            raise InputError("framing_ratios must be (headroom, fill, footroom) non-negative values summing to 1.0")
+        hr, fr, br = framing_ratios
+        framing_clause = (
+            f"Locked vertical framing: exact {_format_pct(hr)} top headroom above hair crown, "
+            f"{_format_pct(fr)} full-body height (head-to-sole), and {_format_pct(br)} clean floor margin below both shoe soles."
+        )
+        if "Locked vertical framing:" in pose_text:
+            pose_text = re.sub(r"Locked vertical framing:[^.]*\.", framing_clause, pose_text, count=1)
+        else:
+            pose_text = f"{pose_text} {framing_clause}"
+
+    if bg_key not in backgrounds or not str(backgrounds[bg_key]).strip():
+        supported_bgs = ", ".join(sorted(backgrounds.keys())) or "none"
+        raise InputError(f"unknown demo casting background '{bg_key}' (available: {supported_bgs})")
+    bg_text = _sanitize(backgrounds[bg_key]).strip()
+
+    parts = [p for p in (subject_text, pose_text, bg_text, hard_base) if p]
+    return " ".join(parts)
 
 
 def _stylized_3d_anchor_recipe(

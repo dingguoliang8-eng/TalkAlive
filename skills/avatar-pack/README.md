@@ -22,16 +22,65 @@ Set `avatar_style` in your project YAML to switch cleanly between photorealistic
 | **Lip mode (`lip_mode`)** | `auto` → `closed_lips` (all 9 states closed; `lip_sync_required: true`) | `auto` → `animated_talk` (`idle`/`thinking` closed-lip smile; other 7 states talk `0.40s–3.00s` & close lips `3.20s–3.40s`; `lip_sync_required: false`; overridable to `closed_lips`) |
 | **QA gates & adapter** | CV face check + Haar `mouth_closure` active; converts to `25fps` **only in the LiveTalking adapter export** (MuseTalk / QuickTalk / Wav2Lip align 1 video frame per 2 frames of 50Hz audio features — a clock constraint, not a GPU compute limit), with **no total-frame cap and per-state variable length** | Skips human CV face rejection & Haar `mouth_closure` (`SKIPPED`); keeps `background_check`, `tail_convergence`, 3-frame `seamlock`, 12-segment lossless splice (arbitrary consistent FPS & variable-length cumulative boundary offsets); no GPU lip-sync so no `25fps` conversion needed (`build` skips adapter by default; `--with-adapter` or `export-adapter` still supported) |
 
-## Pluggable Scene Presets & Guided 6-Question Intake (Zero Blind Retries)
+## Pluggable Scene Presets & `/grill-me` Guided Intake (Zero Blind Retries)
 
-Before uploading any photo or calling a paid model, the Agent **must confirm 6 plain-language items in a single round** (pre-filling anything already stated by the user, marking recommended defaults, and ending with a one-tap shortcut such as *"Reply **default** to proceed, or override e.g. `Q3=②, Q6=②`"*):
+Before uploading any photo or calling a paid model, the Agent runs a **`/grill-me`-style one-question-at-a-time interview** (auto-skipping anything already answered or irrelevant, marking recommended defaults, and letting the user reply *"default"* / `其余默认` at any point to fill the rest). Nothing is uploaded or billed until explicitly approved:
 
-1. **Q1 Scene preset (`scene_preset`)**: `① showroom_presenter` (Showroom / Presenter, **default**, bundles a 100% royalty-free official `standard_template.jpg` under `resources/scenes/showroom_presenter/`; future scenes such as customer service / livestream / lecturer drop into `resources/scenes/<id>/` with zero core code changes; inspect with `avatar-pack scenes`).
-2. **Q2 Display & background (`background_preset` / `background_image`)**: `① hologram_pure_black` (`#000000`, **recommended default**) / `② hologram_dark` / `③ studio_white` (or `studio_light`) / `④ custom background_image`.
-3. **Q3 Framing & stance (`framing` + `anchor_pose`)**: `① full_body + natural_hands` (**recommended default**, best for 9-state gesture range) / `② full_body + folded_hands` (concierge folded hands for showrooms & kiosks) / `③ half_body` (seven-tenths portrait: mid-thigh / above-knee up, both hands completely inside frame, ~7%–9% headroom, large front-facing face, using `standard_template_half_body.jpg`).
-4. **Q4 Source photo & anchor mode (`anchor_mode`)**: supply 1 clear frontal photo (`generate`, automatically routes dark 3D templates under `dark_templates` for `hologram_pure_black`/`hologram_dark` with 5600K neutral 3:1 side lighting, and white-studio templates under `templates` for `studio_white`/custom backgrounds, with graceful fallback), or choose `upload` to reuse an existing compliant 9:16 anchor (skips Q2/Q5).
-5. **Q5 Commercial finish (`portrait_finish`)**: `① showroom` (**recommended default**: refined skin texture, reduced fatigue, strict facial bone-structure fidelity) / `② natural` (relight & background only).
-6. **Q6 Provider channel & budget gate**: `① Google Flow nano3` ($0 cash, 2K 3-Ref `[user_photo, standard_template.jpg, relight_backdrop]` best fusion) / `② Aliyun DashScope Wan2.7 suite (wan2.7-image-pro + wan2.7-i2v)` (2K async Plan B 2-Ref strict role-isolation `[user_photo, standard_template.jpg]`, switchable to `qwen-image-3.0-pro` / `wan3.0-video-prime`, optional 3-Ref with `use_relight_backdrop: true` or custom background) / `③ Google Gemini API` — explicitly confirming that **Step 0 generates 1 anchor image and stops at `AWAITING_ANCHOR_REVIEW`** before any video generation.
+1. **Q1 Scene preset (`scene_preset`)**: `① showroom_presenter` (Showroom / Presenter, **default**, bundles a 100% royalty-free official `standard_template.jpg` under `resources/scenes/showroom_presenter/`; future scenes drop into `resources/scenes/<id>/` with zero core code changes; inspect with `avatar-pack scenes`).
+2. **Q2 Display & background (`background_preset` / `background_image`)**: `① showroom_bright` / `studio_light` (**recommended default** for general web & video demos) / `② hologram_pure_black` (`#000000`, transparent hologram screens only; pair with light/mid-tone outfits) / `③ hologram_dark` / `④ studio_white` / `⑤ custom background_image`.
+3. **Q3 Framing, pose & fill ratio**: `① full_body_natural` (**default**, 0° straight-on, feet flat, arms slightly clear of torso) / `② full_body_folded` (concierge folded hands) / `③ half_body_desk` (livestream seated desk pose, both hands visible) / `④ half_body_relaxed` (7/10 standing/seated half-body) / `⑤ custom pose_description` (1 sentence). Full-body framing defaults to **`4% / 92% / 4%`** (top headroom / head-to-sole fill / bottom footroom) and accepts any custom triplet summing to `100%` (e.g. `6% / 88% / 6%` or `8% / 84% / 8%`).
+4. **Q4 Source photo & anchor mode (`anchor_mode`)**: `① generate` (upload 1 clear frontal photo; automatically routes `dark_templates` for hologram backgrounds and `templates` for bright/white/custom backgrounds) / `② upload` (reuse an existing compliant 9:16 anchor; skips Q2 & Q5) / `③ cast` (**zero-source-photo virtual character casting** — describe style/outfit in 1 sentence or pick a preset, automatically skips Q5, previews the compiled summary first, and outputs a **4-up candidate grid** for selection before any 9-state or video run).
+5. **Q5 Commercial finish (`portrait_finish`, skipped in `upload` / `cast`)**: `① showroom` (**recommended default**: refined luminous skin texture, reduced fatigue, strict facial bone-structure fidelity) / `② natural` (relight & background only).
+6. **Q6 Provider channel & budget gate**: `① Google Flow nano3` ($0 cash, 2K 3-Ref `[user_photo, standard_template.jpg, relight_backdrop]`) / `② Aliyun DashScope Wan2.7 suite (wan2.7-image-pro + wan2.7-i2v)` (2K async Plan B 2-Ref strict role-isolation `[user_photo, standard_template.jpg]`, switchable to `qwen-image-3.0-pro` / `wan3.0-video-prime`) / `③ Google Gemini API` — explicitly confirming that **Step 0 stops at `AWAITING_ANCHOR_REVIEW`** before any video generation.
+
+### Zero-Photo Virtual Character Casting (`cast`) & Deterministic Framing Alignment
+
+Pure text-to-image models naturally drift **±5%–10%** in vertical character height even when percentages are written in the prompt. Use the 4-layer decoupled compiler `demo_casting_prompt()` together with `normalize_fullbody_framing()` to lock framing across any provider and any background (including `showroom_bright`):
+
+| Layer | Config / Parameter | Available Values |
+| :--- | :--- | :--- |
+| **1. Persona** | `archetype` or `subject_description` | Built-in presets: `showroom_female`, `showroom_male`, `livestream_female`, `stylized_3d_adult` — or any 1-sentence description |
+| **2. Pose & Framing** | `pose_preset` / `pose_description` + `framing_ratios` | `full_body_natural` (default), `full_body_folded`, `half_body_desk`, `half_body_relaxed`; default `framing_ratios=(0.04, 0.92, 0.04)` (customizable, must sum to `1.0`) |
+| **3. Background** | `background_preset` | `showroom_bright` (default), `studio_light`, `livestream_warm`, `hologram_pure_black`, `hologram_dark` |
+| **4. Immutable Hard Base** | `demo_casting_hard_base` | `9:16` vertical, 85mm 3:1 sculpted light, rested refined skin, direct eye contact, closed lips (zero teeth), **zero watch / bracelet / ring / necklace / brooch**, no text or watermarks |
+
+```python
+from avatar_pack.anchor import normalize_fullbody_framing
+from avatar_pack.prompts import demo_casting_prompt, load_prompts
+
+prompts = load_prompts()
+
+# 1. Compile 4-layer casting prompt (default 4% / 92% / 4% full-body ratio)
+prompt = demo_casting_prompt(
+    prompts,
+    background_preset="showroom_bright",
+    pose_preset="full_body_natural",
+    subject_description="28-year-old East Asian male presenter in a navy tailored suit",
+    framing_ratios=(0.04, 0.92, 0.04),  # optional; e.g. (0.06, 0.88, 0.06) for looser margin
+)
+
+# 2. After generating 4 candidate images, align every candidate deterministically
+#    (aspect-preserving crop + edge-replicate padding, works on any background)
+report = normalize_fullbody_framing(
+    "candidate_A.jpg",
+    "candidate_A_aligned.png",
+    headroom_ratio=0.04,
+    target_fill_ratio=0.92,
+    footroom_ratio=0.04,
+)
+print(report["aligned"], report["target_pct"])  # True [4.0, 92.0, 4.0]
+```
+
+> Always stop after aligning the 4 candidates for human visual review (`AWAITING_ANCHOR_REVIEW`). Never derive 9-state keyframes or start video generation until the user selects a final anchor.
+
+### Production Stability Hardening (P0 + P1)
+
+- **Natural `idle→idle` round-trips & lossless silent clips**: Always lock start and end frames to `idle.png` and strip audio losslessly (`ffmpeg -c:v copy -an`) — never use `idle→pose` + ping-pong reverse looping.
+- **Per-pixel motion-gated `seamlock`**: Prevents double-arm ghosting on non-black backgrounds while keeping pure-black protection and `DEFAULT_BLEND_FRAMES = 3` (use `seam_lock_frames=10` only on clips that naturally return to `idle`).
+- **Auto `[3:-1]` edge trim for `wan2.7-i2v`**: Automatically removes the provider's `+3.1` start/end brightness jump when `video_model == "wan2.7-i2v"` and `nb_frames >= 24` (disable via `auto_edge_trim=False` or explicit `trim_start`/`trim_end`).
+- **4 new structured QA checks** (downsampled `max_side=270` for low-memory speed): `check_video_black_frames`, `check_video_boundary_speed`, `check_video_loop_and_freeze`, and `check_animated_talk_mouth_window` (advisory findings reported in `qa_warnings` / `warned_states`).
+- **Mandatory `manifest.json` in `SHA256SUMS`**: Use `avatar_pack.manifest.write_sha256sums` / `verify_sha256sums` for packaging and release checks.
+- **Prompt & provider guardrails**: Built-in anti-wrist-spin constraints on `explain` / `explain_base` / `showroom_presenter` / `livestream_host`; restrained mouth-shape rules for `stylized_3d`; `google_gflow` capped at `720p` native with 25–28 adult proportions recommended for 3D avatars.
 
 Check the photo visually for one clear, unobstructed face. Stop on ambiguous identity, severe blur, occlusion or an input failure. Preserve recognizable features, build, clothing and markings. Run these checks with your own paths:
 

@@ -17,7 +17,7 @@
 
 [English](README.md) | **简体中文**
 
-[效果演示](#-实机效果演示demo) · [核心亮点](#-核心亮点与痛点解法) · [系统架构](#️-系统架构) · [60 秒快速开始](#-60-秒零显卡快速开始) · [1 张照片定制数字人](#-1-张照片定制你的专属数字人avatar-pack-skill) · [硬件选型](#-硬件与修嘴引擎选型对照) · [动作编排演进](#-下阶段演进三视图多姿态编排--动作驱动表演) · [交流共建](#-社区交流与共建)
+[效果演示](#-实机效果演示demo) · [核心亮点](#-核心亮点与痛点解法) · [系统架构](#️-系统架构) · [60 秒快速开始](#-60-秒零显卡快速开始) · [定制数字人（1 张/零原照）](#-1-张照片或零原照定制你的专属数字人avatar-pack-skill) · [硬件选型](#-硬件与修嘴引擎选型对照) · [动作编排演进](#-下阶段演进三视图多姿态编排--动作驱动表演) · [交流共建](#-社区交流与共建)
 
 </div>
 
@@ -326,18 +326,46 @@ curl http://127.0.0.1:8000/api/v1/health
 
 ---
 
-## 🎨 1 张照片定制你的专属数字人（`avatar-pack` Skill）
+## 🎨 1 张照片或零原照定制你的专属数字人（`avatar-pack` Skill）
 
-想把自己的形象放进 TalkAlive？**别自己手搓单图视频硬塞**，请直接通过内置的 **`skills/avatar-pack`**（AI Agent Skill + 标准 CLI）生产。只需 **1 张清晰正面照**，即可自动完成 6 问引导、Step 0.0 视觉硬筛与 Step 0 定妆精修（内置可插拔 `showroom_presenter` 场景预设、6 张明暗双光场标准模板与 `#000000` 全息纯黑强锁）、真动态呼吸 `idle`、3 帧去重影 BT.709 `seamlock`、确定性闭嘴（暗腔 + 亮齿）双门禁与视觉审片闭环。
+想把自己的形象或全新虚拟角色放进 TalkAlive？**别自己手搓单图视频硬塞**，请直接通过内置的 **`skills/avatar-pack`**（AI Agent Skill + 标准 CLI）生产。支持 **1 张正面照（`generate` / `upload`）** 与 **零原照新建虚拟角色（`cast`）** 两种入口，内置 **`/grill-me` 风格逐题访谈**、四层解耦选角提示词、**默认 `4% / 92% / 4%`（可自定义）全身占高精裁对齐**、真动态 `idle→idle` 往返底片、逐像素运动门控 BT.709 `seamlock`、`wan2.7-i2v` 自动 `[3:-1]` 裁边、4 项结构化 QA 门禁与 `SHA256SUMS` 强制含 `manifest.json`。
 
-- **🤖 最省心方式——直接喂给你的 AI Agent 自动制包**：在 **Claude Code / Cursor / Codex / Antigravity / OpenClaw** 中加载 [`skills/avatar-pack/SKILL.md`](skills/avatar-pack/SKILL.md)，发一句话附上你的照片路径，Agent 自动跑完 6 问确认 → `precheck` → Step 0 定妆审脸 → 生成 9 态（含真动态 `idle`）→ `build` → `verify` → 视觉审片单态返修 → 导出适配器。
+- **🤖 最省心方式——直接喂给你的 AI Agent 自动制包**：在 **Claude Code / Cursor / Codex / Antigravity / OpenClaw** 中加载 [`skills/avatar-pack/SKILL.md`](skills/avatar-pack/SKILL.md)，发一句话附上你的照片路径（或 1 句角色描述走 `cast`），Agent 自动按每轮 1 题引导确认（随时回「其余默认」一键跳过）→ `precheck` → Step 0 定妆 / 4 选 1 候选四宫格审脸 → 生成 9 态（自然 `idle→idle` 全往返）→ `build` → `verify` → 视觉审片单态返修 → 导出适配器。
 - **✅ 双闭源主推路线（实测打通）**：
-  - **Google Flow / Gemini**（**官方男女双主播 Demo 同款**）：`nano3` 2K 三图融合定妆 + `Google Omni 1.2 Flash` 首尾同图 4s/9:16 静音底片（[`examples/project.google_gflow.yaml`](skills/avatar-pack/examples/project.google_gflow.yaml) / [`examples/project.google_gemini.yaml`](skills/avatar-pack/examples/project.google_gemini.yaml) / [`examples/project.local_import.yaml`](skills/avatar-pack/examples/project.local_import.yaml)）。
-  - **阿里云百炼 Wan2.7 全家桶**（**国内直连原生 API**）：`wan2.7-image-pro`（异步 2K 方案 B 双图严格角色隔离防串衣裤 + 5600K 3:1 暗棚立体光）+ `wan2.7-i2v`（4s/1080P 纯中文无反激发词闭嘴模板，[`examples/project.aliyun_dashscope.yaml`](skills/avatar-pack/examples/project.aliyun_dashscope.yaml)）。
+  - **Google Flow / Gemini**（**官方男女双主播 Demo 同款**）：`nano3` 2K 定妆 + `Google Omni 1.2 Flash` 首尾同图 4s/9:16 静音底片（默认按原生 `720p` 规划，3D 角色建议 25–28 岁成年比例；[`examples/project.google_gflow.yaml`](skills/avatar-pack/examples/project.google_gflow.yaml) / [`examples/project.google_gemini.yaml`](skills/avatar-pack/examples/project.google_gemini.yaml) / [`examples/project.local_import.yaml`](skills/avatar-pack/examples/project.local_import.yaml)）。
+  - **阿里云百炼 Wan2.7 全家桶**（**国内直连原生 API**）：`wan2.7-image-pro`（异步 2K 方案 B 双图严格角色隔离防串衣裤 + 5600K 3:1 暗棚立体光）+ `wan2.7-i2v`（4s/1080P 纯中文闭嘴模板，自动 `[3:-1]` 去亮度跳变；[`examples/project.aliyun_dashscope.yaml`](skills/avatar-pack/examples/project.aliyun_dashscope.yaml)）。
 - **🎬 内置官方免版权 9 态样例底片包与 3D 一键合成**：仓库内置**两套**官方写实 9 态底片包——默认女主播 [`assets/demo-avatar/`](assets/demo-avatar/manifest.json) 与男主播 [`assets/demo-avatar-male/`](assets/demo-avatar-male/manifest.json)（均对齐 24 条 MuseTalk 1.5 有声演示片与 3 动作随机讲解轮换）；同时配套零 GPU 合成脚本 [`scripts/build_stylized_3d_showcase.py`](scripts/build_stylized_3d_showcase.py)，可将任意 `stylized_3d` 9 态角色包一键规范化为保留原生帧率的网页轻量包并直拼 24 条 Edge-TTS 中英有声片至 `assets/demo-avatar-3d/`（配置示例见 [`examples/project.aliyun_stylized_3d.yaml`](skills/avatar-pack/examples/project.aliyun_stylized_3d.yaml)）。
 - **🧩 开放模型无关基座扩展**：通过 `local_import`、`http_template` 或自定义 `VideoGenProvider` 自由接入任意商业或开源生视频模型横评，统一复用 9 态提示词、去重影首尾锁边、闭嘴/纯黑门禁与视觉审片闭环。
 
-👉 **保姆级教程（含 Agent 一句话提示词模板 + 命令行实操 + 避坑 FAQ）**：**[简体中文指南](docs/avatar-pack-guide.md)** · **[English Guide](docs/avatar-pack-guide_en.md)** · **[Skill 完整规范与模型矩阵](skills/avatar-pack/SKILL.md)**
+<details>
+<summary>📐 快速上手代码：零原照选角提示词 &amp; 自定义占高比例精裁（点击展开）</summary>
+
+```python
+from avatar_pack.anchor import normalize_fullbody_framing
+from avatar_pack.prompts import demo_casting_prompt, load_prompts
+
+# 四层解耦编译选角提示词（默认 头顶 4% / 人物 92% / 脚底 4%）
+prompt = demo_casting_prompt(
+    load_prompts(),
+    background_preset="showroom_bright",       # 可选 studio_light / livestream_warm / hologram_pure_black
+    pose_preset="full_body_natural",           # 可选 full_body_folded / half_body_desk / half_body_relaxed
+    subject_description="28岁帅气男讲解员，蓝色修身西装",
+    framing_ratios=(0.04, 0.92, 0.04),         # 可自定义任意合计 1.0 的三元组，如 (0.06, 0.88, 0.06)
+)
+
+# 任意背景通用等比对齐精裁（防纯文生图占高漂移 ±5%–10%）
+report = normalize_fullbody_framing(
+    "candidate_A.jpg",
+    "candidate_A_aligned.png",
+    headroom_ratio=0.04,
+    target_fill_ratio=0.92,
+    footroom_ratio=0.04,
+)
+```
+
+</details>
+
+👉 **保姆级教程（含 Agent 一句话提示词模板 + 命令行实操 + 避坑 FAQ）**：**[简体中文指南](docs/avatar-pack-guide.md)** · **[English Guide](docs/avatar-pack-guide_en.md)** · **[`avatar-pack` 使用与稳定性说明](skills/avatar-pack/README.md)** · **[Skill 完整规范与模型矩阵](skills/avatar-pack/SKILL.md)**
 
 ---
 
