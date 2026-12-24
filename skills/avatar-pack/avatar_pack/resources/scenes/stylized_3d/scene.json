@@ -108,12 +108,12 @@
       "silent": false,
       "image_prompt": "Same exact 3D cartoon character (identical head-to-body ratio, PBR materials, outfit and all accessories) and static background as the anchor. Eyes fully open and looking straight into the camera. Calm conversational posture, both hands near the lower chest in a relaxed explaining gesture, lips gently closed.",
       "video_prompt_5seg": {
-        "core_action": "engaged lively eyes, both hands gesturing smoothly and naturally in front of the chest/torso as if warmly explaining, arms staying comfortably inside the safe frame margins",
-        "dashscope_core_action": "眼神生动专注，双手在胸腹前自然舒展做轻快友好的讲解示意手势，手臂动作圆润不触碰画幅边缘",
-        "stylized_3d_core_action_en": "engaged lively eyes, both hands gesturing smoothly and naturally in front of the chest/torso as if warmly explaining, arms staying comfortably inside the safe frame margins",
-        "stylized_3d_core_action_zh": "眼神生动专注，双手在胸腹前自然舒展做轻快友好的讲解示意手势，手臂动作圆润不触碰画幅边缘"
+        "core_action": "engaged lively eyes, both hands gesturing smoothly and naturally in front of the chest/torso as if warmly explaining (no wrist spinning, circling, or palm-flipping), arms staying comfortably inside the safe frame margins",
+        "dashscope_core_action": "眼神生动专注，双手在胸腹前自然舒展做轻快友好的讲解示意手势，禁止转手腕、画圈或搓手，手臂动作圆润不触碰画幅边缘",
+        "stylized_3d_core_action_en": "engaged lively eyes, both hands gesturing smoothly and naturally in front of the chest/torso as if warmly explaining (no wrist spinning, circling, or palm-flipping), arms staying comfortably inside the safe frame margins",
+        "stylized_3d_core_action_zh": "眼神生动专注，双手在胸腹前自然舒展做轻快友好的讲解示意手势，禁止转手腕、画圈或搓手，手臂动作圆润不触碰画幅边缘"
       },
-      "negative_prompt": "wristwatch, smartwatch, bracelet, ring, talking, open mouth, teeth, hand near face, mid-clip blur, looking away, camera motion, realistic human, photorealistic skin"
+      "negative_prompt": "wristwatch, smartwatch, bracelet, ring, wrist spinning, circling, palm-flipping, talking, open mouth, teeth, hand near face, mid-clip blur, looking away, camera motion, realistic human, photorealistic skin"
     },
     {
       "id": "explain_left",
@@ -153,12 +153,12 @@
       "silent": false,
       "image_prompt": "Same exact 3D cartoon character (identical head-to-body ratio, PBR materials, outfit and all accessories) and static background as the anchor. Eyes fully open and looking straight into the camera. Expressive two-hand open presenting gesture at chest height, arms inside the safe margins, lips gently closed.",
       "video_prompt_5seg": {
-        "core_action": "enthusiastic expressive eyes, both hands opening smoothly at chest height in a clear emphatic double-palm explaining gesture, staying within safe margins and away from the face",
-        "dashscope_core_action": "眼神投入充满活力，双手在胸前自然展开做清晰生动的双掌强调讲解手势，手臂保持在安全框内且远离面部",
-        "stylized_3d_core_action_en": "enthusiastic expressive eyes, both hands opening smoothly at chest height in a clear emphatic double-palm explaining gesture, staying within safe margins and away from the face",
-        "stylized_3d_core_action_zh": "眼神投入充满活力，双手在胸前自然展开做清晰生动的双掌强调讲解手势，手臂保持在安全框内且远离面部"
+        "core_action": "enthusiastic expressive eyes, both hands opening smoothly at chest height in a clear emphatic double-palm explaining gesture (no wrist spinning, circling, or palm-flipping), staying within safe margins and away from the face",
+        "dashscope_core_action": "眼神投入充满活力，双手在胸前自然展开做清晰生动的双掌强调讲解手势，禁止转手腕、画圈或搓手，手臂保持在安全框内且远离面部",
+        "stylized_3d_core_action_en": "enthusiastic expressive eyes, both hands opening smoothly at chest height in a clear emphatic double-palm explaining gesture (no wrist spinning, circling, or palm-flipping), staying within safe margins and away from the face",
+        "stylized_3d_core_action_zh": "眼神投入充满活力，双手在胸前自然展开做清晰生动的双掌强调讲解手势，禁止转手腕、画圈或搓手，手臂保持在安全框内且远离面部"
       },
-      "negative_prompt": "wristwatch, smartwatch, bracelet, ring, talking, open mouth, teeth, hand covering mouth, mid-clip blur, looking away, camera motion, realistic human, photorealistic skin"
+      "negative_prompt": "wristwatch, smartwatch, bracelet, ring, wrist spinning, circling, palm-flipping, talking, open mouth, teeth, hand covering mouth, mid-clip blur, looking away, camera motion, realistic human, photorealistic skin"
     },
     {
       "id": "happy",

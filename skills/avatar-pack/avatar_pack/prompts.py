@@ -429,7 +429,10 @@ def _compile_stylized_3d_video_prompt(
     if not animated_talk:
         neg_parts.insert(0, _CLOSED_LIPS_NEGATIVE_LOCK)
     else:
-        neg_parts.append("open mouth at final frame, 尾帧张嘴, 结束未闭嘴")
+        neg_parts.append(
+            "open mouth at final frame, exaggerated wide O-mouth, exaggerated teeth, grimacing, "
+            "excessive toothy grin, 尾帧张嘴, 结束未闭嘴, 大张O型嘴, 夸张龇牙, 过度露齿"
+        )
     if bg_neg_en:
         neg_parts.append(bg_neg_en)
     if bg_neg_zh:
@@ -440,14 +443,14 @@ def _compile_stylized_3d_video_prompt(
         bg_clause = bg_pos_zh if bg_pos_zh else "背景与首尾帧保持完全静止一致"
         if animated_talk:
             mouth_and_timing = (
-                f"0.40s至{talk_end}中段自然生动地卡通动嘴说话并配合手势，"
+                f"0.40s至{talk_end}中段自然生动地卡通动嘴说话并配合手势，口型自然克制（禁大张O型嘴、禁夸张龇牙或过度露齿），"
                 f"{close_start}至{close_end}平滑闭唇成友善微笑且双手回落至初始站姿，"
-                f"{close_end}至{dur_str}完全静止锁回与尾帧一致的闭唇锚点。"
+                f"{close_end}至{dur_str}自然放松回归与尾帧一致的闭唇锚点。"
             )
         else:
             mouth_and_timing = (
                 f"全程保持闭唇友善微笑（不张嘴、不说话），{close_start}前平滑回到初始站姿，"
-                f"{close_start}至{dur_str}完全静止锁回与尾帧一致的闭唇锚点。"
+                f"{close_start}至{dur_str}自然放松回归与尾帧一致的闭唇锚点。"
             )
         positive = (
             f"固定机位竖屏{resolution}，原生30fps流畅3D卡通动画，{bg_clause}。"
@@ -464,15 +467,16 @@ def _compile_stylized_3d_video_prompt(
     bg_clause_en = f" {bg_pos_en}" if bg_pos_en else " Keep the background 100% static and identical to the start/end anchor frames."
     if animated_talk:
         mouth_en = (
-            f"During 0.40s-{talk_end}, animate natural expressive 3D cartoon talking mouth movements synchronized with the gesture. "
-            f"During {close_start}-{close_end}, smoothly close the lips into a gentle friendly smile and return both arms to the exact initial standing pose. "
-            f"Hold completely still during {close_end}-{dur_str}, locked to the exact closed-lip end anchor frame."
+            f"During 0.40s-{talk_end}, animate natural expressive 3D cartoon talking mouth movements synchronized with the gesture; "
+            f"keep mouth shapes natural and restrained (no exaggerated wide O-mouth, no grimacing, no excessive teeth showing). "
+            f"During {close_start}-{close_end}, smoothly close the lips into a gentle friendly smile and return both arms naturally to the initial standing pose. "
+            f"Naturally settle during {close_end}-{dur_str} into the relaxed closed-lip end anchor pose."
         )
     else:
         mouth_en = (
             f"Keep lips gently closed in a friendly smile throughout (no talking, no open mouth). "
-            f"Finish returning smoothly to the exact initial standing pose by {close_start}, "
-            f"and hold completely still during {close_start}-{dur_str}, locked to the exact closed-lip end anchor frame."
+            f"Finish returning smoothly to the initial standing pose by {close_start}, "
+            f"and naturally settle during {close_start}-{dur_str} into the relaxed closed-lip end anchor pose."
         )
     positive = (
         f"Static locked camera, vertical {resolution} (9:16), {dur_str} smooth 30fps stylized 3D cartoon/Pixar PBR animation. "

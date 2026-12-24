@@ -514,6 +514,45 @@ def write_frames(
     return out
 
 
+WAN27_TRIM_START = 3
+WAN27_TRIM_TAIL = 1
+WAN27_TRIM_MIN_FRAMES = 24
+
+
+def resolve_auto_edge_trim(
+    nb_frames: int,
+    *,
+    video_model: str | None = None,
+    trim_start: int | None = None,
+    trim_end: int | None = None,
+    auto_edge_trim: bool = True,
+) -> tuple[int, int]:
+    """Resolve safe edge-frame trim bounds, auto-applying [3:-1] for wan2.7-i2v.
+
+    Real-world wan2.7-i2v outputs carry a ~+3.1 luma jump on frames 0..2 and the final
+    frame; trimming [3:-1] reduces seam MAD from ~3.00-3.83 down to ~0.06-0.62 when
+    `nb_frames >= 24`. Pass `auto_edge_trim=False` or explicit `trim_start`/`trim_end`
+    to override.
+    """
+    if trim_start is not None or trim_end is not None:
+        resolved_start = max(0, int(trim_start or 0))
+        if trim_end is None or int(trim_end) == 0:
+            resolved_end = 0
+        elif int(trim_end) < 0:
+            resolved_end = max(0, nb_frames + int(trim_end))
+        else:
+            resolved_end = min(nb_frames, int(trim_end))
+        return resolved_start, resolved_end
+
+    if (
+        auto_edge_trim
+        and video_model == "wan2.7-i2v"
+        and nb_frames >= WAN27_TRIM_MIN_FRAMES
+    ):
+        return WAN27_TRIM_START, nb_frames - WAN27_TRIM_TAIL
+    return 0, 0
+
+
 def normalize_video(
     src: str | Path,
     out: str | Path,
@@ -535,7 +574,19 @@ def normalize_video(
     target_fps: int | float = fps if fps is not None else native_fps
     need_fps_filter = fps is not None and not fps_matches(src_info.fps_num, src_info.fps_den, target_fps)
 
-    src_eff = (min(src_info.nb_frames, trim_end) if trim_end else src_info.nb_frames) - trim_start
+    eff_start = max(0, int(trim_start))
+    if trim_end < 0:
+        eff_end = src_info.nb_frames + int(trim_end)
+    elif trim_end > 0:
+        eff_end = min(src_info.nb_frames, int(trim_end))
+    else:
+        eff_end = 0
+    if (eff_end > 0 and eff_end - eff_start < 2) or (eff_end == 0 and src_info.nb_frames - eff_start < 2):
+        raise RuntimeFailure(
+            f"invalid trim range [{trim_start}, {trim_end}] for {src_info.nb_frames}-frame clip: {src}"
+        )
+
+    src_eff = (eff_end if eff_end else src_info.nb_frames) - eff_start
     if frames is not None:
         target_frames = frames
     elif need_fps_filter and src_info.fps > 0:
@@ -544,9 +595,9 @@ def normalize_video(
         target_frames = max(2, src_eff)
 
     filters = []
-    if trim_start or trim_end:
-        end = f":end_frame={trim_end}" if trim_end else ""
-        filters.append(f"trim=start_frame={trim_start}{end},setpts=PTS-STARTPTS")
+    if eff_start or eff_end:
+        end = f":end_frame={eff_end}" if eff_end else ""
+        filters.append(f"trim=start_frame={eff_start}{end},setpts=PTS-STARTPTS")
     if frames is not None or need_fps_filter:
         filters.append("tpad=stop_mode=clone:stop_duration=1.0")
     if need_fps_filter:
@@ -1094,4 +1145,308 @@ def check_video_tail_convergence(
         "tail_last_fg_mad": f_last,
         "tail_window_fg_mad_mean": round(float(np.mean(series)), 2),
         "tail_fg_mad_series": series,
+    }
+
+
+def _downsample_for_metrics(frames: list[np.ndarray], max_side: int = 270) -> list[np.ndarray]:
+    """Downsample frames proportionally for fast, low-memory deterministic luma/motion metrics."""
+    if not frames:
+        return []
+    h, w = frames[0].shape[:2]
+    longest = max(h, w)
+    if longest <= max_side:
+        return frames
+    scale = max_side / float(longest)
+    nw = max(1, int(round(w * scale)))
+    nh = max(1, int(round(h * scale)))
+    return [cv2.resize(f, (nw, nh), interpolation=cv2.INTER_AREA) for f in frames]
+
+
+def _detect_black_bg_fg_mask(frame: np.ndarray) -> np.ndarray | None:
+    """Return foreground mask when frame has a significant pure-black backdrop, else None."""
+    max_c = frame.max(axis=2)
+    if float((max_c <= 10).mean()) <= 0.05:
+        return None
+    fg = max_c > 15
+    if float(fg.mean()) < 0.01:
+        return None
+    return fg
+
+
+def check_video_black_frames(
+    video_path: str | Path,
+    *,
+    frames: list[np.ndarray] | None = None,
+    dead_mean_threshold: float = 3.0,
+    dead_p99_threshold: float = 10.0,
+    flash_luma_ratio: float = 0.35,
+    min_ref_luma_for_flash: float = 20.0,
+) -> dict:
+    """Detect dead black frames (FAIL) and sudden dark flashes (WARN) without flagging pure-black backdrops.
+
+    Pure-black (`#000000`) hologram portraits remain valid as long as foreground/p99 luminance
+    stays well above zero.
+    """
+    decoded = _downsample_for_metrics(frames if frames is not None else _load_video_frames_cv2(video_path))
+    total = len(decoded)
+    if total < 2:
+        return {"status": "SKIPPED", "reason": "unreadable_or_too_few_frames", "frame_count": total}
+
+    fg_ref = _detect_black_bg_fg_mask(decoded[0])
+    has_black_bg = fg_ref is not None
+
+    frame_means: list[float] = []
+    fg_means: list[float] = []
+    p99s: list[float] = []
+    for frame in decoded:
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY).astype(np.float32)
+        mean_val = float(gray.mean())
+        frame_means.append(mean_val)
+        fg_means.append(float(gray[fg_ref].mean()) if fg_ref is not None else mean_val)
+        p99s.append(float(np.percentile(gray, 99)))
+
+    ref_luma = float(np.median(fg_means))
+    black_indices: list[int] = []
+    dark_flash_indices: list[int] = []
+    for idx in range(total):
+        if frame_means[idx] < dead_mean_threshold and p99s[idx] < dead_p99_threshold:
+            black_indices.append(idx)
+        elif ref_luma >= min_ref_luma_for_flash and fg_means[idx] < ref_luma * flash_luma_ratio:
+            dark_flash_indices.append(idx)
+
+    if black_indices:
+        status = "FAIL"
+    elif dark_flash_indices:
+        status = "WARN"
+    else:
+        status = "PASS"
+
+    return {
+        "status": status,
+        "frame_count": total,
+        "has_black_bg": has_black_bg,
+        "ref_luma": round(ref_luma, 2),
+        "min_frame_luma": round(min(frame_means), 2),
+        "min_fg_luma": round(min(fg_means), 2),
+        "min_frame_p99": round(min(p99s), 2),
+        "black_frame_count": len(black_indices),
+        "black_frame_indices": black_indices[:20],
+        "dark_flash_count": len(dark_flash_indices),
+        "dark_flash_indices": dark_flash_indices[:20],
+    }
+
+
+def check_video_boundary_speed(
+    video_path: str | Path,
+    *,
+    frames: list[np.ndarray] | None = None,
+    boundary_window: int = 5,
+    warn_abs_spd: float = 18.0,
+    warn_rel_abs_floor: float = 8.0,
+    warn_rel_ratio: float = 4.0,
+) -> dict:
+    """Measure head/tail frame-to-frame motion speed to warn on whip-pan or abrupt boundary jumps."""
+    decoded = _downsample_for_metrics(frames if frames is not None else _load_video_frames_cv2(video_path))
+    total = len(decoded)
+    if total < 4:
+        return {"status": "SKIPPED", "reason": "unreadable_or_too_few_frames", "frame_count": total}
+
+    fg = _detect_black_bg_fg_mask(decoded[0])
+    arr = [f[fg].astype(np.float32) if fg is not None else f.astype(np.float32) for f in decoded]
+    speeds = [float(np.abs(arr[i + 1] - arr[i]).mean()) for i in range(total - 1)]
+
+    win = max(1, min(boundary_window, len(speeds) // 4 or 1))
+    head_max = max(speeds[:win])
+    tail_max = max(speeds[-win:])
+    mid_slice = speeds[win : len(speeds) - win] if len(speeds) > 2 * win else speeds
+    mid_med = float(np.median(mid_slice))
+    denom = max(mid_med, 1.0)
+    head_ratio = head_max / denom
+    tail_ratio = tail_max / denom
+
+    warn_reasons: list[str] = []
+    if head_max > warn_abs_spd or (head_max > warn_rel_abs_floor and head_ratio > warn_rel_ratio):
+        warn_reasons.append("head_speed_spike")
+    if tail_max > warn_abs_spd or (tail_max > warn_rel_abs_floor and tail_ratio > warn_rel_ratio):
+        warn_reasons.append("tail_speed_spike")
+
+    return {
+        "status": "WARN" if warn_reasons else "PASS",
+        "frame_count": total,
+        "boundary_window": win,
+        "head_max_spd": round(head_max, 2),
+        "tail_max_spd": round(tail_max, 2),
+        "mid_median_spd": round(mid_med, 2),
+        "head_ratio": round(head_ratio, 2),
+        "tail_ratio": round(tail_ratio, 2),
+        "warn_reasons": warn_reasons,
+    }
+
+
+def check_video_loop_and_freeze(
+    video_path: str | Path,
+    *,
+    frames: list[np.ndarray] | None = None,
+    state: str | None = None,
+    ping_pong_min_peak_mad: float = 3.0,
+    ping_pong_max_sym_mad: float = 1.5,
+    ping_pong_max_sym_ratio: float = 0.12,
+    frozen_step_threshold: float = 0.15,
+    warn_frozen_ratio: float = 0.85,
+) -> dict:
+    """Detect reverse ping-pong symmetry (`rev_sym_mad`) and stuck/frozen frames (`frozen_ratio`).
+
+    Heuristic checks emit `WARN` only so legitimate subtle idle loops are never hard-failed.
+    """
+    decoded = _downsample_for_metrics(frames if frames is not None else _load_video_frames_cv2(video_path))
+    total = len(decoded)
+    if total < 6:
+        return {"status": "SKIPPED", "reason": "unreadable_or_too_few_frames", "frame_count": total}
+
+    fg = _detect_black_bg_fg_mask(decoded[0])
+    arr = [f[fg].astype(np.float32) if fg is not None else f.astype(np.float32) for f in decoded]
+    f0 = arr[0]
+
+    half = total // 2
+    sym_diffs = [float(np.abs(arr[i] - arr[total - 1 - i]).mean()) for i in range(half)]
+    rev_sym_mad = float(np.mean(sym_diffs))
+
+    peak_from_f0 = max(float(np.abs(cur - f0).mean()) for cur in arr)
+    speeds = [float(np.abs(arr[i + 1] - arr[i]).mean()) for i in range(total - 1)]
+    frozen_ratio = float(np.mean([s < frozen_step_threshold for s in speeds])) if speeds else 0.0
+
+    rev_sym_ratio = rev_sym_mad / max(peak_from_f0, 1.0)
+    is_ping_pong = (
+        peak_from_f0 >= ping_pong_min_peak_mad
+        and rev_sym_mad <= ping_pong_max_sym_mad
+        and rev_sym_ratio <= ping_pong_max_sym_ratio
+    )
+    is_idle = state == "idle"
+    is_frozen = (not is_idle) and frozen_ratio >= warn_frozen_ratio
+
+    warn_reasons: list[str] = []
+    if is_ping_pong:
+        warn_reasons.append("ping_pong_reverse_symmetry")
+    if is_frozen:
+        warn_reasons.append("high_frozen_frame_ratio")
+
+    return {
+        "status": "WARN" if warn_reasons else "PASS",
+        "frame_count": total,
+        "rev_sym_mad": round(rev_sym_mad, 3),
+        "peak_from_f0_mad": round(peak_from_f0, 2),
+        "rev_sym_ratio": round(rev_sym_ratio, 3),
+        "frozen_ratio": round(frozen_ratio, 3),
+        "is_ping_pong_suspect": is_ping_pong,
+        "is_frozen_suspect": is_frozen,
+        "warn_reasons": warn_reasons,
+    }
+
+
+def check_animated_talk_mouth_window(
+    video_path: str | Path,
+    *,
+    frames: list[np.ndarray] | None = None,
+    avatar_style: str = "realistic",
+    lip_mode: str = "auto",
+    state: str | None = None,
+    face_bbox: tuple[int, int, int, int] | None = None,
+    mouth_roi: tuple[int, int, int, int] | None = None,
+    silent_states: frozenset[str] = frozenset({"idle", "thinking"}),
+    min_active_delta: float = 1.5,
+    active_peak_fraction: float = 0.20,
+    warn_trailing_still_ratio: float = 0.35,
+) -> dict:
+    """Detect the active mouth-motion window `[active_start, active_end]` for `animated_talk` clips.
+
+    Reusable by 3D speaking loop scripts to avoid trailing closed-lip stillness while TTS plays.
+    Cleanly returns `SKIPPED` for `closed_lips`, silent states, unreadable/mock clips, or when
+    no face/mouth ROI is available.
+    """
+    effective_lip_mode = (
+        ("animated_talk" if avatar_style == "stylized_3d" else "closed_lips")
+        if lip_mode == "auto"
+        else lip_mode
+    )
+    if effective_lip_mode != "animated_talk":
+        return {
+            "status": "SKIPPED",
+            "reason": "closed_lips_mode",
+            "avatar_style": avatar_style,
+            "lip_mode": effective_lip_mode,
+        }
+    if state in silent_states:
+        return {
+            "status": "SKIPPED",
+            "reason": "silent_state",
+            "state": state,
+            "avatar_style": avatar_style,
+            "lip_mode": effective_lip_mode,
+        }
+
+    decoded = frames if frames is not None else _load_video_frames_cv2(video_path)
+    total = len(decoded)
+    if total < 4:
+        return {"status": "SKIPPED", "reason": "unreadable_or_too_few_frames", "frame_count": total}
+
+    h, w = decoded[0].shape[:2]
+    if mouth_roi is not None:
+        mx0, my0, mx1, my1 = mouth_roi
+    else:
+        fb = face_bbox if face_bbox is not None else _detect_primary_face_cv2(decoded[0])
+        if fb is None:
+            return {"status": "SKIPPED", "reason": "no_face_detected", "frame_count": total}
+        fx, fy, fw, fh = fb
+        mx0 = fx + int(0.25 * fw)
+        my0 = fy + int(0.60 * fh)
+        mx1 = fx + int(0.75 * fw)
+        my1 = fy + int(0.90 * fh)
+
+    mx0, my0 = max(0, int(mx0)), max(0, int(my0))
+    mx1, my1 = min(w, int(mx1)), min(h, int(my1))
+    if (mx1 - mx0) < 8 or (my1 - my0) < 6:
+        return {"status": "SKIPPED", "reason": "mouth_roi_too_small", "frame_count": total}
+
+    rois = [
+        cv2.cvtColor(f[my0:my1, mx0:mx1], cv2.COLOR_BGR2GRAY).astype(np.float32)
+        for f in decoded
+    ]
+    ref = rois[0]
+    deltas = [float(np.abs(r - ref).mean()) for r in rois]
+    peak_delta = max(deltas) if deltas else 0.0
+    threshold = max(min_active_delta, active_peak_fraction * peak_delta)
+    active_indices = [idx for idx, val in enumerate(deltas) if val >= threshold]
+
+    if not active_indices:
+        return {
+            "status": "WARN",
+            "reason": "no_active_mouth_motion_detected",
+            "frame_count": total,
+            "mouth_roi": [mx0, my0, mx1, my1],
+            "peak_mouth_delta": round(peak_delta, 2),
+            "threshold": round(threshold, 2),
+            "active_start": None,
+            "active_end": None,
+            "active_frame_count": 0,
+            "trailing_still_frames": total,
+            "trailing_still_ratio": 1.0,
+        }
+
+    active_start = active_indices[0]
+    active_end = active_indices[-1]
+    trailing_still_frames = (total - 1) - active_end
+    trailing_still_ratio = trailing_still_frames / float(total)
+    status = "WARN" if trailing_still_ratio > warn_trailing_still_ratio else "PASS"
+    return {
+        "status": status,
+        "reason": "trailing_closed_lips_detected" if status == "WARN" else "active_mouth_window_ok",
+        "frame_count": total,
+        "mouth_roi": [mx0, my0, mx1, my1],
+        "peak_mouth_delta": round(peak_delta, 2),
+        "threshold": round(threshold, 2),
+        "active_start": int(active_start),
+        "active_end": int(active_end),
+        "active_frame_count": len(active_indices),
+        "trailing_still_frames": int(trailing_still_frames),
+        "trailing_still_ratio": round(trailing_still_ratio, 3),
     }

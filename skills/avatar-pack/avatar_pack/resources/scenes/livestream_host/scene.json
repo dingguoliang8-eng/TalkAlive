@@ -20,8 +20,8 @@
     "custom_background"
   ],
   "default_pose": "natural_hands",
-  "negative_prompt": "混入图2五官，混入图2性别，混入图2发型，混入图2衣服，换脸，串脸，串衣；手挡嘴唇，手挡下巴，手持实物道具，拿手机，拿商品，低头看左下角，眼神偏离镜头，张嘴，露齿；底边裁切手部，多余手指，手表，手链，错字，裁头，水印",
-  "negative_prompt_light_bg": "混入图2五官，混入图2性别，混入图2发型，混入图2衣服，换脸，串脸，串衣；手挡嘴唇，手挡下巴，手持实物道具，拿手机，拿商品，低头看左下角，眼神偏离镜头，张嘴，露齿；底边裁切手部，多余手指，手表，手链，错字，裁头，水印",
+  "negative_prompt": "混入图2五官，混入图2性别，混入图2发型，混入图2衣服，换脸，串脸，串衣；手挡嘴唇，手挡下巴，手持实物道具，拿手机，拿商品，低头看左下角，眼神偏离镜头，张嘴，露齿，转手腕，画圈，搓手；底边裁切手部，多余手指，手表，手链，错字，裁头，水印",
+  "negative_prompt_light_bg": "混入图2五官，混入图2性别，混入图2发型，混入图2衣服，换脸，串脸，串衣；手挡嘴唇，手挡下巴，手持实物道具，拿手机，拿商品，低头看左下角，眼神偏离镜头，张嘴，露齿，转手腕，画圈，搓手；底边裁切手部，多余手指，手表，手链，错字，裁头，水印",
   "poses": {
     "natural_hands": {
       "id": "natural_hands",
@@ -101,10 +101,10 @@
       "aliases": ["pitch", "explain"],
       "image_prompt": "Same exact person, outfit, and static livestream background as the anchor. Natural open-palm hand gesture at lower-chest height, palms relaxed, direct eye contact, lips gently sealed in a closed-mouth smile, no visible teeth.",
       "video_prompt_5seg": {
-        "core_action": "Perform a natural, confident open-palm gesture with relaxed hands at lower-chest height while keeping lips sealed in a closed-mouth smile (no visible teeth) and maintaining steady direct eye contact, then smoothly return hands to anchor pose.",
-        "dashscope_core_action": "双手在胸下腹前做自然自信的开掌示意手势，全程双唇紧闭微笑、嘴部保持静止，眼神稳稳直视镜头，手部远离面部，随后平滑回到初始站姿"
+        "core_action": "Perform a natural, confident open-palm gesture with relaxed hands at lower-chest height (no wrist spinning, circling, or palm-flipping) while keeping lips sealed in a closed-mouth smile (no visible teeth) and maintaining steady direct eye contact, then smoothly return hands to anchor pose.",
+        "dashscope_core_action": "双手在胸下腹前做自然自信的开掌示意手势，禁止转手腕、画圈或搓手，全程双唇紧闭微笑、嘴部保持静止，眼神稳稳直视镜头，手部远离面部，随后平滑回到初始站姿"
       },
-      "negative_prompt": "open mouth, talking, teeth, hand covering mouth or chin, holding props, camera movement"
+      "negative_prompt": "open mouth, talking, teeth, wrist spinning, circling, palm-flipping, hand covering mouth or chin, holding props, camera movement"
     },
     {
       "id": "pitch_b",
@@ -119,10 +119,10 @@
       "aliases": [],
       "image_prompt": "Same exact person, outfit, and static livestream background as the anchor. One hand raised gently to mid-chest in an emphasizing beat gesture, direct eye contact, lips gently sealed in a closed-mouth smile, no visible teeth.",
       "video_prompt_5seg": {
-        "core_action": "Lift one hand smoothly to mid-chest height in a crisp emphasizing beat gesture with a subtle affirming nod to highlight key selling points, keeping hand well below chin, then return to anchor pose.",
-        "dashscope_core_action": "单手平滑抬至胸口高度做利落的重点强调手势并配合轻微点头，手部严格低于下巴，随后平滑回到初始站姿"
+        "core_action": "Lift one hand smoothly to mid-chest height in a crisp emphasizing beat gesture (no wrist spinning, circling, or palm-flipping) with a subtle affirming nod to highlight key selling points, keeping hand well below chin, then return to anchor pose.",
+        "dashscope_core_action": "单手平滑抬至胸口高度做利落的重点强调手势并配合轻微点头，禁止转手腕、画圈或搓手，手部严格低于下巴，随后平滑回到初始站姿"
       },
-      "negative_prompt": "open mouth, talking, teeth, hand covering mouth or chin, holding props, camera movement"
+      "negative_prompt": "open mouth, talking, teeth, wrist spinning, circling, palm-flipping, hand covering mouth or chin, holding props, camera movement"
     },
     {
       "id": "point_cart",
@@ -155,10 +155,10 @@
       "aliases": ["display", "present"],
       "image_prompt": "Same exact person, outfit, and static livestream background as the anchor. Both open empty hands held gracefully at lower-chest height in a presenting/cradling showcase gesture, holding zero physical objects or props, direct eye contact, lips gently closed.",
       "video_prompt_5seg": {
-        "core_action": "Between 0.3s and 2.6s, raise both empty open hands with clearly visible large-amplitude motion to lower-chest height and hold the peak briefly in a graceful imaginary showcase cradling gesture (strictly empty hands, holding NO physical object, box, bottle, or phone), keeping hands well below chin and gaze locked on camera, then smoothly return to anchor pose.",
-        "dashscope_core_action": "0.3s-2.6s内双手大幅度明显抬起至胸前下方自然张开，做优雅的虚托展示手势并在峰值位置短暂停留，手中严禁出现任何实物道具或商品，手部远离下巴，眼神直视镜头，双唇紧闭，随后平滑回到初始站姿"
+        "core_action": "Between 0.3s and 2.6s, raise both empty open hands with clearly visible large-amplitude motion to lower-chest height and hold the peak briefly in a graceful imaginary showcase cradling gesture (strictly empty hands, holding NO physical object, box, bottle, or phone; no wrist spinning, circling, or palm-flipping), keeping hands well below chin and gaze locked on camera, then smoothly return to anchor pose.",
+        "dashscope_core_action": "0.3s-2.6s内双手大幅度明显抬起至胸前下方自然张开，做优雅的虚托展示手势并在峰值位置短暂停留，禁止转手腕、画圈或搓手，手中严禁出现任何实物道具或商品，手部远离下巴，眼神直视镜头，双唇紧闭，随后平滑回到初始站姿"
       },
-      "negative_prompt": "holding object, holding product, holding bottle, holding box, holding phone, physical prop, open mouth, talking, teeth, hand covering chin"
+      "negative_prompt": "holding object, holding product, holding bottle, holding box, holding phone, physical prop, wrist spinning, circling, palm-flipping, open mouth, talking, teeth, hand covering chin"
     },
     {
       "id": "heart",

@@ -10,7 +10,12 @@ from .media import DEFAULT_CRF, format_fps_ratio, normalize_fps_value, read_fram
 
 
 DEFAULT_BLEND_FRAMES = 3
+# Note: For clips that have already naturally returned to the anchor pose, callers may pass
+# blend_frames=10 (seam_lock_frames=10) for a softer transition. Never force mid-raise or
+# unreturned gestures into a 0.4s tail blend.
 DEFAULT_MAX_COLOR_SHIFT = 12.0
+DEFAULT_MOTION_GATE_LOW_DIFF = 8.0
+DEFAULT_MOTION_GATE_HIGH_DIFF = 28.0
 
 
 def _foreground_mask(image: np.ndarray, *, bg_threshold: int = 15) -> np.ndarray | None:
@@ -107,6 +112,39 @@ def _effective_alpha(base_alpha: float, frame: np.ndarray, anchor_f: np.ndarray,
     return float(base_alpha * damp)
 
 
+def _pixel_motion_gated_alpha(
+    base_alpha: float,
+    frame: np.ndarray,
+    anchor_f: np.ndarray,
+    *,
+    has_black_bg: bool,
+    low_diff: float = DEFAULT_MOTION_GATE_LOW_DIFF,
+    high_diff: float = DEFAULT_MOTION_GATE_HIGH_DIFF,
+) -> np.ndarray | None:
+    """Compute a per-pixel motion-gated blend alpha map `(H, W, 1)`.
+
+    Prevents double-limb ghosting on non-black backgrounds where a large static backdrop
+    pulls the global frame MAD down even while an arm has not returned to the anchor pose.
+    Static/converged pixels (`diff <= low_diff`) receive full `base_alpha`; unreturned
+    moving pixels (`diff >= high_diff`) are damped to `0.0` while pure-black backdrop
+    protection continues to guard `#000000` pixels from brightness lift.
+    """
+    if base_alpha <= 0.0:
+        return None
+    if base_alpha >= 1.0:
+        return np.ones((*frame.shape[:2], 1), dtype=np.float32)
+    diff = np.abs(frame.astype(np.float32) - anchor_f).mean(axis=2)
+    span = max(1e-3, high_diff - low_diff)
+    t = np.clip((diff - low_diff) / span, 0.0, 1.0)
+    smooth = t * t * (3.0 - 2.0 * t)
+    damp = 1.0 - smooth
+    alpha_map = (float(base_alpha) * damp)[:, :, None]
+    if has_black_bg:
+        protect = _dark_bg_protect_weight(frame, has_black_bg=True)
+        alpha_map = alpha_map * protect
+    return alpha_map
+
+
 def seamlock_frames(
     frames: list[np.ndarray],
     anchor: np.ndarray,
@@ -124,6 +162,7 @@ def seamlock_frames(
     k = min(blend_frames, n // 2)
     weights = cosine_weights(k)
     fg_mask = _foreground_mask(anchor)
+    has_black_bg = fg_mask is not None
     out = _align_endpoint_color(
         frames,
         anchor,
@@ -132,18 +171,22 @@ def seamlock_frames(
     )
     anchor_f = anchor.astype(np.float32)
     for i, base_alpha in enumerate(weights):
-        a_head = _effective_alpha(float(base_alpha), out[i], anchor_f, fg_mask)
-        if a_head > 0.0:
+        alpha_head = _pixel_motion_gated_alpha(
+            float(base_alpha), out[i], anchor_f, has_black_bg=has_black_bg
+        )
+        if alpha_head is not None:
             out[i] = (
-                (a_head * anchor_f + (1.0 - a_head) * out[i].astype(np.float32))
+                (alpha_head * anchor_f + (1.0 - alpha_head) * out[i].astype(np.float32))
                 .clip(0, 255)
                 .astype(np.uint8)
             )
         j = n - 1 - i
-        a_tail = _effective_alpha(float(base_alpha), out[j], anchor_f, fg_mask)
-        if a_tail > 0.0:
+        alpha_tail = _pixel_motion_gated_alpha(
+            float(base_alpha), out[j], anchor_f, has_black_bg=has_black_bg
+        )
+        if alpha_tail is not None:
             out[j] = (
-                (a_tail * anchor_f + (1.0 - a_tail) * out[j].astype(np.float32))
+                (alpha_tail * anchor_f + (1.0 - alpha_tail) * out[j].astype(np.float32))
                 .clip(0, 255)
                 .astype(np.uint8)
             )

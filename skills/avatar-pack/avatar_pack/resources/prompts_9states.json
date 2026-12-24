@@ -141,13 +141,13 @@
         "camera_lock": "Native 1080x1920 (9:16) static locked-off camera, 4.00s at 24fps. Maintain crisp facial sharpness across all frames.",
         "identity_environment_lock": "Appearance whitelist: exact face, hairstyle, fixed outfit fabric/collar, fixed standing position, bare wrists, direct eye contact into camera throughout, and static background. Accessory blacklist: zero wristwatch, bracelet, ring, or added accessories.",
         "start_end_loop_constraint": "Hard start-end frame lock on common_anchor.png: naturally return shoulders, head, and both hands to exact anchor pose by 3.50s-4.00s.",
-        "dashscope_core_action": "眼神沉稳专注，双手在胸腹下方自然轻幅舒展做从容示意手势，手腕裸露，重心轻微放松调整，随后顺滑收回",
-        "core_action": "Natural subtle brow and eye engagement with gentle open-palm conversational hand motion at lower chest level (bare wrists) and relaxed weight shift, returning cleanly to neutral anchor with direct eye contact and sealed lips.",
-        "strict_negative_constraints": "No wristwatch or bracelet, no talking, no open mouth, no teeth, no hand near face, no mid-clip blur, no looking away.",
-        "stylized_3d_core_action_zh": "眼神生动专注，双手在胸腹前自然舒展做轻快友好的讲解示意手势，手臂动作圆润不触碰画幅边缘",
-        "stylized_3d_core_action_en": "engaged lively eyes, both hands gesturing smoothly and naturally in front of the chest/torso as if warmly explaining, arms staying comfortably inside the safe frame margins"
+        "dashscope_core_action": "眼神沉稳专注，双手在胸腹下方自然轻幅舒展做从容示意手势，手腕裸露，禁止转手腕、画圈或搓手，重心轻微放松调整，随后顺滑收回",
+        "core_action": "Natural subtle brow and eye engagement with gentle open-palm conversational hand motion at lower chest level (bare wrists; no wrist spinning, circling, or palm-flipping) and relaxed weight shift, returning cleanly to neutral anchor with direct eye contact and sealed lips.",
+        "strict_negative_constraints": "No wristwatch or bracelet, no wrist spinning, circling, or palm-flipping, no talking, no open mouth, no teeth, no hand near face, no mid-clip blur, no looking away.",
+        "stylized_3d_core_action_zh": "眼神生动专注，双手在胸腹前自然舒展做轻快友好的讲解示意手势，禁止转手腕、画圈或搓手，手臂动作圆润不触碰画幅边缘",
+        "stylized_3d_core_action_en": "engaged lively eyes, both hands gesturing smoothly and naturally in front of the chest/torso as if warmly explaining (no wrist spinning, circling, or palm-flipping), arms staying comfortably inside the safe frame margins"
       },
-      "negative_prompt": "wristwatch, smartwatch, bracelet, ring, talking, open mouth, teeth, hand near face, mid-clip blur, looking away, camera motion"
+      "negative_prompt": "wristwatch, smartwatch, bracelet, ring, wrist spinning, circling, palm-flipping, talking, open mouth, teeth, hand near face, mid-clip blur, looking away, camera motion"
     },
     {
       "id": "explain_left",
@@ -189,13 +189,13 @@
         "camera_lock": "Native 1080x1920 (9:16) static locked-off camera, 4.00s at 24fps. Maintain crisp facial sharpness across all frames.",
         "identity_environment_lock": "Appearance whitelist: exact face, hairstyle, fixed outfit fabric/collar, fixed standing position, bare wrists, direct eye contact into camera throughout, and static background. Accessory blacklist: zero wristwatch, bracelet, ring, or added accessories.",
         "start_end_loop_constraint": "Hard start-end frame lock on common_anchor.png: naturally return both hands, shoulders, and head to exact anchor pose before the final frames.",
-        "dashscope_core_action": "眼神投入有神，双手在胸前高度自然展开做沉稳有力的双掌强调示意手势，手腕裸露并远离面部，随后顺滑收回",
-        "core_action": "Engaged expressive eyes and poised two-hand open presenting gesture at chest height with bare wrists emphasizing a key point while maintaining direct eye contact, then smoothly returning to neutral anchor with sealed lips throughout.",
-        "strict_negative_constraints": "No wristwatch or bracelet, no talking, no open mouth, no teeth, hands clear of mouth/chin/eyes, no mid-clip blur, no looking away.",
-        "stylized_3d_core_action_zh": "眼神投入充满活力，双手在胸前自然展开做清晰生动的双掌强调讲解手势，手臂保持在安全框内且远离面部",
-        "stylized_3d_core_action_en": "enthusiastic expressive eyes, both hands opening smoothly at chest height in a clear emphatic double-palm explaining gesture, staying within safe margins and away from the face"
+        "dashscope_core_action": "眼神投入有神，双手在胸前高度自然展开做沉稳有力的双掌强调示意手势，手腕裸露并远离面部，禁止转手腕、画圈或搓手，随后顺滑收回",
+        "core_action": "Engaged expressive eyes and poised two-hand open presenting gesture at chest height with bare wrists (no wrist spinning, circling, or palm-flipping) emphasizing a key point while maintaining direct eye contact, then smoothly returning to neutral anchor with sealed lips throughout.",
+        "strict_negative_constraints": "No wristwatch or bracelet, no wrist spinning, circling, or palm-flipping, no talking, no open mouth, no teeth, hands clear of mouth/chin/eyes, no mid-clip blur, no looking away.",
+        "stylized_3d_core_action_zh": "眼神投入充满活力，双手在胸前自然展开做清晰生动的双掌强调讲解手势，禁止转手腕、画圈或搓手，手臂保持在安全框内且远离面部",
+        "stylized_3d_core_action_en": "enthusiastic expressive eyes, both hands opening smoothly at chest height in a clear emphatic double-palm explaining gesture (no wrist spinning, circling, or palm-flipping), staying within safe margins and away from the face"
       },
-      "negative_prompt": "wristwatch, smartwatch, bracelet, ring, talking, open mouth, teeth, hand covering mouth, mid-clip blur, looking away, camera motion"
+      "negative_prompt": "wristwatch, smartwatch, bracelet, ring, wrist spinning, circling, palm-flipping, talking, open mouth, teeth, hand covering mouth, mid-clip blur, looking away, camera motion"
     },
     {
       "id": "happy",

@@ -7,6 +7,10 @@ from typing import Any
 
 from .errors import InputError
 from .media import (
+    check_animated_talk_mouth_window,
+    check_video_black_frames,
+    check_video_boundary_speed,
+    check_video_loop_and_freeze,
     check_video_mouth_closure,
     check_video_tail_convergence,
     concat_copy,
@@ -317,6 +321,9 @@ def verify_pack(
     per_state: dict[str, dict[str, Any]] = {}
     failed_states: list[str] = []
     mouth_failed_states: list[str] = []
+    black_failed_states: list[str] = []
+    warned_states: list[str] = []
+    qa_warnings: list[str] = []
     items = []
 
     for state in resolved_states:
@@ -340,10 +347,39 @@ def verify_pack(
             else {"status": "SKIPPED", "reason": "disabled"}
         )
         tail_check = check_video_tail_convergence(clip, frames=decoded)
+        black_check = check_video_black_frames(clip, frames=decoded)
+        speed_check = check_video_boundary_speed(clip, frames=decoded)
+        loop_check = check_video_loop_and_freeze(clip, frames=decoded, state=state)
+        talk_window_check = check_animated_talk_mouth_window(
+            clip,
+            frames=decoded,
+            avatar_style=avatar_style,
+            lip_mode=lip_mode,
+            state=state,
+        )
         mouth_ok = mouth_check.get("status") != "FAIL"
         if not mouth_ok:
             mouth_failed_states.append(state)
-        passed = all(codec.values()) and mouth_ok
+        black_ok = black_check.get("status") != "FAIL"
+        if not black_ok:
+            black_failed_states.append(state)
+        state_warnings: list[str] = []
+        for check_name, check_obj in (
+            ("black_frames", black_check),
+            ("boundary_speed", speed_check),
+            ("loop_and_freeze", loop_check),
+            ("animated_talk_window", talk_window_check),
+            ("tail_convergence", tail_check),
+        ):
+            if check_obj.get("status") == "WARN":
+                msg = f"[{check_name.upper()}_WARN] state={state}"
+                state_warnings.append(msg)
+                qa_warnings.append(msg)
+        if state_warnings:
+            warned_states.append(state)
+        # Only deterministic hard failures (codec/keyframes, dead black frame, mouth_closure FAIL)
+        # flip state status to FAIL; heuristic checks remain advisory WARN.
+        passed = all(codec.values()) and mouth_ok and black_ok
         if not passed:
             failed_states.append(state)
         per_state[state] = {
@@ -357,6 +393,10 @@ def verify_pack(
             "codec": codec,
             "mouth_closure": mouth_check,
             "tail_convergence": tail_check,
+            "black_frames": black_check,
+            "boundary_speed": speed_check,
+            "loop_and_freeze": loop_check,
+            "animated_talk_window": talk_window_check,
             "status": "PASS" if passed else "FAIL",
         }
 
@@ -405,6 +445,7 @@ def verify_pack(
         **({"scene_preset": resolved_scene} if resolved_scene else {}),
         "idle_source": idle_source or "unknown",
         "warnings": report_warnings,
+        "qa_warnings": qa_warnings,
         "anchor": {"path": str(anchor_path), "sha256": sha256_file(anchor_path)},
         "media_spec": {
             "width": width,
@@ -424,6 +465,8 @@ def verify_pack(
         "states": per_state,
         "failed_states": failed_states,
         "mouth_failed_states": mouth_failed_states,
+        "black_failed_states": black_failed_states,
+        "warned_states": warned_states,
         "splice": splice_report,
         "contact_sheet": str(sheet_path) if sheet_path else None,
         "splice_preview": str(splice_path) if splice_path.is_file() else None,
@@ -437,8 +480,10 @@ def verify_pack(
         "summary": {
             "spec_ok": not failed_states,
             "mouth_closure_ok": not mouth_failed_states,
+            "black_frames_ok": not black_failed_states,
             "boundary_keyframes_ok": bool(splice_report.get("boundary_keyframes_ok")),
             "lossless_concat_ok": bool(splice_report.get("lossless_concat_ok")),
+            "qa_warning_count": len(qa_warnings),
         },
     }
     (qa_dir / "qa_report.json").write_text(

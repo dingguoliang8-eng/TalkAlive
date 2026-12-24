@@ -84,7 +84,16 @@ avatar-pack images --spec ./project.aliyun_anchor.yaml --confirm-brief
 1. **已实测验收推荐路径（`Google Omni 1.2 Flash` + `local_import`）**：使用首尾同图 `4s / 9:16` 生成含真动态 `idle` 在内的全部 9 态静音底片，直接套用 `examples/project.local_import.yaml` 完成 BT.709 归一化、`seamlock`、双门禁校验与 25fps 适配器导出；
 2. **开放扩展与实验性参考路径（`http_template` / `local_import` / 自定义 `VideoGenProvider`）**：接入任意外部开源/闭源生视频模型或自建 ComfyUI/API 网关（仓库内附带的 `Wan2.1-VACE-14B` 脚本与 `MiniMax H3` Provider 均为**实验性参考实现，待最终视觉终审验收**）。
 
-代码层只做 **100% 确定性的封装/流硬规格与无损拼接关键帧校验**（零误杀、无脆弱像素启发式规则、无第三方换脸/人脸识别权重依赖）；所有画质、身份、服饰手腕与过渡自然度体检全部交由具备视频理解能力的多模态视觉 Agent（如 Gemini）目视审片并提出返修建议。
+代码层执行 **确定性封装/流硬规格、无损拼接关键帧与分级像素门禁校验**（区分确定性硬伤 `FAIL` 与启发式预警 `WARN`，无第三方换脸/人脸识别权重依赖）；所有审美画质、身份一致性、服饰手腕自然度与最终观感仍交由具备视频理解能力的多模态视觉 Agent（如 Gemini）目视审片并提出返修建议。
+
+### 生产稳定性铁律（PR #39–#42 沉淀，强制遵守）
+
+1. **统一 `idle→idle` 自然全往返 + 无损静音**：严禁 `idle→pose` 单程插值 + `ping-pong` 逐帧倒放，也严禁在动作提示词中注入过度僵硬的定格词；统一走 `idle→idle` 自然全往返并用 `ffmpeg -c:v copy -an` 无损剥离音轨。
+2. **3D 角色口型红线**：`stylized_3d` 角色禁用 MuseTalk 等真人修口型模型，禁止句中停顿切回 `idle`（防重影）；说话阶段仅正向循环有效动嘴帧区间（可复用 `check_animated_talk_mouth_window` 检测尾段闭唇静止）。提示词中需限制夸张口型（禁大张 O 型嘴、夸张龇牙/过度露齿）。
+3. **`google_gflow` 通道提醒**：默认按 `720p` 原片上限规划，`1080p` 超分易超时；3D 角色若偏幼态比例易被服务端拒单，建议采用 25–28 岁成年比例。
+4. **`wan2.7-i2v` 默认 `[3:-1]` 亮度跳变裁边**：实测 `wan2.7-i2v` 原片首尾帧（`f0..f2` / `f_last`）自带约 `+3.1` 亮度跳变，流水线 `build` / `rebuild` 在 `video_model == "wan2.7-i2v"` 且 `nb_frames >= 24` 且未显式覆盖 trim 参数时自动执行 `[3:-1]` 裁边（可将首尾 MAD 从 `3.00–3.83` 降至 `0.06–0.62`）；可通过 `auto_edge_trim=False` 或显式 `trim_start`/`trim_end` 关闭/覆写。
+5. **多段编排与 `seamlock` 口径**：先拼接 `idle→idle` 长底片再一次性烘焙口型 / `1.0×` 原速对齐时长，严禁把半途举手片段强压进 `0.4s` 尾巴。`seamlock.py` 默认使用逐像素运动门控 + `DEFAULT_BLEND_FRAMES = 3` 防双臂重影；仅对已自然回正底片推荐 `seam_lock_frames=10`（`blend_frames=10`）获得更柔和过渡。
+6. **`SHA256SUMS` 强制含 `manifest.json`**：打包与发布统一调用 `avatar_pack.manifest.write_sha256sums` / `verify_sha256sums`，强制将 `manifest.json` 纳入 `SHA256SUMS`（防止漏写触发 CI 校验失败）。
 
 ## 生视频模型适配矩阵（已验收推荐 vs 实验性/社区可扩展生态）
 
@@ -212,21 +221,22 @@ avatar-pack anchor-prompt --spec ./skills/avatar-pack/examples/project.http_temp
 
 > **构图与 `precheck` 源图自检**：在生成前请先执行 `avatar-pack precheck <photo.png> --mode photo`（纯本地零新增权重），核查 **9:16 竖屏比例**、**最低分辨率（`>= 720×1280`，推荐 `1080×1920`）**，并严格遵循**半身/胸像中近景构图**（1080×1920 下人脸框尽量 `>= 384px`、直视镜头、闭唇无露齿、裸手腕无饰品；切勿喂远景全身小脸照，否则后续 MuseTalk 实时口型推理会大幅上采样导致嘴部发糊与动作僵硬）。
 
-## 二、极简代码硬规格校验（`verify.py`）
+## 二、确定性硬规格与分级质量门禁（`verify.py`）
 
-代码层只校验 **100% 确定性、零误杀** 的工程硬指标，并产出供视觉 Agent 审片的拼接预览：
+代码层将 **确定性硬伤 `FAIL`** 与 **启发式预警 `WARN`** 严格分离，全部结构化写入 `qa/qa_report.json` 并产出拼接预览供视觉 Agent 审片：
 
 | 校验项 | 母带 (`qa/qa_report.json`) | 25fps LiveTalking 适配器 (`qa/adapter_report.json`) |
 | :--- | :--- | :--- |
 | 分辨率 / 帧率 / 帧数与时长 | 默认 `1080x1920`（`realistic` 默认 `24/1` / `96` 帧，`stylized_3d` 默认 `30/1` / `120` 帧）；**不限总帧数与原生帧率**（支持 `4n+1` 如 `73` 帧、任意正数 FPS 如 `24/25/30/48/50/60`、长片 `>5s` 及 `frames: null` 变长，按 `manifest` 或实测流一致 FPS 核验） | 仅 LiveTalking 修嘴后端按需转 `25/1`（**受 50Hz 音频特征每 2 帧对齐 1 视频帧的时钟约束，而非 GPU 算力瓶颈**）；**不限总帧数**，按每条母带自身实际 `nb_frames` 与 `master_fps` 逐条计算 `round(nb_frames * 25 / master_fps)`（如 `96@24 -> 100`, `240@30 -> 200`），支持各动作变长 |
 | 编码与封装规范 | H.264 High, `yuv420p`, `bt709`, `-bf 0`, 无音轨, `faststart` (`moov` 在 `mdat` 之前) | H.264, `yuv420p`, `-bf 0`, 无音轨 |
 | 关键帧与无损直拼 | 每态仅首尾双 I 帧 (`[0, N-1]`)；12 段 `ffmpeg -c copy` 无损直拼按定长或各段真实 `nb_frames` 累加计算精确总帧数与边界偏移 `boundaries`，校验每个切点边界均为关键帧（兼容 `ffprobe 4.4.2` SEI 输出） | 同左（`adapter_splice_verify.mp4` 同样按各段累加偏移校验总帧数与边界关键帧），且路由覆盖全 9 态、`worker_model` 与目标引擎一致 |
+| 分级像素与运动门禁 | **`FAIL` 硬门禁**：真黑屏死帧（`black_frames`，按前景/p99 亮度区分 `hologram_pure_black` 黑底合法场景）与真人 `mouth_closure` 张口/露齿。**`WARN` 预警（不阻断合格成片）**：闪暗帧、`tail_convergence` 尾收敛、`boundary_speed`（`head_max_spd`/`tail_max_spd` 首尾甩镜）、`loop_and_freeze`（`rev_sym_mad` 防 `ping-pong` 倒放 / `frozen_ratio` 防冻帧）、`animated_talk_window`（`animated_talk` 有效动嘴区间；`closed_lips` / 静音态 / 无脸短片自动 `SKIPPED`） | — |
 | 审片产物输出 | 输出 `qa/splice_verify.mp4`（12 段拼接预览）与 `qa/seam_contact_sheet.png`（9 态中帧总览），并在 `qa_report.json` 的 `visual_review_targets` 列出锚点图、拼接预览与全部单态路径 | — |
 | **烘焙硬闸门 (`bake`)** | 强制校验两份报告均为 `PASS` + 引擎路由一致 + **所有母片与 25fps 片段 `sha256` 未篡改**；任一项不满足立即拒绝（退出码 `2`） | 同左 |
 
 ## 三、视觉 Agent 审片与返修确认
 
-在代码层 `verify` 通过后，**必须**将 `visual_review_targets` 中的 **定妆锚点图（`anchors/common_anchor.png`）+ 单态视频 / 12 段拼接预览（`qa/splice_verify.mp4`）** 直接提交给具备原生视频理解能力的多模态视觉 Agent（如 Gemini）目视体检，不再依赖任何脆弱的 OpenCV 像素阈值。
+在代码层 `verify` 通过后，**必须**将 `visual_review_targets` 中的 **定妆锚点图（`anchors/common_anchor.png`）+ 单态视频 / 12 段拼接预览（`qa/splice_verify.mp4`）** 直接提交给具备原生视频理解能力的多模态视觉 Agent（如 Gemini）目视体检，作为对确定性/预警像素指标的最终审美复核。
 
 ### 开放式审片清单（4 大维度）
 1. **身份与全程清晰度**：人脸五官与锚点图一致，无变脸、无中段发糊或“清晰→发糊→清晰”闪烁；
