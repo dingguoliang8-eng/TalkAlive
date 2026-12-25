@@ -281,18 +281,35 @@ def state_video_prompt(prompts: dict, state: str) -> str:
     return _sanitize(value or "").strip()
 
 
-def state_negative_prompt(prompts: dict, state: str) -> str:
+def state_negative_prompt(prompts: dict, state: str, *, include_strict: bool = True) -> str:
     item = prompts["states"][state]
     neg_parts: list[str] = []
     base_neg = str(item.get("negative_prompt") or "").strip()
     if base_neg:
         neg_parts.append(base_neg)
-    vp = item.get("video_prompt_5seg")
-    if isinstance(vp, dict):
-        strict_neg = str(vp.get("strict_negative_constraints") or "").strip()
-        if strict_neg:
-            neg_parts.append(strict_neg)
+    if include_strict:
+        vp = item.get("video_prompt_5seg")
+        if isinstance(vp, dict):
+            strict_neg = str(vp.get("strict_negative_constraints") or "").strip()
+            if strict_neg:
+                neg_parts.append(strict_neg)
     return _sanitize("; ".join(neg_parts)).strip()
+
+
+def _dedupe_negative_prompt(neg: str, *, strip_cjk: bool = False) -> str:
+    seen: set[str] = set()
+    tokens: list[str] = []
+    for raw in re.split(r"[,;]+", neg):
+        tok = raw.strip()
+        if not tok:
+            continue
+        if strip_cjk and re.search(r"[\u4e00-\u9fff]", tok):
+            continue
+        key = tok.lower()
+        if key not in seen:
+            seen.add(key)
+            tokens.append(tok)
+    return ", ".join(tokens)
 
 
 def _render_runtime_placeholders(text: str, *, duration_s: int, resolution: str) -> str:
@@ -314,8 +331,8 @@ def _render_runtime_placeholders(text: str, *, duration_s: int, resolution: str)
 
 
 _TRAILING_RETURN_CLAUSE_RE = re.compile(
-    r"[，,、；;]?\s*(?:随后|然后|最后|之后)\s*(?:平滑|顺滑|缓缓)?地?"
-    r"(?:(?:回到|落回|回落到|回落至|回归)(?:初始|原始|起始)?(?:站姿|姿态|姿势)|回正|收回)\s*$"
+    r"[，,、；;]?\s*(?:随后|然后|最后|之后|动作完成后)\s*(?:平滑|顺滑|缓缓)?地?"
+    r"(?:(?:回到|落回|放回|回落到|回落至|回归)(?:(?:初始|原始|起始)?(?:站姿|姿态|姿势|位置)|身侧|平静神态)|回正|收回)\s*$"
 )
 
 
@@ -382,6 +399,11 @@ _VIDEO_BACKGROUND_LOCKS: dict[str, tuple[str, str]] = {
         "background replacement, background color shift, background flash",
     ),
 }
+
+
+_DASHSCOPE_AWAKE_NEGATIVE_LOCK = (
+    "closed eyes, closed eyes held, squinting, sleepy eyes, 闭眼, 眯眼, 长时间闭眼, 困倦眼"
+)
 
 
 def _resolve_video_background_lock_zh(
@@ -565,7 +587,8 @@ def compile_video_prompt(
         )
     item = prompts["states"][state]
     vp = item.get("video_prompt_5seg")
-    neg = state_negative_prompt(prompts, state)
+    use_clean_neg = provider_kind in {"aliyun_dashscope", "google_gflow"}
+    neg = state_negative_prompt(prompts, state, include_strict=not use_clean_neg)
     neg = f"{_CLOSED_LIPS_NEGATIVE_LOCK}; {neg}" if neg else _CLOSED_LIPS_NEGATIVE_LOCK
     bg_pos, bg_neg = _resolve_video_background_lock(
         background_preset=background_preset,
@@ -586,25 +609,25 @@ def compile_video_prompt(
             core_action = vp.strip()
         core_action = _strip_trailing_return_clause(core_action.rstrip("。，、；.,;"))
         dur_str = f"{duration_s:.2f}s"
-        settle_str = f"{max(0.5, duration_s - 0.6):.2f}s"
         bg_zh, bg_neg_zh = _resolve_video_background_lock_zh(
             background_preset=background_preset,
             has_custom_background=has_custom_background,
         )
         if bg_neg_zh:
             neg = f"{neg}; {bg_neg_zh}" if neg else bg_neg_zh
+        neg = f"{neg}; {_DASHSCOPE_AWAKE_NEGATIVE_LOCK}"
         bg_clause = bg_zh if bg_zh else "背景与首尾帧保持完全静止一致"
         compact = (
-            f"固定机位竖屏{resolution}，{bg_clause}，与首尾帧人物容貌、发型、面部配饰、服装和光影完全一致。"
-            f"人物全程双唇轻抿闭合、下颌放松稳定、神情自然亲切、眼神灵动直视镜头。"
-            f"动作：{core_action}，{settle_str}前柔和收束回到初始自然站姿，{settle_str}至{dur_str}保持舒缓平静并与尾帧自然衔接。"
+            f"固定机位竖屏{resolution}，{dur_str}，{bg_clause}，与首尾帧人物容貌、发型、面部配饰、服装和光影一致。"
+            f"人物全程双眼清醒睁开、眼神明亮平视直视镜头、双唇轻抿闭合、下颌放松、神情自然。"
+            f"动作：{core_action}，动作结束后柔和回到初始站姿，与尾帧自然衔接。"
         )
         positive = _sanitize(_render_runtime_placeholders(compact, duration_s=duration_s, resolution=resolution))
         positive = re.sub(r"\s+", " ", positive).strip()
         limit = min(int(effective_max or 800), 800)
         if len(positive) > limit:
             positive = positive[: limit - 1].rstrip(" ,;.") + "。"
-        return positive, neg
+        return positive, _dedupe_negative_prompt(neg)
 
     if provider_kind == "google_gflow":
         core_action = ""
@@ -635,7 +658,11 @@ def compile_video_prompt(
             action_sentence = ""
             head_clause = "Visible soft chest and shoulder breathing, natural subtle head micro-motion, one quick natural blink opening immediately. "
         elif state == "welcome":
-            action_sentence = f"{core_action}. "
+            action_sentence = (
+                "Only the arm on the left side of the image lifts smoothly to shoulder height in a "
+                "natural, generous open-palm welcoming wave with bare wrist clearly away from the face; "
+                "the opposite arm stays resting calmly in its starting position. "
+            )
             head_clause = (
                 "Head and neck stay completely level and still with zero nodding and zero bowing. "
                 "Visible soft chest breathing and one quick natural blink opening immediately. "
@@ -675,16 +702,12 @@ def compile_video_prompt(
         )
         positive = _sanitize(_render_runtime_placeholders(compact, duration_s=duration_s, resolution=resolution))
         positive = re.sub(r"\s+", " ", positive).strip()
-        # Keep gflow negative prompt clean English only (strip CJK tokens)
-        en_neg_tokens = [
-            tok.strip()
-            for tok in re.split(r"[,;]+", neg)
-            if tok.strip() and not re.search(r"[\u4e00-\u9fff]", tok)
-        ]
-        if "sleepy eyes" not in [t.lower() for t in en_neg_tokens]:
-            en_neg_tokens.append("closed eyes held")
-            en_neg_tokens.append("sleepy eyes")
-        gflow_neg = ", ".join(dict.fromkeys(en_neg_tokens))
+        # Keep gflow negative prompt clean deduplicated English only (no CJK or code tokens)
+        gflow_neg = _dedupe_negative_prompt(neg, strip_cjk=True)
+        neg_low = gflow_neg.lower()
+        extras = [t for t in ("closed eyes held", "sleepy eyes") if t not in neg_low]
+        if extras:
+            gflow_neg = ", ".join([gflow_neg, *extras]) if gflow_neg else ", ".join(extras)
         limit = min(int(effective_max or 800), 800)
         if len(positive) > limit:
             positive = positive[: limit - 1].rstrip(" ,;.") + "."

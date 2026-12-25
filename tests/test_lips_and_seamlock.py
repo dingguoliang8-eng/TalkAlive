@@ -82,7 +82,8 @@ def test_dashscope_9states_lip_lock_frontloaded_and_early_settle():
         )
         assert pos4.startswith("固定机位竖屏1080x1920"), f"state={state} must use Chinese positive template"
         assert "双唇轻抿闭合" in pos4
-        assert "3.40s前柔和收束回到初始自然站姿" in pos4 and "3.40s至4.00s" in pos4
+        assert "柔和回到初始站姿，与尾帧自然衔接" in pos4
+        assert "3.40s" not in pos4
         assert len(pos4) <= 550, f"state={state} no-bg prompt too long: {len(pos4)}"
         for bad in forbidden_positive_triggers:
             assert bad not in pos4.lower(), f"state={state} contains anti-trigger {bad!r} in positive prompt: {pos4}"
@@ -111,13 +112,16 @@ def test_dashscope_9states_lip_lock_frontloaded_and_early_settle():
             resolution="720x1280",
             provider_kind="aliyun_dashscope",
         )
-        assert "4.40s前柔和收束回到初始自然站姿" in pos5 and "4.40s至5.00s" in pos5
+        assert "柔和回到初始站姿，与尾帧自然衔接" in pos5
+        assert "4.40s" not in pos5
         assert len(pos5) <= 800
 
     nod_pos, _ = compile_video_prompt(prompts, "nod", provider_kind="aliyun_dashscope")
     assert "点头" in nod_pos and "眼神始终平视直视镜头" in nod_pos
-    happy_pos, _ = compile_video_prompt(prompts, "happy", provider_kind="aliyun_dashscope")
-    assert "眉眼" in happy_pos and "双唇始终保持轻抿紧闭" in happy_pos
+    happy_pos, happy_neg = compile_video_prompt(prompts, "happy", provider_kind="aliyun_dashscope")
+    assert "眼神明亮愉悦" in happy_pos and "双眼清醒睁开" in happy_pos and "双唇始终紧闭" in happy_pos
+    assert "弯笑" not in happy_pos and "浅笑" not in happy_pos
+    assert "闭眼" in happy_neg and "眯眼" in happy_neg and "sleepy eyes" in happy_neg.lower()
 
 
 def test_plan_b_2ref_strict_role_isolation_prompt():

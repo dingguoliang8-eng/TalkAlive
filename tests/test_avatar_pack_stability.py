@@ -396,8 +396,10 @@ def test_prompts_wrist_spin_and_3d_mouth_restraint_and_skill_rules():
         assert "转手腕" in neg_zh
         assert "面部下半区保持静止" not in pos_zh
         assert "眼镜" not in pos_zh
-    idle_zh, _ = compile_video_prompt(prompts, "idle", provider_kind="aliyun_dashscope")
-    assert "呼吸" in idle_zh and "快速轻眨眼一次" in idle_zh
+    idle_zh, idle_neg_zh = compile_video_prompt(prompts, "idle", provider_kind="aliyun_dashscope")
+    assert "呼吸" in idle_zh and "目光平和直视镜头" in idle_zh and "双眼清醒睁开" in idle_zh
+    assert "闭眼" in idle_neg_zh and "困倦眼" in idle_neg_zh and "closed eyes" in idle_neg_zh.lower()
+    assert "约2秒" not in idle_zh and "快速轻眨眼一次" not in idle_zh and "3.40s" not in idle_zh
     assert "完全静止保持" not in idle_zh
 
     showroom = load_scene_preset("showroom_presenter")
@@ -423,20 +425,31 @@ def test_prompts_wrist_spin_and_3d_mouth_restraint_and_skill_rules():
         assert "Stays wide awake" in p_g
         assert "stays down" not in p_g.lower()
         assert len(p_g) <= 800
-    p_welcome, _ = compile_video_prompt(prompts, "welcome", provider_kind="google_gflow")
+    p_welcome, neg_welcome = compile_video_prompt(prompts, "welcome", provider_kind="google_gflow")
     assert "zero nodding and zero bowing" in p_welcome.lower()
+    assert "head nod" not in p_welcome.lower() and "character's right hand" not in p_welcome.lower()
+    assert "arm on the left side of the image" in p_welcome.lower()
+    assert "no talking" not in neg_welcome.lower()
     p_nod, _ = compile_video_prompt(prompts, "nod", provider_kind="google_gflow")
     assert "zero smile" in p_nod.lower() and "1 centimeter" in p_nod.lower() and "no downward head tilt" in p_nod.lower()
     assert "starting position" in p_nod.lower()
-    p_left, _ = compile_video_prompt(prompts, "explain_left", provider_kind="google_gflow")
-    p_right, _ = compile_video_prompt(prompts, "explain_right", provider_kind="google_gflow")
+    p_left, neg_left = compile_video_prompt(prompts, "explain_left", provider_kind="google_gflow")
+    p_right, neg_right = compile_video_prompt(prompts, "explain_right", provider_kind="google_gflow")
     assert "arm on the left side of the image" in p_left.lower() and "without turning the head" in p_left.lower()
     assert "arm on the right side of the image" in p_right.lower() and "without turning the head" in p_right.lower()
     assert "starting position" in p_left.lower() and "starting position" in p_right.lower()
+    assert "|yaw|" not in neg_left.lower() and "|yaw|" not in neg_right.lower()
+    assert "no wrist spinning" not in neg_en.lower()
 
-    # aliyun_dashscope parity for steady welcome & upright micro-nod
-    p_welcome_zh, _ = compile_video_prompt(prompts, "welcome", provider_kind="aliyun_dashscope")
-    assert "不点头不鞠躬" in p_welcome_zh
+    # aliyun_dashscope parity for steady welcome, screen-side arms, upright micro-nod & clean deduped neg
+    p_welcome_zh, neg_welcome_zh = compile_video_prompt(prompts, "welcome", provider_kind="aliyun_dashscope")
+    assert "不点头不鞠躬" in p_welcome_zh and "画面左侧手臂" in p_welcome_zh and "人物右手" not in p_welcome_zh
+    p_left_zh, neg_left_zh = compile_video_prompt(prompts, "explain_left", provider_kind="aliyun_dashscope")
+    p_right_zh, neg_right_zh = compile_video_prompt(prompts, "explain_right", provider_kind="aliyun_dashscope")
+    assert "画面左侧手臂" in p_left_zh and "人物自身右臂" not in p_left_zh
+    assert "画面右侧手臂" in p_right_zh and "人物自身左臂" not in p_right_zh
+    assert "|yaw|" not in neg_left_zh.lower() and "|yaw|" not in neg_right_zh.lower()
+    assert neg_welcome_zh.lower().count("open mouth") == 1
     p_nod_zh, _ = compile_video_prompt(prompts, "nod", provider_kind="aliyun_dashscope")
     assert "约1厘米" in p_nod_zh and "不低头" in p_nod_zh
 

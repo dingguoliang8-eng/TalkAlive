@@ -1074,6 +1074,11 @@ def test_static_privacy_and_secret_sanitization_scan():
 @pytest.mark.parametrize("provider", ["aliyun_dashscope", "google_gemini", "google_gflow"])
 def test_friendly_expression_keeps_lips_sealed(state, provider):
     prompt, _ = compile_video_prompt(load_prompts(), state, provider_kind=provider)
+    if provider == "google_gflow" and state == "welcome":
+        assert "lips gently closed" in prompt.lower()
+        assert "cheek lift" not in prompt.lower()
+        assert "head nod" not in prompt.lower()
+        return
     if provider != "aliyun_dashscope":
         assert "cheek lift" in prompt.lower()
         return
