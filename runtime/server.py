@@ -2,28 +2,40 @@
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import io
 import json
+import os
 import secrets
 import wave
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from runtime import __version__
+from runtime.admin.routes import _sanitize_role_for_client, check_admin_access, register_studio_routes
+from runtime.admin.security import (
+    SESSION_COOKIE_NAME,
+    resolve_auth_mode,
+    validate_listen_host_for_auth,
+)
 from runtime.config import TalkAliveConfig, load_config, resolve_repo_path
 from runtime.contracts import AgentEvent, AgentRequest, AudioChunk, PCMFormat
+from runtime.db.store import StudioStore
 from runtime.emotions import EmotionProfile, load_emotion_profile
+from runtime.gpu_detect import detect_nvidia_gpu, probe_worker_health, resolve_effective_lipsync
 from runtime.pipeline import TurnPipeline
 from runtime.providers.bootstrap import build_registries
+from runtime.providers.knowledge.local_docs import LocalDocsKnowledge
 from runtime.providers.lipsync.base import LipSyncSession
 from runtime.providers.lipsync.livetalking import LiveTalkingOfferTimeout, LiveTalkingSessionGone
 from runtime.providers.llm.openai_compat import OpenAICompatLLM
@@ -34,6 +46,7 @@ from runtime.registry import RuntimeRegistries
 class SessionCreateRequest(BaseModel):
     backend: str | None = None
     avatar_id: str | None = None
+    role_id: str | None = None
 
 
 class AvatarSwitchRequest(BaseModel):
@@ -122,6 +135,7 @@ class SessionRecord:
     history: list[dict[str, str]] = field(default_factory=list)
     active_task: asyncio.Task[None] | None = None
     active_turn_id: str | None = None
+    role_id: str | None = None
 
 
 KNOWN_AVATAR_DIRS: tuple[tuple[str, str], ...] = (
@@ -274,6 +288,11 @@ def discover_demo_avatars() -> dict[str, dict[str, Any]]:
 class RuntimeState:
     def __init__(self, config: TalkAliveConfig) -> None:
         self.config = config
+        self.auth_mode: str = resolve_auth_mode(config.admin.auth_mode)
+        db_path = resolve_repo_path(config.admin.db_path)
+        self.data_root: Path = db_path.parent
+        self.store: StudioStore = StudioStore(db_path)
+        self.kb_retrievers: dict[str, LocalDocsKnowledge] = {}
         self.registries: RuntimeRegistries = build_registries(config)
         self.profile: EmotionProfile = load_emotion_profile(
             resolve_repo_path(config.emotions.profile_path),
@@ -284,30 +303,96 @@ class RuntimeState:
         self.knowledge = self.registries.get_knowledge(config.active_knowledge_provider)
         self.tools = self.registries.get_tools("default" if config.tools.enabled else "off")
 
-    def build_pipeline(self) -> TurnPipeline:
+        # Initialize SQLite schema & idempotent seeds (voices, builtin avatars, default role)
+        self.store.initialize(
+            builtin_avatars=discover_demo_avatars(),
+            default_avatar_key=_normalize_avatar_key(config.server.default_avatar) or "female",
+        )
+        self._apply_persisted_non_secret_settings()
+
+        # Lightweight startup NVIDIA GPU detection (never blocks or fails startup)
+        self.gpu_info: dict[str, Any] = detect_nvidia_gpu(timeout_s=2.0)
+        explicit_backend = "LIPSYNC_BACKEND" in os.environ and os.environ["LIPSYNC_BACKEND"].strip() != ""
+        worker_info = (
+            probe_worker_health(config.lipsync.livetalking.base_url, timeout_s=1.0)
+            if (self.gpu_info.get("available") and config.lipsync.backend != "mock")
+            else {"reachable": False, "model": "", "error": "worker not probed in mock/CPU mode"}
+        )
+        self.runtime_mode: dict[str, Any] = resolve_effective_lipsync(
+            config.lipsync.backend,
+            explicit_env=explicit_backend,
+            gpu_info=self.gpu_info,
+            worker_info=worker_info,
+        )
+        if not explicit_backend and self.runtime_mode["mode"] == "mock":
+            self.config.lipsync.backend = "mock"
+
+    def _apply_persisted_non_secret_settings(self) -> None:
+        saved = self.store.list_settings()
+        if saved.get("runtime.llm_base_url"):
+            self.llm.configure(base_url=str(saved["runtime.llm_base_url"]))
+        if saved.get("runtime.llm_model"):
+            self.llm.configure(model=str(saved["runtime.llm_model"]))
+        if saved.get("runtime.default_avatar"):
+            self.config.server.default_avatar = str(saved["runtime.default_avatar"])
+        if saved.get("runtime.tts_provider") and "TTS_PROVIDER" not in os.environ:
+            prov = str(saved["runtime.tts_provider"]).strip()
+            if self.registries.tts.available(prov):
+                self.config.tts.provider = prov
+                self.config.tts.enabled = prov != "off"
+
+    def _knowledge_for_role(self, role: dict[str, Any] | None):
+        if role and role.get("knowledge_base_id"):
+            kb = self.store.get_knowledge_base(role["knowledge_base_id"])
+            if kb and kb.get("is_enabled"):
+                kb_id = kb["id"]
+                if kb_id not in self.kb_retrievers:
+                    docs_dir = (self.data_root / "knowledge" / kb_id).resolve()
+                    docs_dir.mkdir(parents=True, exist_ok=True)
+                    self.kb_retrievers[kb_id] = LocalDocsKnowledge(docs_dir)
+                return self.kb_retrievers[kb_id], int(kb.get("top_k") or self.config.knowledge.local_docs.top_k)
+        return self.knowledge, self.config.knowledge.local_docs.top_k
+
+    def build_pipeline(self, *, role_id: str | None = None) -> TurnPipeline:
+        role = self.store.get_role(role_id) if role_id else self.store.get_default_role()
         tts_name = self.config.active_tts_provider
-        if tts_name == "edge_tts":
-            tts_voice = self.config.tts.edge_tts.voice
-        elif tts_name == "f5_tts":
-            tts_voice = self.config.tts.f5_tts.speaker
-        elif tts_name == "qwen3_tts":
-            tts_voice = self.config.tts.qwen3_tts.speaker
-        else:
-            tts_voice = self.config.tts.openai_tts.voice
+        tts_voice = ""
+        if role and role.get("tts_provider") and self.registries.tts.available(role["tts_provider"]):
+            tts_name = role["tts_provider"]
+            tts_voice = role.get("provider_voice") or ""
+        if not tts_voice:
+            if tts_name == "edge_tts":
+                tts_voice = self.config.tts.edge_tts.voice
+            elif tts_name == "f5_tts":
+                tts_voice = self.config.tts.f5_tts.speaker
+            elif tts_name == "qwen3_tts":
+                tts_voice = self.config.tts.qwen3_tts.speaker
+            else:
+                tts_voice = self.config.tts.openai_tts.voice
+        system_prompt = (role.get("system_prompt") if role else None) or self.config.llm.openai_compat.system_prompt
+        kb, top_k = self._knowledge_for_role(role)
         return TurnPipeline(
             llm=self.llm,
             tts_factory=lambda: self.registries.create_tts(tts_name),
-            knowledge=self.knowledge,
+            knowledge=kb,
             tools=self.tools,
             emotion_profile=self.profile,
-            system_prompt=self.config.llm.openai_compat.system_prompt,
+            system_prompt=system_prompt,
             thinking_trigger_ms=self.config.tools.thinking_trigger_ms,
-            knowledge_top_k=self.config.knowledge.local_docs.top_k,
+            knowledge_top_k=top_k,
             tts_voice=tts_voice,
         )
 
     def demo_avatars(self) -> dict[str, dict[str, Any]]:
-        return discover_demo_avatars()
+        catalog = discover_demo_avatars()
+        # Merge enabled local_import avatars managed in Studio DB
+        for row in self.store.list_avatars(enabled_only=True):
+            if row.get("source_type") == "builtin":
+                continue
+            key = row["avatar_key"]
+            if key not in catalog and isinstance(row.get("manifest"), dict):
+                catalog[key] = row["manifest"]
+        return catalog
 
     def default_avatar_key(self, avatars: dict[str, dict[str, Any]] | None = None) -> str:
         catalog = avatars if avatars is not None else self.demo_avatars()
@@ -343,6 +428,7 @@ class RuntimeState:
             await rec.lipsync.close()
         self.sessions.clear()
         await self.llm.aclose()
+        self.store.close()
 
 
 def _serialize_event(ev: AgentEvent) -> dict[str, Any]:
@@ -497,6 +583,10 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
             "ok": True,
             "version": __version__,
             "backend": state.config.lipsync.backend,
+            "mode": state.runtime_mode.get("mode", "mock"),
+            "runtime_mode": state.runtime_mode,
+            "gpu_available": bool(state.gpu_info.get("available")),
+            "auth_mode": state.auth_mode,
             "sessions": len(state.sessions),
         }
 
@@ -515,9 +605,20 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
             if avatar is not None and str(avatar).strip()
             else avatars.get(default_key, {})
         )
+        public_roles = [
+            _sanitize_role_for_client(r) for r in state.store.list_roles(enabled_only=True)
+        ]
+        default_role = next((r for r in public_roles if r and r.get("is_default")), None)
         return {
             "version": __version__,
             "has_llm_key": state.llm.is_configured,
+            "auth_mode": state.auth_mode,
+            "runtime_mode": state.runtime_mode,
+            "gpu": {
+                "available": bool(state.gpu_info.get("available")),
+                "name": state.gpu_info.get("name", ""),
+                "reason": state.gpu_info.get("reason", ""),
+            },
             "llm": {
                 "provider": state.config.llm.provider,
                 "base_url": state.llm.base_url,
@@ -541,6 +642,8 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
             "demo_avatars": avatars,
             "available_avatars": list(avatars.keys()),
             "default_avatar": default_key,
+            "roles": [r for r in public_roles if r is not None],
+            "default_role_id": default_role["id"] if default_role else None,
             "ice_servers": state.config.lipsync.livetalking.ice_servers,
         }
 
@@ -562,7 +665,10 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
         return state.profile.to_client_payload()
 
     @app.post("/api/v1/config")
-    def update_runtime_config(body: RuntimeConfigUpdate) -> dict[str, Any]:
+    def update_runtime_config(request: Request, body: RuntimeConfigUpdate) -> Any:
+        _sess, err = check_admin_access(request, state, require_csrf=True)
+        if err is not None:
+            return err
         state.llm.configure(base_url=body.base_url, api_key=body.api_key, model=body.model)
         if body.tts_provider is not None:
             if not state.registries.tts.available(body.tts_provider):
@@ -578,11 +684,15 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
             "base_url": state.llm.base_url,
             "tts": state.config.active_tts_provider,
             "lipsync": state.config.lipsync.backend,
+            "api_key_persisted": False,
         }
 
     @app.post("/api/v1/session")
     async def create_session(body: SessionCreateRequest | None = None) -> dict[str, Any]:
         requested_backend = (body.backend if body and body.backend else state.config.lipsync.backend).strip()
+        role_id = body.role_id if (body and body.role_id) else None
+        if role_id is not None and state.store.get_role(role_id) is None:
+            raise HTTPException(422, f"Unknown role_id: {role_id}")
         avatar_id = (body.avatar_id if body and body.avatar_id else state.profile.idle_avatar_id)
         if avatar_id not in state.valid_avatar_ids():
             raise HTTPException(422, f"Unknown avatar_id: {avatar_id}")
@@ -591,11 +701,14 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
         if requested_backend == "mock":
             provider = state.registries.create_lipsync("mock")
             ls_sess = await provider.open_session(avatar_id, pcm_v1=True)
-            state.sessions[ls_sess.session_id] = SessionRecord(session_id=ls_sess.session_id, lipsync=ls_sess)
+            state.sessions[ls_sess.session_id] = SessionRecord(
+                session_id=ls_sess.session_id, lipsync=ls_sess, role_id=role_id
+            )
             return {
                 "session_id": ls_sess.session_id,
                 "backend": "mock",
                 "avatar_id": ls_sess.current_avatar_id,
+                "role_id": role_id,
                 "webrtc_required": False,
             }
 
@@ -603,11 +716,14 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
         provider = state.registries.create_lipsync("mock")
         ls_sess = await provider.open_session(avatar_id, pcm_v1=True)
         ls_sess.backend = requested_backend
-        state.sessions[ls_sess.session_id] = SessionRecord(session_id=ls_sess.session_id, lipsync=ls_sess)
+        state.sessions[ls_sess.session_id] = SessionRecord(
+            session_id=ls_sess.session_id, lipsync=ls_sess, role_id=role_id
+        )
         return {
             "session_id": ls_sess.session_id,
             "backend": requested_backend,
             "avatar_id": ls_sess.current_avatar_id,
+            "role_id": role_id,
             "webrtc_required": True,
         }
 
@@ -811,15 +927,16 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
             rec = SessionRecord(session_id=session_id, lipsync=ls_sess)
             state.sessions[session_id] = rec
 
-        pipeline = state.build_pipeline()
+        pipeline = state.build_pipeline(role_id=rec.role_id)
         send_lock = asyncio.Lock()
 
         async def _send(payload: dict[str, Any]) -> None:
             async with send_lock:
                 await websocket.send_json(payload)
 
-        async def _run_turn_stream(turn_id: str, text: str) -> None:
+        async def _run_turn_stream(turn_id: str, text: str, turn_role_id: str | None = None) -> None:
             rec.active_turn_id = turn_id
+            active_pipe = state.build_pipeline(role_id=turn_role_id or rec.role_id)
             req = AgentRequest(
                 session_id=session_id,
                 turn_id=turn_id,
@@ -830,7 +947,7 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
             )
             full_answer = ""
             try:
-                async for ev in pipeline.run_turn(req, lipsync_session=rec.lipsync):
+                async for ev in active_pipe.run_turn(req, lipsync_session=rec.lipsync):
                     await _send(_serialize_event(ev))
                     if ev.kind == "completed":
                         full_answer = ev.text
@@ -902,6 +1019,17 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
                             }
                         )
                 elif msg_type == "config":
+                    if state.auth_mode == "on":
+                        ws_cookie = websocket.cookies.get(SESSION_COOKIE_NAME)
+                        if state.store.count_admins() == 0 or state.store.get_session_by_token(ws_cookie) is None:
+                            await _send(
+                                {
+                                    "kind": "error",
+                                    "text": "Authentication required to update runtime config.",
+                                    "metadata": {"code": "AUTH_REQUIRED"},
+                                }
+                            )
+                            continue
                     state.llm.configure(
                         base_url=msg.get("base_url"),
                         api_key=msg.get("api_key"),
@@ -915,9 +1043,21 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
                                 "has_llm_key": state.llm.is_configured,
                                 "model": state.llm.model,
                                 "base_url": state.llm.base_url,
+                                "api_key_persisted": False,
                             },
                         }
                     )
+                elif msg_type == "set_role":
+                    new_role_id = str(msg.get("role_id") or "").strip() or None
+                    if new_role_id is None or state.store.get_role(new_role_id) is not None:
+                        rec.role_id = new_role_id
+                        await _send(
+                            {
+                                "kind": "role.applied",
+                                "text": "",
+                                "metadata": {"role_id": rec.role_id},
+                            }
+                        )
                 elif msg_type == "rehearsal":
                     if rec.active_task is not None and not rec.active_task.done():
                         await pipeline.barge_in(session_id, turn_id=rec.active_turn_id)
@@ -935,6 +1075,7 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
                         rec.active_task.cancel()
                     turn_id = str(msg.get("turn_id") or f"turn-{secrets.token_hex(4)}")
                     lang = _normalize_lang(msg.get("lang"))
+                    turn_role_id = str(msg.get("role_id") or "").strip() or rec.role_id
                     if not state.llm.is_configured:
                         no_key_msg = (
                             "No LLM API Key detected. Open LLM Settings in the top-right corner to enter an OpenAI-compatible key (or point to local Ollama), or click Local Rehearsal to try 9-state motions without a key."
@@ -949,12 +1090,15 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
                             }
                         )
                         continue
-                    rec.active_task = asyncio.create_task(_run_turn_stream(turn_id, text))
+                    rec.active_task = asyncio.create_task(_run_turn_stream(turn_id, text, turn_role_id))
         except WebSocketDisconnect:
             if rec.active_turn_id:
                 await state.llm.interrupt(rec.active_turn_id)
             if rec.active_task is not None and not rec.active_task.done():
                 rec.active_task.cancel()
+
+    # TalkAlive Studio auth, 6 admin modules, device Bearer API, and /admin zero-build routes
+    register_studio_routes(app, state)
 
     # Static assets and zero-build web frontend
     assets_dir = resolve_repo_path("assets")
@@ -974,3 +1118,30 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
 
 
 app = create_app()
+
+
+def main() -> None:
+    import uvicorn
+
+    parser = argparse.ArgumentParser(description="TalkAlive runtime & Studio server")
+    parser.add_argument("--host", default=os.environ.get("TALKALIVE_HOST", "0.0.0.0"))
+    parser.add_argument("--port", type=int, default=int(os.environ.get("TALKALIVE_PORT", "8000")))
+    parser.add_argument(
+        "--no-auth",
+        action="store_true",
+        help="Disable Studio login (STRICTLY restricted to loopback hosts 127.0.0.1 / localhost)",
+    )
+    args = parser.parse_args()
+
+    auth_mode = resolve_auth_mode(os.environ.get("TALKALIVE_ADMIN_AUTH"), no_auth_flag=args.no_auth)
+    validate_listen_host_for_auth(auth_mode, args.host)
+
+    os.environ["TALKALIVE_ADMIN_AUTH"] = auth_mode
+    os.environ["TALKALIVE_HOST"] = args.host
+    os.environ["TALKALIVE_PORT"] = str(args.port)
+
+    uvicorn.run(create_app(load_config()), host=args.host, port=args.port)
+
+
+if __name__ == "__main__":
+    main()
