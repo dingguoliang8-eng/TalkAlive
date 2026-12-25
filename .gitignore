@@ -22,6 +22,9 @@ htmlcov/
 !.env.example
 config/talkalive.local.yaml
 
+# Runtime Studio database & user uploads (never commit runtime state)
+/data/
+
 # Model weights & large binary assets (never commit weights)
 /weights/
 /models/

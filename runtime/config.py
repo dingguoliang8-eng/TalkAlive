@@ -180,8 +180,17 @@ class ToolsConfig(BaseModel):
     builtins: BuiltinToolsConfig = Field(default_factory=BuiltinToolsConfig)
 
 
+class AdminConfig(BaseModel):
+    auth_mode: str = "on"
+    db_path: str = "data/talkalive.db"
+    session_ttl_days: int = 7
+    device_offline_seconds: int = 90
+    cookie_secure: bool = False
+
+
 class TalkAliveConfig(BaseModel):
     server: ServerConfig = Field(default_factory=ServerConfig)
+    admin: AdminConfig = Field(default_factory=AdminConfig)
     emotions: EmotionsConfig = Field(default_factory=EmotionsConfig)
     asr: ASRConfig = Field(default_factory=ASRConfig)
     llm: LLMConfig = Field(default_factory=LLMConfig)
@@ -308,5 +317,25 @@ def load_config(path: str | Path | None = None) -> TalkAliveConfig:
         cfg.tts.openai_tts.base_url = url
     if "OPENAI_MODEL" in os.environ:
         cfg.llm.openai_compat.model = os.environ["OPENAI_MODEL"].strip()
+
+    if "TALKALIVE_HOST" in os.environ and os.environ["TALKALIVE_HOST"].strip():
+        cfg.server.host = os.environ["TALKALIVE_HOST"].strip()
+    if "TALKALIVE_PORT" in os.environ and os.environ["TALKALIVE_PORT"].strip():
+        try:
+            cfg.server.port = int(os.environ["TALKALIVE_PORT"].strip())
+        except ValueError:
+            pass
+    if "TALKALIVE_ADMIN_AUTH" in os.environ:
+        raw_auth = os.environ["TALKALIVE_ADMIN_AUTH"].strip().lower()
+        cfg.admin.auth_mode = "off" if raw_auth in {"off", "0", "false", "no", "disabled"} else "on"
+    if "TALKALIVE_DB_PATH" in os.environ and os.environ["TALKALIVE_DB_PATH"].strip():
+        cfg.admin.db_path = os.environ["TALKALIVE_DB_PATH"].strip()
+    if "TALKALIVE_COOKIE_SECURE" in os.environ:
+        cfg.admin.cookie_secure = _env_bool("TALKALIVE_COOKIE_SECURE", cfg.admin.cookie_secure)
+    if "TALKALIVE_DEVICE_OFFLINE_S" in os.environ:
+        try:
+            cfg.admin.device_offline_seconds = max(15, int(os.environ["TALKALIVE_DEVICE_OFFLINE_S"].strip()))
+        except ValueError:
+            pass
 
     return cfg
