@@ -31,9 +31,11 @@ test('i18n defaults to zh and switches cleanly between zh and en', () => {
   assert.equal(t('navRoles', 'en'), 'Roles');
   assert.equal(setLang('en', storage), 'en');
   assert.equal(getLang(storage), 'en');
-  // Every zh key exists in en dictionary
+  // Every zh key exists in en dictionary, and no user-facing LiveTalking branding leaks
   for (const key of Object.keys(DICT.zh)) {
     assert.ok(key in DICT.en, `Missing English translation key: ${key}`);
+    assert.equal(/livetalking/i.test(DICT.zh[key]), false, `Unexpected LiveTalking in zh.${key}`);
+    assert.equal(/livetalking/i.test(DICT.en[key]), false, `Unexpected LiveTalking in en.${key}`);
   }
 });
 

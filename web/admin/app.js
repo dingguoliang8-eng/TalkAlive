@@ -168,7 +168,7 @@ async function renderRoles() {
                 <tr>
                   <td>
                     <div style="font-weight:600">${escapeHtml(r.name)} ${r.is_default ? `<span class="badge badge-primary">${escapeHtml(t('defaultBadge', lang))}</span>` : ''}</div>
-                    <div style="font-size:12px;color:var(--text-muted)">${escapeHtml(r.description || '')}</div>
+                    <div style="font-size:12px;color:var(--muted)">${escapeHtml(r.description || '')}</div>
                   </td>
                   <td>${escapeHtml(r.avatar_name || r.avatar_key)}</td>
                   <td class="mono" style="font-size:12px">${escapeHtml(r.provider_voice)}</td>
@@ -296,7 +296,7 @@ async function renderAvatars() {
         const preview = getPreviewUrl(av);
         return `
           <article class="card">
-            ${preview ? `<video class="avatar-preview" src="${escapeHtml(preview)}" muted loop playsinline autoplay></video>` : `<div class="avatar-preview" style="display:flex;align-items:center;justify-content:center;color:var(--text-dim)">No Preview</div>`}
+            ${preview ? `<video class="avatar-preview" src="${escapeHtml(preview)}" muted loop playsinline autoplay></video>` : `<div class="avatar-preview" style="display:flex;align-items:center;justify-content:center;color:var(--muted-soft)">No Preview</div>`}
             <h3 class="avatar-title">${escapeHtml(av.display_name)}</h3>
             <div class="meta-badges">
               <span class="badge ${av.source_type === 'builtin' ? 'badge-primary' : 'badge-ok'}">${escapeHtml(av.source_type === 'builtin' ? t('avatarBuiltin', lang) : t('avatarImported', lang))}</span>
@@ -402,7 +402,7 @@ async function renderVoices() {
           const canPreview = v.provider === 'edge_tts' || (v.provider === 'openai_tts' && openaiReady);
           return `
             <tr>
-              <td><div style="font-weight:600">${escapeHtml(v.display_name)}</div><div class="mono" style="font-size:11px;color:var(--text-dim)">${escapeHtml(v.voice_key)}</div></td>
+              <td><div style="font-weight:600">${escapeHtml(v.display_name)}</div><div class="mono" style="font-size:11px;color:var(--muted-soft)">${escapeHtml(v.voice_key)}</div></td>
               <td><span class="badge">${escapeHtml(v.provider)}</span></td>
               <td class="mono" style="font-size:12px">${escapeHtml(v.provider_voice)}</td>
               <td>${escapeHtml(v.language)}</td>
@@ -512,7 +512,7 @@ async function renderKb() {
             ${kbs.map((k) => `
               <button type="button" class="kb-item ${k.id === selectedKbId ? 'active' : ''}" data-select-kb="${escapeHtml(k.id)}">
                 <div style="font-weight:600">${escapeHtml(k.name)}</div>
-                <div style="font-size:12px;color:var(--text-muted)">${k.doc_count || 0} docs · top_k=${k.top_k}</div>
+                <div style="font-size:12px;color:var(--muted)">${k.doc_count || 0} docs · top_k=${k.top_k}</div>
               </button>
             `).join('')}
           </div>
@@ -543,7 +543,7 @@ async function renderKb() {
                           <tr>
                             <td class="mono">${escapeHtml(d.filename)}</td>
                             <td>${escapeHtml(formatBytes(d.size_bytes))}</td>
-                            <td style="font-size:12px;color:var(--text-muted)">${escapeHtml(formatIsoTime(d.updated_at))}</td>
+                            <td style="font-size:12px;color:var(--muted)">${escapeHtml(formatIsoTime(d.updated_at))}</td>
                             <td><div class="actions-cell">
                               <button class="btn btn-sm" data-doc-edit="${escapeHtml(d.id)}">${escapeHtml(t('kbEditDoc', lang))}</button>
                               <button class="btn btn-sm btn-danger" data-doc-del="${escapeHtml(d.id)}">${escapeHtml(t('delete', lang))}</button>
@@ -552,7 +552,7 @@ async function renderKb() {
                         `).join('')}
                       </tbody>
                     </table></div>`}
-                <div style="border-top:1px solid var(--border);padding-top:14px">
+                <div style="border-top:1px solid var(--hairline);padding-top:14px">
                   <div class="toolbar" style="margin-bottom:6px">
                     <input class="input" id="kbSearchInput" style="flex:1" placeholder="${escapeHtml(t('kbSearchPlaceholder', lang))}" />
                     <button class="btn btn-primary btn-sm" id="kbSearchBtn">${escapeHtml(t('testSearch', lang))}</button>
@@ -753,12 +753,12 @@ async function renderDevices() {
           <tbody>
             ${devices.map((d) => `
               <tr>
-                <td><div style="font-weight:600">${escapeHtml(d.device_name)}</div><div style="font-size:12px;color:var(--text-muted)">${escapeHtml(d.notes || '')}</div></td>
+                <td><div style="font-weight:600">${escapeHtml(d.device_name)}</div><div style="font-size:12px;color:var(--muted)">${escapeHtml(d.notes || '')}</div></td>
                 <td><span class="badge">${escapeHtml(d.device_type)}</span></td>
                 <td>${statusBadge(d.status)}</td>
                 <td>${escapeHtml(d.role_name || '—')} ${d.pending_role_name ? `<span class="badge badge-warn">→ ${escapeHtml(d.pending_role_name)}</span>` : ''}</td>
                 <td class="mono" style="font-size:12px">${d.token_prefix ? `${escapeHtml(d.token_prefix)}…` : '—'}</td>
-                <td style="font-size:12px;color:var(--text-muted)">${escapeHtml(formatIsoTime(d.last_heartbeat_at))}</td>
+                <td style="font-size:12px;color:var(--muted)">${escapeHtml(formatIsoTime(d.last_heartbeat_at))}</td>
                 <td><div class="actions-cell">
                   <button class="btn btn-sm" data-action="role" data-id="${escapeHtml(d.id)}">${escapeHtml(t('pushRole', lang))}</button>
                   <button class="btn btn-sm" data-action="rotate" data-id="${escapeHtml(d.id)}">${escapeHtml(t('rotateToken', lang))}</button>

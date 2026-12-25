@@ -4,34 +4,35 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>TalkAlive — 开源实时数字人引擎</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="/shared/theme.css" />
+  <link rel="stylesheet" href="/test-page.css" />
 </head>
-<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col">
+<body>
   <!-- Top Bar -->
-  <header class="border-b border-slate-800 bg-slate-900/90 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-    <div class="flex items-center gap-3">
-      <span class="text-lg font-bold tracking-tight text-sky-400">TalkAlive</span>
-      <span id="taglineBadge" class="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">Talk with Real Motion · 实时数字人引擎</span>
-      <span id="runtimeModeTopBadge" class="text-xs px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-200 border border-amber-500/40 inline-flex items-center gap-1.5">
-        <span id="runtimeModeTopDot" class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+  <header class="test-header">
+    <div class="test-brand-group">
+      <span class="test-brand">TalkAlive</span>
+      <span id="taglineBadge" class="test-tagline">Talk with Real Motion · 实时数字人引擎</span>
+      <span id="runtimeModeTopBadge" class="mode-badge mode-badge-mock">
+        <span id="runtimeModeTopDot" class="mode-dot"></span>
         <span id="runtimeModeTopText">演练模式 Mock</span>
       </span>
     </div>
 
-    <div class="flex flex-wrap items-center gap-2 text-xs">
-      <label id="roleSelectWrap" class="hidden flex items-center gap-1.5 bg-slate-800/80 px-2.5 py-1.5 rounded-lg border border-slate-700">
-        <span id="roleLabel" class="text-slate-400">角色设定</span>
-        <select id="roleSelect" class="bg-transparent text-slate-100 focus:outline-none"></select>
+    <div class="test-controls">
+      <label id="roleSelectWrap" class="ctrl-pill hidden">
+        <span id="roleLabel">角色预设</span>
+        <select id="roleSelect"></select>
       </label>
 
-      <label id="avatarSelectWrap" class="hidden flex items-center gap-1.5 bg-slate-800/80 px-2.5 py-1.5 rounded-lg border border-slate-700">
-        <span id="avatarLabel" class="text-slate-400">角色</span>
-        <select id="avatarSelect" class="bg-transparent text-slate-100 focus:outline-none"></select>
+      <label id="avatarSelectWrap" class="ctrl-pill hidden">
+        <span id="avatarLabel">形象</span>
+        <select id="avatarSelect"></select>
       </label>
 
-      <label class="flex items-center gap-1.5 bg-slate-800/80 px-2.5 py-1.5 rounded-lg border border-slate-700">
-        <span id="backendLabel" class="text-slate-400">后端</span>
-        <select id="backendSelect" class="bg-transparent text-slate-100 focus:outline-none">
+      <label class="ctrl-pill">
+        <span id="backendLabel">后端</span>
+        <select id="backendSelect">
           <option value="mock" id="optBackendMock">mock (纯 CPU)</option>
           <option value="musetalk-1.5" id="optBackendMuseTalk">musetalk-1.5 (GPU 推荐)</option>
           <option value="quicktalk" id="optBackendQuickTalk">quicktalk (非商用研究)</option>
@@ -40,106 +41,106 @@
         </select>
       </label>
 
-      <label class="flex items-center gap-1.5 bg-slate-800/80 px-2.5 py-1.5 rounded-lg border border-slate-700">
-        <span id="ttsLabel" class="text-slate-400">语音</span>
-        <select id="ttsSelect" class="bg-transparent text-slate-100 focus:outline-none">
+      <label class="ctrl-pill">
+        <span id="ttsLabel">语音</span>
+        <select id="ttsSelect">
           <option value="edge_tts">edge_tts</option>
           <option value="openai_tts">openai_tts</option>
           <option value="off" id="optTtsOff">off (静音字幕)</option>
         </select>
       </label>
 
-      <button id="settingsBtn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition">
+      <button id="settingsBtn" class="hdr-btn">
         LLM 设置
       </button>
 
-      <a id="studioAdminLink" href="/admin" class="px-3 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 transition">
+      <a id="studioAdminLink" href="/admin" class="hdr-btn hdr-btn-ink">
         管理后台
       </a>
 
       <!-- Lightweight zh / EN switcher (persisted in localStorage) -->
-      <div id="langSwitcher" class="inline-flex items-center rounded-lg bg-slate-800 border border-slate-700 p-0.5" role="group" aria-label="Language">
-        <button id="langZhBtn" type="button" data-lang="zh" class="px-2 py-1 rounded-md text-[11px] font-semibold transition bg-sky-500 text-slate-950">中文</button>
-        <button id="langEnBtn" type="button" data-lang="en" class="px-2 py-1 rounded-md text-[11px] font-semibold transition text-slate-300 hover:text-slate-100">EN</button>
+      <div id="langSwitcher" class="lang-pill" role="group" aria-label="Language">
+        <button id="langZhBtn" type="button" data-lang="zh" class="lang-opt active">中文</button>
+        <button id="langEnBtn" type="button" data-lang="en" class="lang-opt">EN</button>
       </div>
 
-      <span id="connDot" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700">
-        <span class="w-2 h-2 rounded-full bg-amber-400" id="connIndicator"></span>
+      <span id="connDot" class="conn-pill">
+        <span class="conn-dot" id="connIndicator"></span>
         <span id="connText">连接中</span>
       </span>
     </div>
   </header>
 
   <!-- No LLM Key Banner + Zero-Key Local Rehearsal CTA -->
-  <div id="noKeyBanner" class="hidden bg-amber-500/15 border-b border-amber-500/40 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-sm">
-    <div id="noKeyText" class="text-amber-200">
+  <div id="noKeyBanner" class="nokey-banner hidden">
+    <div id="noKeyText">
       未检测到 LLM Key，点击右上角「LLM 设置」填入 OpenAI 兼容 Key（或指向本地 Ollama），也可以直接免 Key 体验 9 态动作：
     </div>
-    <button id="rehearsalBannerBtn" class="px-3.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-semibold text-xs transition">
+    <button id="rehearsalBannerBtn" class="hdr-btn hdr-btn-ink">
       本地演练（免 LLM Key）
     </button>
   </div>
 
   <!-- Main Workspace -->
-  <main class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 p-4 max-w-7xl w-full mx-auto">
-    <!-- Left: 9:16 Digital Human Canvas + Debug Strip -->
-    <section class="lg:col-span-5 flex flex-col gap-3">
-      <div class="relative bg-slate-950 border border-slate-800 rounded-2xl overflow-hidden aspect-[9/16] max-h-[640px] max-w-[360px] mx-auto w-full flex items-center justify-center shadow-xl">
-        <video id="avatarVideo" class="hidden w-full h-full object-contain" autoplay playsinline muted loop></video>
-        <canvas id="avatarCanvas" width="360" height="640" class="w-full h-full object-contain"></canvas>
+  <main class="workspace">
+    <!-- Left: 9:16 #0c0a09 Cinema Digital Human Stage + Debug Strip -->
+    <section class="stage-col">
+      <div class="stage-frame">
+        <video id="avatarVideo" class="hidden" autoplay playsinline muted loop></video>
+        <canvas id="avatarCanvas" width="360" height="640"></canvas>
 
         <!-- Bottom-left live telemetry badge -->
-        <div class="absolute left-3 bottom-3 bg-slate-950/85 backdrop-blur border border-slate-700/80 rounded-xl px-3 py-1.5 text-xs font-mono flex items-center gap-2">
-          <span class="text-sky-400 font-semibold" id="emoBadge">[emo: neutral]</span>
-          <span class="text-slate-500">·</span>
-          <span class="text-slate-300" id="fpsBadge">25fps</span>
-          <span class="text-slate-500 hidden" id="modeBadgeSep">·</span>
-          <span class="text-violet-300 hidden" id="modeBadge"></span>
-          <span class="text-slate-500">·</span>
-          <span class="text-emerald-400" id="latencyBadge">0ms</span>
+        <div class="telemetry-pill">
+          <span class="telemetry-accent" id="emoBadge">[emo: neutral]</span>
+          <span class="telemetry-sep">·</span>
+          <span id="fpsBadge">25fps</span>
+          <span class="telemetry-sep hidden" id="modeBadgeSep">·</span>
+          <span class="hidden" id="modeBadge"></span>
+          <span class="telemetry-sep">·</span>
+          <span class="telemetry-ok" id="latencyBadge">0ms</span>
         </div>
       </div>
 
       <!-- 5 Core Emotions (+ Optional Thinking) Direct Emotion Chips & State Machine Inspector -->
-      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3">
-        <div class="flex items-center justify-between gap-2 mb-2">
-          <span id="fsmTitle" class="text-xs font-semibold text-slate-300">5 核心情绪 + 可选 thinking（9 态变体）直测 / 状态机调试条</span>
-          <span class="text-[11px] font-mono text-slate-400" id="fsmInspector">cur=demo_idle · next=none</span>
+      <div class="fsm-card">
+        <div class="fsm-head">
+          <span id="fsmTitle" class="fsm-title">5 核心情绪 + 可选 thinking（9 态变体）直测 / 状态机调试条</span>
+          <span class="fsm-inspector" id="fsmInspector">cur=demo_idle · next=none</span>
         </div>
-        <div id="emotionChips" class="flex flex-wrap gap-1.5"></div>
+        <div id="emotionChips" class="chip-row"></div>
       </div>
     </section>
 
     <!-- Right: Real-time Chat, Subtitles & Tool Cards -->
-    <section class="lg:col-span-7 flex flex-col bg-slate-900/90 border border-slate-800 rounded-2xl overflow-hidden min-h-[480px] max-h-[760px]">
-      <div class="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
-        <h2 id="chatPanelTitle" class="text-sm font-semibold text-slate-200">对话与实时净化字幕</h2>
-        <div class="flex flex-wrap gap-1.5">
-          <button id="quickPromptHappy" data-prompt-key="happy" class="quick-prompt text-xs px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+    <section class="chat-panel">
+      <div class="chat-head">
+        <h2 id="chatPanelTitle" class="chat-title">对话与实时净化字幕</h2>
+        <div class="quick-row">
+          <button id="quickPromptHappy" data-prompt-key="happy" class="quick-prompt hdr-btn">
             做个开心表情
           </button>
-          <button id="quickPromptTime" data-prompt-key="time" class="quick-prompt text-xs px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+          <button id="quickPromptTime" data-prompt-key="time" class="quick-prompt hdr-btn">
             查一下当前时间
           </button>
-          <button id="rehearsalInlineBtn" class="text-xs px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 transition">
+          <button id="rehearsalInlineBtn" class="hdr-btn hdr-btn-ink">
             本地演练
           </button>
         </div>
       </div>
 
-      <div id="chatLog" class="flex-1 overflow-y-auto p-4 space-y-3 text-sm">
-        <div id="welcomeNotice" class="text-xs text-slate-400 bg-slate-950/60 border border-slate-800 rounded-xl p-3">
-          欢迎体验 <strong class="text-slate-200">TalkAlive</strong>。所有 <code class="text-sky-400">[emo:*]</code> 控制标签与 Emoji 都会在流式阶段被彻底剥离，仅驱动动作状态机而不进入 TTS 与字幕。
+      <div id="chatLog" class="chat-log">
+        <div id="welcomeNotice" class="welcome-note">
+          欢迎体验 <strong>TalkAlive</strong>。所有 <code>[emo:*]</code> 控制标签与 Emoji 都会在流式阶段被彻底剥离，仅驱动动作状态机而不进入 TTS 与字幕。
         </div>
       </div>
 
       <!-- Bottom Controls -->
-      <div class="p-3 border-t border-slate-800 bg-slate-950/60 flex items-center gap-2">
+      <div class="chat-footer">
         <button
           id="micBtn"
           disabled
           title="ASR 已关闭，可纯文字直聊或在配置中开启"
-          class="px-3 py-2 rounded-xl bg-slate-800/60 text-slate-500 border border-slate-800 cursor-not-allowed text-xs shrink-0"
+          class="mic-btn is-off"
         >
           ASR 已关闭
         </button>
@@ -147,12 +148,12 @@
           id="chatInput"
           type="text"
           placeholder="输入消息，回车发送..."
-          class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-sky-500"
+          class="chat-input"
         />
-        <button id="sendBtn" class="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-sm transition shrink-0">
+        <button id="sendBtn" class="send-btn">
           发送
         </button>
-        <button id="interruptBtn" class="px-3.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 font-semibold text-sm transition shrink-0">
+        <button id="interruptBtn" class="interrupt-btn">
           ⏹ 打断
         </button>
       </div>
@@ -160,31 +161,29 @@
   </main>
 
   <!-- LLM Settings Modal -->
-  <div id="settingsModal" class="hidden fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl">
-      <div class="flex items-center justify-between">
-        <h3 id="settingsModalTitle" class="font-semibold text-slate-100">OpenAI 兼容 LLM 设置（仅存内存，不写盘）</h3>
-        <button id="closeSettingsBtn" class="text-slate-400 hover:text-slate-200 text-sm">关闭</button>
+  <div id="settingsModal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="modal-card-head">
+        <h3 id="settingsModalTitle">OpenAI 兼容 LLM 设置（仅存内存，不写盘）</h3>
+        <button id="closeSettingsBtn" class="hdr-btn">关闭</button>
       </div>
-      <div class="space-y-3 text-xs">
-        <div>
-          <label id="lblBaseUrl" class="block text-slate-400 mb-1">Base URL（支持 OpenAI / DeepSeek / Qwen / Ollama / vLLM）</label>
-          <input id="cfgBaseUrl" type="text" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100" />
-        </div>
-        <div>
-          <label id="lblModel" class="block text-slate-400 mb-1">模型名称 (Model)</label>
-          <input id="cfgModel" type="text" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100" />
-        </div>
-        <div>
-          <label id="lblApiKey" class="block text-slate-400 mb-1">API Key（本地 Ollama 可留空）</label>
-          <input id="cfgApiKey" type="password" placeholder="sk-..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100" />
-        </div>
-        <p id="voiceHintText" class="text-[11px] text-slate-400 bg-slate-950/70 border border-slate-800 rounded-lg px-2.5 py-2">
-          默认主语音为中文（zh-CN-XiaoxiaoNeural）；如需英文语音，可在环境变量设置 EDGE_TTS_VOICE=en-US-AriaNeural。
-        </p>
+      <div class="modal-field">
+        <label id="lblBaseUrl">Base URL（支持 OpenAI / DeepSeek / Qwen / Ollama / vLLM）</label>
+        <input id="cfgBaseUrl" type="text" />
       </div>
-      <div class="flex justify-end gap-2 pt-2">
-        <button id="saveSettingsBtn" class="px-4 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-xs">
+      <div class="modal-field">
+        <label id="lblModel">模型名称 (Model)</label>
+        <input id="cfgModel" type="text" />
+      </div>
+      <div class="modal-field">
+        <label id="lblApiKey">API Key（本地 Ollama 可留空）</label>
+        <input id="cfgApiKey" type="password" placeholder="sk-..." />
+      </div>
+      <p id="voiceHintText" class="voice-hint">
+        默认主语音为中文（zh-CN-XiaoxiaoNeural）；如需英文语音，可在环境变量设置 EDGE_TTS_VOICE=en-US-AriaNeural。
+      </p>
+      <div class="modal-card-foot">
+        <button id="saveSettingsBtn" class="hdr-btn hdr-btn-ink">
           应用配置
         </button>
       </div>
@@ -201,10 +200,10 @@
         htmlLang: 'zh-CN',
         pageTitle: 'TalkAlive — 开源实时数字人引擎',
         tagline: 'Talk with Real Motion · 实时数字人引擎',
-        roleLabel: '角色设定',
+        roleLabel: '角色预设',
         studioAdminLink: '管理后台',
         modeMockDefault: '演练模式 Mock（未检测到可用 GPU）',
-        avatarLabel: '角色',
+        avatarLabel: '形象',
         avatarOptFemale: '女主播 (realistic)',
         avatarOptMale: '男主播 (realistic)',
         avatarOptStylized3d: '3D 卡通 (免烘焙)',
@@ -232,7 +231,7 @@
         quickTimeLabel: '查一下当前时间',
         quickTimePrompt: '帮我查一下当前时间',
         rehearsalInlineBtn: '本地演练',
-        welcomeHtml: '欢迎体验 <strong class="text-slate-200">TalkAlive</strong>。所有 <code class="text-sky-400">[emo:*]</code> 控制标签与 Emoji 都会在流式阶段被彻底剥离，仅驱动动作状态机而不进入 TTS 与字幕。',
+        welcomeHtml: '欢迎体验 <strong>TalkAlive</strong>。所有 <code>[emo:*]</code> 控制标签与 Emoji 都会在流式阶段被彻底剥离，仅驱动动作状态机而不进入 TTS 与字幕。',
         asrOff: 'ASR 已关闭',
         asrOffTitle: 'ASR 已关闭，可纯文字直聊或在配置中开启',
         asrReady: '🎙 语音',
@@ -260,7 +259,7 @@
         toolTriggerPrefix: 'Tool 耗时触发 ->',
         interruptedNotice: '⏹ 已打断播报并立即回到 idle',
         genericError: '发生错误',
-        workerFallbackPrefix: '无法连接 GPU LiveTalking Worker',
+        workerFallbackPrefix: '无法连接 GPU 推理 Worker',
         workerFallbackSuffix: '，已自动回落到 mock 模式。',
         initFailedPrefix: '初始化失败',
       },
@@ -268,7 +267,7 @@
         htmlLang: 'en',
         pageTitle: 'TalkAlive — Open-Source Real-Time Digital Human Runtime',
         tagline: 'Talk with Real Motion · Digital Human Runtime',
-        roleLabel: 'Role',
+        roleLabel: 'Role preset',
         studioAdminLink: 'Studio',
         modeMockDefault: 'Mock Rehearsal (No NVIDIA GPU detected)',
         avatarLabel: 'Avatar',
@@ -299,7 +298,7 @@
         quickTimeLabel: 'Check Time',
         quickTimePrompt: 'What is the current time?',
         rehearsalInlineBtn: 'Rehearsal',
-        welcomeHtml: 'Welcome to <strong class="text-slate-200">TalkAlive</strong>. All <code class="text-sky-400">[emo:*]</code> control tags and emojis are stripped during streaming so they only drive the motion state machine, never TTS or subtitles.',
+        welcomeHtml: 'Welcome to <strong>TalkAlive</strong>. All <code>[emo:*]</code> control tags and emojis are stripped during streaming so they only drive the motion state machine, never TTS or subtitles.',
         asrOff: 'ASR Off',
         asrOffTitle: 'ASR is disabled; chat via text or enable ASR in config',
         asrReady: '🎙 Voice',
@@ -327,7 +326,7 @@
         toolTriggerPrefix: 'Tool latency triggered ->',
         interruptedNotice: '⏹ Interrupted playback and snapped back to idle',
         genericError: 'An error occurred',
-        workerFallbackPrefix: 'Cannot connect to GPU LiveTalking Worker',
+        workerFallbackPrefix: 'Cannot connect to GPU Worker',
         workerFallbackSuffix: '; automatically fell back to mock mode.',
         initFailedPrefix: 'Initialization failed',
       },
@@ -485,40 +484,39 @@
       updateMicButton();
       els.connText.textContent = dict[connStateKey] || dict.connConnecting;
 
-      const activeBtnCls = 'px-2 py-1 rounded-md text-[11px] font-semibold transition bg-sky-500 text-slate-950';
-      const idleBtnCls = 'px-2 py-1 rounded-md text-[11px] font-semibold transition text-slate-300 hover:text-slate-100';
+      const activeBtnCls = 'lang-opt active';
+      const idleBtnCls = 'lang-opt';
       els.langZhBtn.className = currentLang === 'zh' ? activeBtnCls : idleBtnCls;
       els.langEnBtn.className = currentLang === 'en' ? activeBtnCls : idleBtnCls;
       media?.setLang(currentLang);
     }
 
     function updateMicButton() {
-      const base = 'px-3 py-2 rounded-xl border text-xs shrink-0 transition font-medium';
       if (!asrActive) {
         els.micBtn.disabled = true;
         els.micBtn.textContent = t('asrOff');
         els.micBtn.title = t('asrOffTitle');
-        els.micBtn.className = `${base} bg-slate-800/60 text-slate-500 border-slate-800 cursor-not-allowed`;
+        els.micBtn.className = 'mic-btn is-off';
         return;
       }
       if (micState === 'recording') {
         els.micBtn.disabled = false;
         els.micBtn.textContent = t('asrRecording');
         els.micBtn.title = t('asrRecordingTitle');
-        els.micBtn.className = `${base} bg-rose-500/25 hover:bg-rose-500/35 text-rose-200 border-rose-400/70 cursor-pointer animate-pulse`;
+        els.micBtn.className = 'mic-btn is-recording';
         return;
       }
       if (micState === 'transcribing') {
         els.micBtn.disabled = true;
         els.micBtn.textContent = t('asrTranscribing');
         els.micBtn.title = t('asrTranscribingTitle');
-        els.micBtn.className = `${base} bg-amber-500/20 text-amber-200 border-amber-400/50 cursor-wait`;
+        els.micBtn.className = 'mic-btn is-transcribing';
         return;
       }
       els.micBtn.disabled = false;
       els.micBtn.textContent = t('asrReady');
       els.micBtn.title = t('asrReadyTitle');
-      els.micBtn.className = `${base} bg-slate-800 hover:bg-sky-500/20 text-sky-300 border-sky-500/40 cursor-pointer`;
+      els.micBtn.className = 'mic-btn';
     }
 
     async function blobToPcm16k(blob) {
@@ -657,25 +655,25 @@
     function setConnection(ok, stateKey) {
       connOk = ok;
       connStateKey = stateKey;
-      els.connIndicator.className = `w-2 h-2 rounded-full ${ok ? 'bg-emerald-400' : 'bg-rose-400'}`;
+      els.connIndicator.className = `conn-dot ${ok ? 'ok' : 'err'}`;
       els.connText.textContent = t(stateKey);
     }
 
     function appendMessage(role, content, badge = '') {
       const wrap = document.createElement('div');
-      wrap.className = role === 'user' ? 'flex justify-end' : 'flex justify-start';
+      wrap.className = role === 'user' ? 'msg-row user' : 'msg-row other';
       const bubble = document.createElement('div');
       bubble.className =
         role === 'user'
-          ? 'max-w-[82%] bg-sky-500/20 border border-sky-500/40 text-sky-100 rounded-2xl px-3.5 py-2'
+          ? 'msg-bubble user'
           : role === 'tool'
-            ? 'max-w-[85%] bg-amber-500/15 border border-amber-500/40 text-amber-200 rounded-xl px-3 py-1.5 text-xs font-mono'
+            ? 'msg-bubble tool'
             : role === 'error'
-              ? 'max-w-[85%] bg-rose-500/15 border border-rose-500/40 text-rose-200 rounded-xl px-3 py-2 text-xs'
-              : 'max-w-[85%] bg-slate-800/90 border border-slate-700 text-slate-100 rounded-2xl px-3.5 py-2';
+              ? 'msg-bubble error'
+              : 'msg-bubble assistant';
       if (badge) {
         const tag = document.createElement('span');
-        tag.className = 'inline-block text-[11px] font-mono text-sky-300 mr-1.5';
+        tag.className = 'msg-tag';
         tag.textContent = badge;
         bubble.appendChild(tag);
       }
@@ -721,8 +719,7 @@
       els.emotionChips.innerHTML = '';
       for (const [emo, action] of Object.entries(profile.emotions)) {
         const btn = document.createElement('button');
-        btn.className =
-          'text-[11px] font-mono px-2 py-1 rounded-lg bg-slate-800 hover:bg-sky-500/20 hover:text-sky-300 border border-slate-700 text-slate-300 transition';
+        btn.className = 'emo-chip';
         const vCount = Array.isArray(action.variants) ? action.variants.length : 1;
         btn.textContent = vCount > 1 ? `${emo} (${vCount})` : emo;
         btn.title = action.description || emo;
@@ -898,12 +895,8 @@
       if (!els.runtimeModeTopBadge || !els.runtimeModeTopText || !els.runtimeModeTopDot) return;
       const rm = runtimeModeInfo || { mode: 'mock' };
       const isGpu = rm.mode === 'gpu';
-      els.runtimeModeTopBadge.className = isGpu
-        ? 'text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-200 border border-emerald-500/40 inline-flex items-center gap-1.5'
-        : 'text-xs px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-200 border border-amber-500/40 inline-flex items-center gap-1.5';
-      els.runtimeModeTopDot.className = isGpu
-        ? 'w-1.5 h-1.5 rounded-full bg-emerald-400'
-        : 'w-1.5 h-1.5 rounded-full bg-amber-400';
+      els.runtimeModeTopBadge.className = isGpu ? 'mode-badge mode-badge-gpu' : 'mode-badge mode-badge-mock';
+      els.runtimeModeTopDot.className = 'mode-dot';
       els.runtimeModeTopText.textContent = currentLang === 'en'
         ? (rm.badge_en || t('modeMockDefault'))
         : (rm.badge_zh || t('modeMockDefault'));

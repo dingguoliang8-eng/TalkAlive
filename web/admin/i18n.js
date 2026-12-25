@@ -110,7 +110,7 @@ export const DICT = {
     copied: '已复制',
     workerHealthTitle: 'GPU Worker 与本机显卡健康状态',
     localGpu: '本机 NVIDIA GPU',
-    remoteWorker: '远程 LiveTalking Worker',
+    remoteWorker: '远程推理 Worker',
     activeSessions: '活跃会话',
     noDevices: '暂无已注册设备。注册首个测试终端后，可复制 curl 命令验证心跳上线。',
     // Settings
@@ -235,7 +235,7 @@ export const DICT = {
     copied: 'Copied',
     workerHealthTitle: 'GPU Worker & Local GPU Health',
     localGpu: 'Local NVIDIA GPU',
-    remoteWorker: 'Remote LiveTalking Worker',
+    remoteWorker: 'Remote GPU Worker',
     activeSessions: 'Active Sessions',
     noDevices: 'No devices registered yet. Create one to copy a curl heartbeat example.',
     settingsTitle: 'Settings',

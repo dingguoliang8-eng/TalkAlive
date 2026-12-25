@@ -1,4 +1,4 @@
-"""Lightweight NVIDIA GPU auto-detection and LiveTalking worker health probe."""
+"""Lightweight NVIDIA GPU auto-detection and inference Worker health probe."""
 
 from __future__ import annotations
 
@@ -126,7 +126,7 @@ def probe_worker_health(
     timeout_s: float = 2.0,
     client: httpx.Client | None = None,
 ) -> dict[str, Any]:
-    """Probe a LiveTalking worker `/health` endpoint with graceful fallback."""
+    """Probe a GPU Worker `/health` endpoint with graceful fallback."""
     clean_url = (base_url or "").strip().rstrip("/")
     if not clean_url:
         return {
@@ -136,7 +136,7 @@ def probe_worker_health(
             "model": "",
             "active_sessions": 0,
             "license_notice": None,
-            "error": "LIVETALKING_URL not configured",
+            "error": "GPU Worker URL not configured",
         }
 
     owns_client = client is None
@@ -231,7 +231,7 @@ def resolve_effective_lipsync(
 
     if not worker.get("reachable"):
         detail = str(worker.get("error") or "").strip()
-        reason = f"LiveTalking worker unreachable ({detail})" if detail else "LiveTalking worker unreachable"
+        reason = f"GPU Worker unreachable ({detail})" if detail else "GPU Worker unreachable"
         return {
             "mode": "mock",
             "effective_backend": "mock",

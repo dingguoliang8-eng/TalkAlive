@@ -4,10 +4,17 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>TalkAlive Studio — Login</title>
+  <link rel="stylesheet" href="/shared/theme.css" />
   <link rel="stylesheet" href="/admin/static/styles.css" />
 </head>
 <body>
   <main class="auth-page">
+    <div class="orb-field" aria-hidden="true">
+      <div class="orb orb-mint"></div>
+      <div class="orb orb-peach"></div>
+      <div class="orb orb-lavender"></div>
+      <div class="orb orb-sky"></div>
+    </div>
     <section class="auth-card">
       <div class="auth-brand-row">
         <span class="brand">TalkAlive Studio</span>
@@ -28,10 +35,10 @@
           <label for="password" id="lblPass">密码</label>
           <input class="input" id="password" name="password" type="password" required autocomplete="current-password" />
         </div>
-        <button class="btn btn-primary" type="submit" id="submitBtn" style="width:100%">登录</button>
+        <button class="btn btn-primary" type="submit" id="submitBtn" style="width:100%;height:42px;margin-top:4px">登录</button>
       </form>
-      <p style="margin:14px 0 0; font-size:12px; text-align:center;">
-        <a href="/" id="backLink">← 返回测试页</a>
+      <p style="margin:18px 0 0; text-align:center;">
+        <a href="/" id="backLink" class="auth-back-link">← 返回测试页</a>
       </p>
     </section>
   </main>

@@ -32,13 +32,13 @@ When exposing TalkAlive through an AutoDL public proxy URL (or any non-loopback 
 # Default startup (AUTH=on, auto-detects NVIDIA GPU)
 ./scripts/quickstart.sh
 
-# Connect a running LiveTalking GPU Worker
+# Connect a running GPU Worker
 export LIVETALKING_URL="http://127.0.0.1:8010"
 export LIPSYNC_BACKEND="auto"
 ./scripts/quickstart.sh
 ```
 
-- When an NVIDIA GPU **and** reachable LiveTalking Worker `/health` are detected, the UI badge shows **`GPU Lip-Sync (<backend>)`**.
+- When an NVIDIA GPU **and** reachable GPU Worker `/health` are detected, the UI badge shows **`GPU Lip-Sync (<backend>)`**.
 - When no GPU or Worker is reachable, the server falls back honestly to **`Mock Rehearsal`** mode and surfaces the exact reason in the badge and `/admin#devices`.
 
 ## 4. On-Demand GPU Weights (Explicit License Acceptance)

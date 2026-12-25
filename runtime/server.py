@@ -772,12 +772,12 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
         except LiveTalkingOfferTimeout as exc:
             raise HTTPException(
                 503,
-                f"LiveTalking worker is still preparing the offer: {exc}",
+                f"GPU Worker is still preparing the offer: {exc}",
                 headers={"Retry-After": "5"},
             ) from exc
         except Exception as exc:
             detail = str(exc).strip() or type(exc).__name__
-            raise HTTPException(502, f"LiveTalking worker /offer failed: {detail}") from exc
+            raise HTTPException(502, f"GPU Worker /offer failed: {detail}") from exc
         await rec.lipsync.close()
         rec.lipsync = lt_sess
         return {
@@ -1096,6 +1096,30 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
                 await state.llm.interrupt(rec.active_turn_id)
             if rec.active_task is not None and not rec.active_task.done():
                 rec.active_task.cancel()
+
+    # Shared ElevenLabs editorial design tokens (single source of truth) & favicon
+    shared_theme_css = resolve_repo_path("docs") / "live-demo" / "theme.css"
+    favicon_svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
+        '<rect width="32" height="32" rx="8" fill="#0c0a09"/>'
+        '<text x="16" y="21" text-anchor="middle" fill="#f5f5f5" '
+        'font-family="Georgia,serif" font-size="16" font-weight="400">T</text>'
+        '</svg>'
+    )
+
+    @app.get("/shared/theme.css")
+    def shared_theme() -> Response:
+        if shared_theme_css.is_file():
+            return FileResponse(shared_theme_css, media_type="text/css")
+        return Response(content="", media_type="text/css")
+
+    @app.get("/favicon.ico")
+    def favicon() -> Response:
+        return Response(
+            content=favicon_svg,
+            media_type="image/svg+xml",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
 
     # TalkAlive Studio auth, 6 admin modules, device Bearer API, and /admin zero-build routes
     register_studio_routes(app, state)
