@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TalkAlive Studio</title>
+  <link rel="stylesheet" href="/admin/static/styles.css" />
+</head>
+<body>
+  <div class="studio-shell">
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="brand">TalkAlive Studio</span>
+        <span class="brand-sub" id="brandSub">Studio 管理后台</span>
+        <span class="badge badge-warn" id="runtimeModeBadge"><span class="dot"></span><span id="runtimeModeText">Mock</span></span>
+      </div>
+      <div class="topbar-right">
+        <span class="badge" id="userBadge">—</span>
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button type="button" class="lang-btn active" id="langZhBtn">中文</button>
+          <button type="button" class="lang-btn" id="langEnBtn">EN</button>
+        </div>
+        <button type="button" class="btn btn-sm" id="logoutBtn">退出登录</button>
+      </div>
+    </header>
+
+    <aside class="sidebar" id="sidebarNav">
+      <a href="/" target="_blank" rel="noopener" class="nav-item" id="navTestPage">测试演练 ↗</a>
+      <div class="nav-divider"></div>
+      <button type="button" class="nav-item active" data-view="roles" id="navRoles">角色管理</button>
+      <button type="button" class="nav-item" data-view="avatars" id="navAvatars">数字人形象</button>
+      <button type="button" class="nav-item" data-view="voices" id="navVoices">音色管理</button>
+      <button type="button" class="nav-item" data-view="kb" id="navKb">知识库</button>
+      <button type="button" class="nav-item" data-view="devices" id="navDevices">设备管理</button>
+      <div class="nav-divider"></div>
+      <button type="button" class="nav-item" data-view="settings" id="navSettings">系统设置</button>
+    </aside>
+
+    <main class="main-area" id="viewRoot"></main>
+  </div>
+
+  <div id="modalRoot"></div>
+  <div class="toast-root" id="toastRoot"></div>
+
+  <script type="module" src="/admin/static/app.js"></script>
+</body>
+</html>

@@ -12,9 +12,18 @@
     <div class="flex items-center gap-3">
       <span class="text-lg font-bold tracking-tight text-sky-400">TalkAlive</span>
       <span id="taglineBadge" class="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">Talk with Real Motion · 实时数字人引擎</span>
+      <span id="runtimeModeTopBadge" class="text-xs px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-200 border border-amber-500/40 inline-flex items-center gap-1.5">
+        <span id="runtimeModeTopDot" class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+        <span id="runtimeModeTopText">演练模式 Mock</span>
+      </span>
     </div>
 
     <div class="flex flex-wrap items-center gap-2 text-xs">
+      <label id="roleSelectWrap" class="hidden flex items-center gap-1.5 bg-slate-800/80 px-2.5 py-1.5 rounded-lg border border-slate-700">
+        <span id="roleLabel" class="text-slate-400">角色设定</span>
+        <select id="roleSelect" class="bg-transparent text-slate-100 focus:outline-none"></select>
+      </label>
+
       <label id="avatarSelectWrap" class="hidden flex items-center gap-1.5 bg-slate-800/80 px-2.5 py-1.5 rounded-lg border border-slate-700">
         <span id="avatarLabel" class="text-slate-400">角色</span>
         <select id="avatarSelect" class="bg-transparent text-slate-100 focus:outline-none"></select>
@@ -43,6 +52,10 @@
       <button id="settingsBtn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition">
         LLM 设置
       </button>
+
+      <a id="studioAdminLink" href="/admin" class="px-3 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 transition">
+        管理后台
+      </a>
 
       <!-- Lightweight zh / EN switcher (persisted in localStorage) -->
       <div id="langSwitcher" class="inline-flex items-center rounded-lg bg-slate-800 border border-slate-700 p-0.5" role="group" aria-label="Language">
@@ -188,6 +201,9 @@
         htmlLang: 'zh-CN',
         pageTitle: 'TalkAlive — 开源实时数字人引擎',
         tagline: 'Talk with Real Motion · 实时数字人引擎',
+        roleLabel: '角色设定',
+        studioAdminLink: '管理后台',
+        modeMockDefault: '演练模式 Mock（未检测到可用 GPU）',
         avatarLabel: '角色',
         avatarOptFemale: '女主播 (realistic)',
         avatarOptMale: '男主播 (realistic)',
@@ -252,6 +268,9 @@
         htmlLang: 'en',
         pageTitle: 'TalkAlive — Open-Source Real-Time Digital Human Runtime',
         tagline: 'Talk with Real Motion · Digital Human Runtime',
+        roleLabel: 'Role',
+        studioAdminLink: 'Studio',
+        modeMockDefault: 'Mock Rehearsal (No NVIDIA GPU detected)',
         avatarLabel: 'Avatar',
         avatarOptFemale: 'Female (realistic)',
         avatarOptMale: 'Male (realistic)',
@@ -316,6 +335,13 @@
 
     const els = {
       taglineBadge: document.getElementById('taglineBadge'),
+      runtimeModeTopBadge: document.getElementById('runtimeModeTopBadge'),
+      runtimeModeTopDot: document.getElementById('runtimeModeTopDot'),
+      runtimeModeTopText: document.getElementById('runtimeModeTopText'),
+      roleSelectWrap: document.getElementById('roleSelectWrap'),
+      roleLabel: document.getElementById('roleLabel'),
+      roleSelect: document.getElementById('roleSelect'),
+      studioAdminLink: document.getElementById('studioAdminLink'),
       avatarSelectWrap: document.getElementById('avatarSelectWrap'),
       avatarLabel: document.getElementById('avatarLabel'),
       avatarSelect: document.getElementById('avatarSelect'),
@@ -391,6 +417,9 @@
     let activeProfile = null;
     let demoAvatars = {};
     let currentAvatarKey = 'female';
+    let studioRoles = [];
+    let currentRoleId = '';
+    let runtimeModeInfo = null;
     let controller = null;
     let media = null;
     let activeTurnId = null;
@@ -415,6 +444,9 @@
       document.documentElement.lang = dict.htmlLang;
       document.title = dict.pageTitle;
       els.taglineBadge.textContent = dict.tagline;
+      if (els.roleLabel) els.roleLabel.textContent = dict.roleLabel;
+      if (els.studioAdminLink) els.studioAdminLink.textContent = dict.studioAdminLink;
+      updateRuntimeModeBadge();
       if (els.avatarLabel) els.avatarLabel.textContent = dict.avatarLabel;
       renderAvatarOptions();
       updateTelemetryBadges();
@@ -773,7 +805,13 @@
       turnStartedAt = performance.now();
       controller.begin(activeTurnId);
       appendMessage('user', clean);
-      ws.send(JSON.stringify({ type: 'chat', turn_id: activeTurnId, text: clean, lang: currentLang }));
+      ws.send(JSON.stringify({
+        type: 'chat',
+        turn_id: activeTurnId,
+        text: clean,
+        lang: currentLang,
+        ...(currentRoleId ? { role_id: currentRoleId } : {}),
+      }));
       els.chatInput.value = '';
     }
 
@@ -856,6 +894,54 @@
       els.avatarSelectWrap.classList.remove('hidden');
     }
 
+    function updateRuntimeModeBadge() {
+      if (!els.runtimeModeTopBadge || !els.runtimeModeTopText || !els.runtimeModeTopDot) return;
+      const rm = runtimeModeInfo || { mode: 'mock' };
+      const isGpu = rm.mode === 'gpu';
+      els.runtimeModeTopBadge.className = isGpu
+        ? 'text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-200 border border-emerald-500/40 inline-flex items-center gap-1.5'
+        : 'text-xs px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-200 border border-amber-500/40 inline-flex items-center gap-1.5';
+      els.runtimeModeTopDot.className = isGpu
+        ? 'w-1.5 h-1.5 rounded-full bg-emerald-400'
+        : 'w-1.5 h-1.5 rounded-full bg-amber-400';
+      els.runtimeModeTopText.textContent = currentLang === 'en'
+        ? (rm.badge_en || t('modeMockDefault'))
+        : (rm.badge_zh || t('modeMockDefault'));
+    }
+
+    function renderRoleOptions() {
+      if (!els.roleSelect || !els.roleSelectWrap) return;
+      if (!Array.isArray(studioRoles) || studioRoles.length === 0) {
+        els.roleSelectWrap.classList.add('hidden');
+        return;
+      }
+      els.roleSelect.innerHTML = '';
+      for (const r of studioRoles) {
+        const opt = document.createElement('option');
+        opt.value = r.id;
+        opt.textContent = r.name;
+        els.roleSelect.appendChild(opt);
+      }
+      if (currentRoleId && studioRoles.some((r) => r.id === currentRoleId)) {
+        els.roleSelect.value = currentRoleId;
+      }
+      els.roleSelectWrap.classList.remove('hidden');
+    }
+
+    function selectStudioRole(roleId) {
+      currentRoleId = roleId || '';
+      const role = studioRoles.find((r) => r.id === currentRoleId);
+      if (role?.avatar_key && demoAvatars[role.avatar_key]) {
+        selectLocalAvatar(role.avatar_key);
+      }
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'set_role', role_id: currentRoleId }));
+      }
+      if (role?.opening_line) {
+        appendMessage('assistant', role.opening_line, `[${role.name}]`);
+      }
+    }
+
     function updateTelemetryBadges() {
       if (!media) return;
       if (els.fpsBadge) {
@@ -909,7 +995,13 @@
       els.micBtn.disabled = !asrActive;
 
       demoAvatars = st.demo_avatars && typeof st.demo_avatars === 'object' ? st.demo_avatars : {};
-      currentAvatarKey = st.default_avatar || Object.keys(demoAvatars)[0] || 'female';
+      runtimeModeInfo = st.runtime_mode || null;
+      studioRoles = Array.isArray(st.roles) ? st.roles : [];
+      currentRoleId = st.default_role_id || studioRoles[0]?.id || '';
+      const defaultRole = studioRoles.find((r) => r.id === currentRoleId);
+      currentAvatarKey = (defaultRole?.avatar_key && demoAvatars[defaultRole.avatar_key])
+        ? defaultRole.avatar_key
+        : (st.default_avatar || Object.keys(demoAvatars)[0] || 'female');
       const initialManifest = demoAvatars[currentAvatarKey] || st.demo_avatar || {};
       baseProfile = st.profile;
       const initialProfile = buildProfileForManifest(baseProfile, initialManifest);
@@ -928,14 +1020,20 @@
         },
       });
 
+      renderRoleOptions();
       renderAvatarOptions();
+      updateRuntimeModeBadge();
       updateTelemetryBadges();
       applyLanguage(currentLang);
 
       const sessResp = await fetch('/api/v1/session', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ backend: st.active.lipsync, avatar_id: initialProfile.idle_avatar_id }),
+        body: JSON.stringify({
+          backend: st.active.lipsync,
+          avatar_id: initialProfile.idle_avatar_id,
+          ...(currentRoleId ? { role_id: currentRoleId } : {}),
+        }),
       });
       const sess = await sessResp.json();
       sessionId = sess.session_id;
@@ -955,6 +1053,9 @@
     }
 
     // Event bindings
+    if (els.roleSelect) {
+      els.roleSelect.onchange = () => selectStudioRole(els.roleSelect.value);
+    }
     if (els.avatarSelect) {
       els.avatarSelect.onchange = () => selectLocalAvatar(els.avatarSelect.value);
     }
