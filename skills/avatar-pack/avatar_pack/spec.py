@@ -325,7 +325,7 @@ class ProjectSpec(BaseModel):
     max_attempts: int = 2
     avatar_style: Literal["realistic", "stylized_3d"] = "realistic"
     lip_mode: Literal["auto", "closed_lips", "animated_talk"] = "auto"
-    framing: Literal["half_body", "full_body"] = "half_body"
+    framing: Literal["half_body", "three_quarter", "full_body"] = "half_body"
     background_preset: Literal["hologram_pure_black", "hologram_dark", "studio_light", "studio_white"] = (
         "hologram_pure_black"
     )
@@ -491,7 +491,7 @@ class ProjectSpec(BaseModel):
         return bool(
             self.resolved_anchor_mode == "generate"
             and self.avatar_style != "stylized_3d"
-            and self.framing in {"full_body", "half_body"}
+            and self.framing in {"full_body", "three_quarter", "half_body"}
             and self.use_standard_template
         )
 

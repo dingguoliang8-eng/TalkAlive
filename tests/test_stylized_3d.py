@@ -268,7 +268,7 @@ def test_compile_video_prompt_split_and_char_limits() -> None:
     for state in STATE_ORDER:
         # Realistic unchanged (check closed-lip and bare wrists preserved on DashScope/compact)
         r_pos, r_neg = compile_video_prompt(prompts, state, provider_kind="aliyun_dashscope", background_preset="hologram_pure_black")
-        assert "双唇轻抿紧闭" in r_pos
+        assert "双唇轻抿闭合" in r_pos
         assert "open mouth" in r_neg
 
         for bg in (*BACKGROUND_PRESETS, "custom_background"):

@@ -129,7 +129,7 @@ def precheck(image: str, mode: str, state: str, skip_cv: bool, avatar_style: str
 @click.option("--source-photo", default=None, type=click.Path(dir_okay=False), help="raw portrait photo path (Image 1)")
 @click.option("--background-image", default=None, type=click.Path(dir_okay=False), help="optional custom background image path")
 @click.option("--anchor-image", default=None, type=click.Path(dir_okay=False), help="optional already-compliant 9:16 anchor image path")
-@click.option("--framing", type=click.Choice(["half_body", "full_body"]), default=None, help="target framing (default: half_body)")
+@click.option("--framing", type=click.Choice(["half_body", "three_quarter", "full_body"]), default=None, help="target framing (default: half_body)")
 @click.option("--portrait-finish", type=click.Choice(["natural", "showroom"]), default=None)
 @click.option(
     "--background-preset",

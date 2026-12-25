@@ -90,7 +90,12 @@ avatar-pack images --spec ./project.aliyun_anchor.yaml --confirm-brief
 
 1. **统一 `idle→idle` 自然全往返 + 无损静音**：严禁 `idle→pose` 单程插值 + `ping-pong` 逐帧倒放，也严禁在动作提示词中注入过度僵硬的定格词；统一走 `idle→idle` 自然全往返并用 `ffmpeg -c:v copy -an` 无损剥离音轨。
 2. **3D 角色口型红线**：`stylized_3d` 角色禁用 MuseTalk 等真人修口型模型，禁止句中停顿切回 `idle`（防重影）；说话阶段仅正向循环有效动嘴帧区间（可复用 `check_animated_talk_mouth_window` 检测尾段闭唇静止）。提示词中需限制夸张口型（禁大张 O 型嘴、夸张龇牙/过度露齿）。
-3. **`google_gflow` 通道提醒**：默认按 `720p` 原片上限规划，`1080p` 超分易超时；3D 角色若偏幼态比例易被服务端拒单，建议采用 25–28 岁成年比例。
+3. **`google_gflow` 通道与 QuickTalk 烘焙实战铁律**：
+   - 默认按 `720p` 原片上限规划，`1080p` 超分易超时；3D 角色若偏幼态比例易被服务端拒单，建议采用 25–28 岁成年比例。
+   - 提示词采用**无主体词骨架**（去掉 `The young woman` / `The man` 与 `smile`，直接以 `Static camera ... Stays wide awake...` 开头）规避 `PUBLIC_ERROR_PROMINENT_PEOPLE_FILTER_FAILED`。
+   - `welcome` 显式锁头（`zero nodding and zero bowing`）；`nod` 强制使用**零微笑、不低头的超轻微平视点头**（`chin moves down only about 1 centimeter`，压低鼻尖纵向位移避免 2D 口型发软）。
+   - `explain_left` / `explain_right` 必须使用画面坐标原生单侧出片（`Only the arm on the left/right side of the image...`），**严禁镜像 `hflip`**（会反转摄影棚打光方向）。
+   - QuickTalk 烘焙优先采用 **SCRFD `det_10g` 精准 5 点关键点** + 较紧追踪平滑（`0.90/0.10`），避免刚性检测框估算在点头/表情帧出现嘴部偏移。
 4. **`wan2.7-i2v` 默认 `[3:-1]` 亮度跳变裁边**：实测 `wan2.7-i2v` 原片首尾帧（`f0..f2` / `f_last`）自带约 `+3.1` 亮度跳变，流水线 `build` / `rebuild` 在 `video_model == "wan2.7-i2v"` 且 `nb_frames >= 24` 且未显式覆盖 trim 参数时自动执行 `[3:-1]` 裁边（可将首尾 MAD 从 `3.00–3.83` 降至 `0.06–0.62`）；可通过 `auto_edge_trim=False` 或显式 `trim_start`/`trim_end` 关闭/覆写。
 5. **多段编排与 `seamlock` 口径**：先拼接 `idle→idle` 长底片再一次性烘焙口型 / `1.0×` 原速对齐时长，严禁把半途举手片段强压进 `0.4s` 尾巴。`seamlock.py` 默认使用逐像素运动门控 + `DEFAULT_BLEND_FRAMES = 3` 防双臂重影；仅对已自然回正底片推荐 `seam_lock_frames=10`（`blend_frames=10`）获得更柔和过渡。
 6. **`SHA256SUMS` 强制含 `manifest.json`**：打包与发布统一调用 `avatar_pack.manifest.write_sha256sums` / `verify_sha256sums`，强制将 `manifest.json` 纳入 `SHA256SUMS`（防止漏写触发 CI 校验失败）。

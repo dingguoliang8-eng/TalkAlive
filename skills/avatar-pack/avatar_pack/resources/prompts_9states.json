@@ -52,6 +52,15 @@
         "prompt_fragment": "Full-body standing vertical 9:16 (1080x1920) composition: subject fills 92%-94% of vertical frame height, tight top headroom strictly 3%-5% (crown of head close to top safe margin, never leave 10%+ empty space above head), complete shoes visible with 3%-5% bottom margin, achieving native face height ~190-210 px at 1080x1920 (>= 95 px when scaled to 540x960).",
         "ground_contact_fragment": "Include natural soft ground-contact shadows beneath both shoes and a subtle floor-horizon transition."
       },
+      "three_quarter": {
+        "framing": "three_quarter",
+        "label": "Three-Quarter Portrait (Mid-Thigh / Above-Knee Up, Full Hands In Frame)",
+        "height_coverage": "mid_thigh_above_knee_up",
+        "headroom_pct": "7%-9%",
+        "footroom_pct": null,
+        "face_target_px": "native face width >= 384 px (ideal >= 512 px) at 1080x1920",
+        "prompt_fragment": "Centered three-quarter (mid-thigh / above-knee up) vertical 9:16 (1080x1920) composition at eye level: top headroom ~7%-9%, both shoulders, arms, and both hands completely inside the frame without cropping fingers at the bottom edge, and crisp large front-facing face with native face width >= 384 px (ideal >= 512 px) at 1080x1920."
+      },
       "half_body": {
         "framing": "half_body",
         "label": "Seven-Tenths / Half-Body Portrait (Mid-Thigh / Above-Knee Up, Full Hands In Frame)",
@@ -103,6 +112,7 @@
     "demo_casting_poses": {
       "full_body_natural": "POSE & FRAMING: Strictly straight-on symmetrical front-facing standing pose (0-degree torso rotation, no side twist, no contrapposto hip shift, head upright and level with zero tilt), both feet planted flat and parallel facing forward, relaxed shoulders, both arms hanging naturally straight down with slight visible gap from torso and hips, all ten fingers relaxed and clearly visible (no fists, no pockets, hands well away from face). Locked vertical framing: exact 4% top headroom above hair crown, 92% full-body height (head-to-sole), and 4% clean floor margin below both shoe soles.",
       "full_body_folded": "POSE & FRAMING: Strictly straight-on symmetrical front-facing standing pose (0-degree torso rotation, no side twist, head upright and level with zero tilt), both feet planted flat and parallel facing forward, poised shoulders, both hands gently folded in front of the abdomen in a polished showroom concierge posture (all fingers natural and anatomically clean, well away from face). Locked vertical framing: exact 4% top headroom above hair crown, 92% full-body height (head-to-sole), and 4% clean floor margin below both shoe soles.",
+      "three_quarter_natural": "POSE & FRAMING: Strictly straight-on symmetrical front-facing three-quarter pose (mid-thigh / above-knee up, 0-degree torso rotation, head upright and level with zero tilt), relaxed shoulders, arms resting naturally with slight visible gap from torso and BOTH hands completely inside the frame well away from face and bottom edge. Locked vertical framing: ~8% top headroom above hair crown, balanced mid-thigh crop with native face width >= 384 px.",
       "half_body_desk": "POSE: Seated upright strictly straight-on facing forward (0-degree torso rotation, head upright and level with zero tilt), poised shoulders, BOTH forearms and relaxed hands resting gracefully and completely visible inside frame on the desktop well away from the face (all ten fingers clear and anatomically accurate, never cropped off bottom edge).",
       "half_body_relaxed": "POSE: Upright straight-on front-facing pose (0-degree torso rotation, head upright and level with zero tilt), poised relaxed shoulders, arms resting naturally with BOTH hands cleanly visible inside frame well away from face and mouth (all ten fingers relaxed and anatomically accurate, never cropped at bottom edge)."
     },
@@ -126,7 +136,7 @@
         "camera_lock": "Native 1080x1920 (9:16) static locked-off camera, 4.00s at 24fps. Zero zoom, pan, tilt, or focus breathing.",
         "identity_environment_lock": "Appearance whitelist: exact face, hairstyle, fixed outfit fabric/collar, fixed standing position, bare wrists, direct eye contact into camera throughout, and clean static background. Accessory blacklist: no wristwatch, bracelet, ring, or added accessories.",
         "start_end_loop_constraint": "Hard start-end frame lock: frame 0 and final frame are identically common_anchor.png; head, shoulders, and hands naturally return to the exact anchor pose before the final frames without cross-fade.",
-        "dashscope_core_action": "自然舒缓呼吸与轻柔眨眼，姿态端正沉稳，眼神平静直视镜头，双臂自然垂放保持稳定",
+        "dashscope_core_action": "自然进行一次轻微的胸腔与双肩起伏呼吸（约2秒缓慢吸气微抬、约2秒柔和呼气回落），中间仅快速轻眨眼一次并立即自然睁开，眼神持续灵动聚焦镜头，双臂自然垂放于身侧随呼吸微微放松",
         "core_action": "Subtle natural breathing and gentle blinking only while maintaining steady direct eye contact into the lens and sharp facial detail on every frame.",
         "strict_negative_constraints": "No talking, no open mouth, no teeth, no mid-clip blur, no wristwatch or jewelry, no looking away, no head bob.",
         "stylized_3d_core_action_zh": "自然舒缓呼吸与轻柔眨眼，身体重心保持稳定，双臂自然垂放于身侧，神态亲切放松",
@@ -142,7 +152,7 @@
         "camera_lock": "Native 1080x1920 (9:16) static locked-off camera, 4.00s at 24fps. Maintain crisp facial sharpness across all frames.",
         "identity_environment_lock": "Appearance whitelist: exact face, hairstyle, fixed outfit fabric/collar, fixed standing position, bare wrists, direct eye contact into camera throughout, and static background. Accessory blacklist: zero wristwatch, bracelet, ring, or added accessories.",
         "start_end_loop_constraint": "Hard start-end frame lock on common_anchor.png: begin from anchor at 0.00s and naturally lower the hand, shoulders, and head back to the exact anchor pose by 3.50s-4.00s.",
-        "dashscope_core_action": "眼神柔和亲切并轻轻颔首，同时抬起人物右手（画面左侧）至肩部高度向镜头从容挥手致意，手掌舒展远离面部，手腕裸露，动作完成后顺滑放下",
+        "dashscope_core_action": "头部与颈部保持水平稳定不点头不鞠躬，眼神柔和亲切直视镜头，同时抬起人物右手（画面左侧）至肩部高度向镜头从容挥手致意，手掌舒展远离面部，手腕裸露，动作完成后顺滑放回初始位置",
         "core_action": "Natural warm smile in the eyes (slight cheek lift) and subtle friendly head nod while raising character's right hand (viewer's left) cleanly to shoulder/cheek height in a relaxed, generous open-palm wave with bare wrist, then smoothly lowering back to resting anchor posture with direct eye contact, sealed lips, and zero teeth.",
         "strict_negative_constraints": "No wristwatch or bracelet on raised wrist, no open mouth, no teeth, no talking, no hand crossing mouth/chin/eyes, no mid-clip blur, no looking away.",
         "stylized_3d_core_action_zh": "眼神明亮亲切并轻轻颔首，同时抬起角色右手（画面左侧）向镜头活泼友善地挥手致意，手部保留在画幅安全区内、远离面部",
@@ -174,13 +184,13 @@
         "camera_lock": "Native 1080x1920 (9:16) static locked-off camera, 4.00s at 24fps. Maintain crisp facial sharpness across all frames.",
         "identity_environment_lock": "Appearance whitelist: exact face, hairstyle, fixed outfit fabric/collar, fixed standing position, bare wrists, direct eye contact into camera throughout, and static background. Accessory blacklist: zero wristwatch, bracelet, ring, or added accessories.",
         "start_end_loop_constraint": "Hard start-end frame lock on common_anchor.png: naturally return shoulders, head, and both hands to exact anchor pose by 3.50s-4.00s.",
-        "dashscope_core_action": "眼神沉稳专注，双手在胸腹下方自然轻幅舒展做从容示意手势，手腕裸露，禁止转手腕、画圈或搓手，重心轻微放松调整，随后顺滑收回",
+        "dashscope_core_action": "眼神自然亲切，双臂自肩部自然弯肘、前臂靠近胸腹前方，双手掌心温和微开做克制优雅的常规示意手势，手腕自然平直放松、动作幅度小而柔和，随后顺滑落回身侧",
         "core_action": "Natural subtle brow and eye engagement with gentle open-palm conversational hand motion at lower chest level (bare wrists; no wrist spinning, circling, or palm-flipping) and relaxed weight shift, returning cleanly to neutral anchor with direct eye contact and sealed lips.",
         "strict_negative_constraints": "No wristwatch or bracelet, no wrist spinning, circling, or palm-flipping, no talking, no open mouth, no teeth, no hand near face, no mid-clip blur, no looking away.",
         "stylized_3d_core_action_zh": "眼神生动专注，双手在胸腹前自然舒展做轻快友好的讲解示意手势，禁止转手腕、画圈或搓手，手臂动作圆润不触碰画幅边缘",
         "stylized_3d_core_action_en": "engaged lively eyes, both hands gesturing smoothly and naturally in front of the chest/torso as if warmly explaining (no wrist spinning, circling, or palm-flipping), arms staying comfortably inside the safe frame margins"
       },
-      "negative_prompt": "wristwatch, smartwatch, bracelet, ring, wrist spinning, circling, palm-flipping, talking, open mouth, teeth, hand near face, mid-clip blur, looking away, camera motion"
+      "negative_prompt": "wristwatch, smartwatch, bracelet, ring, wrist spinning, circling, palm-flipping, 转手腕, 画圈, 搓手, talking, open mouth, teeth, hand near face, mid-clip blur, looking away, camera motion"
     },
     {
       "id": "explain_left",
@@ -190,7 +200,7 @@
         "camera_lock": "Native 1080x1920 (9:16) static locked-off camera, 4.00s at 24fps. Maintain crisp facial sharpness across all frames.",
         "identity_environment_lock": "Appearance whitelist: exact face, hairstyle, fixed outfit fabric/collar, fixed standing position, bare wrists, direct eye contact into camera throughout, and static background. Accessory blacklist: zero wristwatch, bracelet, ring, or added accessories.",
         "start_end_loop_constraint": "Hard start-end frame lock on common_anchor.png: naturally bring arm, shoulders, and head back to exact anchor pose before the final frames.",
-        "dashscope_core_action": "眼神直视镜头，伸出人物右手（画面左侧）掌心自然朝前做优雅引导示意手势，手部保持在下巴以下且手腕裸露，随后顺滑收回",
+        "dashscope_core_action": "眼神直视镜头，人物自身右臂自肩部自然弯肘轻抬至胸腹侧前方，前臂与手掌温和舒展微开做克制引导示意，手部保持在下巴以下且手腕自然平直裸露，另一只手臂放松垂于身侧，随后顺滑落回身侧",
         "core_action": "Extend character's right hand (viewer's left) with bare wrist in an open guiding gesture while maintaining direct eye contact into the lens, then smoothly return to neutral anchor. Lips remain sealed.",
         "strict_negative_constraints": "Do not mirror (must be viewer's left); no wristwatch or bracelet, no open mouth, no teeth, no hand crossing mouth/eyes, no mid-clip blur, no looking away, |yaw| <= 16 deg.",
         "stylized_3d_core_action_zh": "眼神直视镜头，伸出角色右手（画面左侧）在身体侧前方做生动友好的引导示意手势，手部完全保持在安全框内",
@@ -206,7 +216,7 @@
         "camera_lock": "Native 1080x1920 (9:16) static locked-off camera, 4.00s at 24fps. Maintain crisp facial sharpness across all frames.",
         "identity_environment_lock": "Appearance whitelist: exact face, hairstyle, fixed outfit fabric/collar, fixed standing position, bare wrists, direct eye contact into camera throughout, and static background. Accessory blacklist: zero wristwatch, bracelet, ring, or added accessories.",
         "start_end_loop_constraint": "Hard start-end frame lock on common_anchor.png: naturally bring arm, shoulders, and head back to exact anchor pose before the final frames.",
-        "dashscope_core_action": "眼神直视镜头，伸出人物左手（画面右侧）掌心自然朝前做优雅引导示意手势，手部保持在下巴以下且手腕裸露，随后顺滑收回",
+        "dashscope_core_action": "眼神直视镜头，人物自身左臂自肩部自然弯肘轻抬至胸腹侧前方，前臂与手掌温和舒展微开做克制引导示意，手部保持在下巴以下且手腕自然平直裸露，另一只手臂放松垂于身侧，随后顺滑落回身侧",
         "core_action": "Extend character's left hand (viewer's right) with bare wrist in an open guiding gesture while maintaining direct eye contact into the lens, then smoothly return to neutral anchor. Lips remain sealed.",
         "strict_negative_constraints": "Do not mirror (must be viewer's right); no wristwatch or bracelet, no open mouth, no teeth, no hand crossing mouth/eyes, no mid-clip blur, no looking away, |yaw| <= 16 deg.",
         "stylized_3d_core_action_zh": "眼神直视镜头，伸出角色左手（画面右侧）在身体侧前方做生动友好的引导示意手势，手部完全保持在安全框内",
@@ -222,13 +232,13 @@
         "camera_lock": "Native 1080x1920 (9:16) static locked-off camera, 4.00s at 24fps. Maintain crisp facial sharpness across all frames.",
         "identity_environment_lock": "Appearance whitelist: exact face, hairstyle, fixed outfit fabric/collar, fixed standing position, bare wrists, direct eye contact into camera throughout, and static background. Accessory blacklist: zero wristwatch, bracelet, ring, or added accessories.",
         "start_end_loop_constraint": "Hard start-end frame lock on common_anchor.png: naturally return both hands, shoulders, and head to exact anchor pose before the final frames.",
-        "dashscope_core_action": "眼神投入有神，双手在胸前高度自然展开做沉稳有力的双掌强调示意手势，手腕裸露并远离面部，禁止转手腕、画圈或搓手，随后顺滑收回",
+        "dashscope_core_action": "眼神投入有神，双臂自肩部自然弯肘抬至胸前中线附近，双手掌心温和微开做沉稳克制的双掌重点示意，手腕自然平直裸露、双肩放松不耸肩，幅度适中不夸张外扩，随后顺滑落回身侧",
         "core_action": "Engaged expressive eyes and poised two-hand open presenting gesture at chest height with bare wrists (no wrist spinning, circling, or palm-flipping) emphasizing a key point while maintaining direct eye contact, then smoothly returning to neutral anchor with sealed lips throughout.",
         "strict_negative_constraints": "No wristwatch or bracelet, no wrist spinning, circling, or palm-flipping, no talking, no open mouth, no teeth, hands clear of mouth/chin/eyes, no mid-clip blur, no looking away.",
         "stylized_3d_core_action_zh": "眼神投入充满活力，双手在胸前自然展开做清晰生动的双掌强调讲解手势，禁止转手腕、画圈或搓手，手臂保持在安全框内且远离面部",
         "stylized_3d_core_action_en": "enthusiastic expressive eyes, both hands opening smoothly at chest height in a clear emphatic double-palm explaining gesture (no wrist spinning, circling, or palm-flipping), staying within safe margins and away from the face"
       },
-      "negative_prompt": "wristwatch, smartwatch, bracelet, ring, wrist spinning, circling, palm-flipping, talking, open mouth, teeth, hand covering mouth, mid-clip blur, looking away, camera motion"
+      "negative_prompt": "wristwatch, smartwatch, bracelet, ring, wrist spinning, circling, palm-flipping, 转手腕, 画圈, 搓手, talking, open mouth, teeth, hand covering mouth, mid-clip blur, looking away, camera motion"
     },
     {
       "id": "happy",
@@ -254,7 +264,7 @@
         "camera_lock": "Native 1080x1920 (9:16) static locked-off camera, 4.00s at 24fps. Maintain crisp facial sharpness across all frames.",
         "identity_environment_lock": "Appearance whitelist: exact face, hairstyle, fixed outfit fabric/collar, fixed standing position, bare wrists, direct eye contact into camera throughout, and static background. Accessory blacklist: zero wristwatch, bracelet, ring, or added accessories.",
         "start_end_loop_constraint": "Hard start-end frame lock on common_anchor.png: return head and shoulders cleanly to eye-level neutral anchor pose before the final frames.",
-        "dashscope_core_action": "从容轻幅点头两次，动作柔和克制、头部仅轻微上下俯仰，眼神始终直视镜头，双唇保持轻抿紧闭，随后顺滑回正",
+        "dashscope_core_action": "执行一次极轻微的平视颔首点头（下巴仅轻落约1厘米后立即回正），保持面部正面平直朝向镜头，不低头不鞠躬、眼神始终平视直视镜头不向下看，双唇自然闭合不刻意微笑，双臂保持在初始位置稳定放松",
         "core_action": "Two natural unhurried affirmative head nods with warm attentive eyes and subtle micro-smile maintaining direct eye contact into the lens, returning cleanly to neutral anchor posture with sealed lips throughout.",
         "strict_negative_constraints": "No open mouth, no teeth, no heavy head drop hiding eyes, no wristwatch or jewelry, no mid-clip blur, no looking away, no camera movement.",
         "stylized_3d_core_action_zh": "轻快友善地点头两次，头部柔和上下俯仰，眼神始终直视镜头，姿态自然有活力",

@@ -75,6 +75,21 @@ def _default_prompts() -> dict:
                         "floor-horizon transition."
                     ),
                 },
+                "three_quarter": {
+                    "framing": "three_quarter",
+                    "label": "Three-Quarter Portrait (Mid-Thigh / Above-Knee Up, Full Hands In Frame)",
+                    "height_coverage": "mid_thigh_above_knee_up",
+                    "headroom_pct": "7%-9%",
+                    "footroom_pct": None,
+                    "face_target_px": "native face width >= 384 px (ideal >= 512 px) at 1080x1920",
+                    "prompt_fragment": (
+                        "Centered three-quarter (mid-thigh / above-knee up) vertical 9:16 (1080x1920) "
+                        "composition at eye level: top headroom ~7%-9%, both shoulders, arms, and both hands "
+                        "completely inside the frame without cropping fingers at the bottom edge, "
+                        "and crisp large front-facing face with native face width >= 384 px (ideal >= 512 px) "
+                        "at 1080x1920."
+                    ),
+                },
                 "half_body": {
                     "framing": "half_body",
                     "label": "Seven-Tenths / Half-Body Portrait (Mid-Thigh / Above-Knee Up, Full Hands In Frame)",
@@ -571,7 +586,7 @@ def compile_video_prompt(
             core_action = vp.strip()
         core_action = _strip_trailing_return_clause(core_action.rstrip("。，、；.,;"))
         dur_str = f"{duration_s:.2f}s"
-        settle_str = f"{max(0.5, duration_s - 0.8):.2f}s"
+        settle_str = f"{max(0.5, duration_s - 0.6):.2f}s"
         bg_zh, bg_neg_zh = _resolve_video_background_lock_zh(
             background_preset=background_preset,
             has_custom_background=has_custom_background,
@@ -580,9 +595,9 @@ def compile_video_prompt(
             neg = f"{neg}; {bg_neg_zh}" if neg else bg_neg_zh
         bg_clause = bg_zh if bg_zh else "背景与首尾帧保持完全静止一致"
         compact = (
-            f"固定机位竖屏{resolution}，{bg_clause}，与首尾帧人物容貌、发型、眼镜、服装和光影完全一致。"
-            f"人物全程双唇轻抿紧闭成一条平静直线、神情沉稳专注、眼神直视镜头，面部下半区保持静止。"
-            f"动作：{core_action}，{settle_str}前平滑回到初始站姿，{settle_str}至{dur_str}完全静止保持与尾帧一致。"
+            f"固定机位竖屏{resolution}，{bg_clause}，与首尾帧人物容貌、发型、面部配饰、服装和光影完全一致。"
+            f"人物全程双唇轻抿闭合、下颌放松稳定、神情自然亲切、眼神灵动直视镜头。"
+            f"动作：{core_action}，{settle_str}前柔和收束回到初始自然站姿，{settle_str}至{dur_str}保持舒缓平静并与尾帧自然衔接。"
         )
         positive = _sanitize(_render_runtime_placeholders(compact, duration_s=duration_s, resolution=resolution))
         positive = re.sub(r"\s+", " ", positive).strip()
@@ -590,6 +605,90 @@ def compile_video_prompt(
         if len(positive) > limit:
             positive = positive[: limit - 1].rstrip(" ,;.") + "。"
         return positive, neg
+
+    if provider_kind == "google_gflow":
+        core_action = ""
+        if isinstance(vp, dict):
+            core_action = str(vp.get("core_action") or "").strip()
+        elif isinstance(vp, str):
+            core_action = vp.strip()
+        # Strip exact timestamp ranges and trailing return clauses to avoid duplication/truncation
+        core_action = re.sub(
+            r"\bbetween\s+\d+(?:\.\d+)?s\s+and\s+\d+(?:\.\d+)?s,?\s*",
+            "",
+            core_action,
+            flags=re.IGNORECASE,
+        )
+        core_action = re.sub(r"\brelaxed\b", "natural", core_action, flags=re.IGNORECASE)
+        core_action = re.sub(r"\s*\([^)]*(?:wrist spinning|yaw|no talking)[^)]*\)", "", core_action, flags=re.IGNORECASE)
+        core_action = re.sub(
+            r",?\s*(?:then\s+)?smoothly\s+return(?:ing)?\s+to\s+(?:the\s+)?(?:neutral|exact|anchor)\s+[^.]*\.?",
+            "",
+            core_action,
+            flags=re.IGNORECASE,
+        )
+        core_action = re.sub(r"\s+", " ", core_action).strip().rstrip(".,;")
+        # Remove smile tokens that can trigger prominent-people filters on Flow video frames
+        core_action = re.sub(r"\b(?:warm\s+|gentle\s+|soft\s+|slight\s+)?smil(?:e|ing)\b", "calm pleasant expression", core_action, flags=re.IGNORECASE)
+        bg_clause = f" {bg_pos}" if bg_pos else " Static background unchanged."
+        if state == "idle":
+            action_sentence = ""
+            head_clause = "Visible soft chest and shoulder breathing, natural subtle head micro-motion, one quick natural blink opening immediately. "
+        elif state == "welcome":
+            action_sentence = f"{core_action}. "
+            head_clause = (
+                "Head and neck stay completely level and still with zero nodding and zero bowing. "
+                "Visible soft chest breathing and one quick natural blink opening immediately. "
+            )
+        elif state == "nod":
+            action_sentence = (
+                "Performs a tiny, barely perceptible upright nod (chin moves down only about 1 centimeter "
+                "and returns immediately), keeping the face flat and strictly frontal toward the lens with "
+                "no bowing, no downward head tilt, and eyes never looking down. "
+                "Arms stay resting calmly in their starting position. "
+            )
+            head_clause = (
+                "Neutral calm lips gently closed, zero smile. "
+                "Visible soft chest breathing and one quick natural blink opening immediately. "
+            )
+        elif state in {"explain_left", "explain_right"}:
+            side = "left" if state == "explain_left" else "right"
+            action_sentence = (
+                f"Keeps head, face, and eyes facing straight forward into the camera without turning the head. "
+                f"Only the arm on the {side} side of the image bends at the elbow and lifts smoothly to "
+                f"mid-chest height with an open palm gesture below chin level; "
+                f"the opposite arm stays resting calmly in its starting position. "
+            )
+            head_clause = "Visible soft chest breathing and one quick natural blink opening immediately. "
+        else:
+            action_sentence = f"{core_action}. "
+            head_clause = (
+                "Visible soft chest and shoulder breathing, natural subtle head micro-motion, "
+                "one quick natural blink opening immediately. "
+            )
+        compact = (
+            f"Static camera,{bg_clause} "
+            f"Stays wide awake looking straight into the lens with bright steady eyes and lips gently closed. "
+            f"{head_clause}"
+            f"{action_sentence}"
+            f"Smoothly return to exact anchor pose with eyes open and lips closed."
+        )
+        positive = _sanitize(_render_runtime_placeholders(compact, duration_s=duration_s, resolution=resolution))
+        positive = re.sub(r"\s+", " ", positive).strip()
+        # Keep gflow negative prompt clean English only (strip CJK tokens)
+        en_neg_tokens = [
+            tok.strip()
+            for tok in re.split(r"[,;]+", neg)
+            if tok.strip() and not re.search(r"[\u4e00-\u9fff]", tok)
+        ]
+        if "sleepy eyes" not in [t.lower() for t in en_neg_tokens]:
+            en_neg_tokens.append("closed eyes held")
+            en_neg_tokens.append("sleepy eyes")
+        gflow_neg = ", ".join(dict.fromkeys(en_neg_tokens))
+        limit = min(int(effective_max or 800), 800)
+        if len(positive) > limit:
+            positive = positive[: limit - 1].rstrip(" ,;.") + "."
+        return positive, gflow_neg
 
     if effective_max is not None:
         core_action = ""
@@ -626,11 +725,11 @@ def compile_video_prompt(
 
 def anchor_framing_spec(
     prompts: dict,
-    framing: Literal["half_body", "full_body"] = "half_body",
+    framing: Literal["half_body", "three_quarter", "full_body"] = "half_body",
 ) -> dict[str, Any]:
     defaults = _default_prompts()["anchor"]["framing_specs"]
     specs = (prompts.get("anchor") or {}).get("framing_specs") or {}
-    key = "full_body" if framing == "full_body" else "half_body"
+    key = framing if framing in {"full_body", "three_quarter", "half_body"} else "half_body"
     merged = dict(defaults[key])
     if isinstance(specs.get(key), dict):
         merged.update(specs[key])
@@ -641,7 +740,7 @@ def anchor_prompt(
     prompts: dict,
     *,
     has_background_image: bool = False,
-    framing: Literal["half_body", "full_body"] = "half_body",
+    framing: Literal["half_body", "three_quarter", "full_body"] = "half_body",
     background_preset: Literal["hologram_pure_black", "hologram_dark", "studio_light", "studio_white"] = DEFAULT_BACKGROUND_PRESET,
 ) -> str:
     anchor_cfg = prompts.get("anchor") or {}
@@ -780,7 +879,7 @@ def demo_casting_prompt(
 
 def _stylized_3d_anchor_recipe(
     *,
-    framing: Literal["half_body", "full_body"],
+    framing: Literal["half_body", "three_quarter", "full_body"],
     resolved_bg_preset: str,
     has_bg: bool,
     is_dashscope: bool,
@@ -802,6 +901,21 @@ def _stylized_3d_anchor_recipe(
             "Centered full-body vertical 9:16 composition: character height fills 72%-76% of frame height, "
             "maximum width <= 68% of frame width, ~8% bottom margin below shoes, >= 16% margin on left and right, "
             "and >= 16% top headroom so arm gestures never clip outside the frame."
+        )
+    elif framing == "three_quarter":
+        framing_spec = {
+            "framing": "three_quarter",
+            "label": "Stylized 3D Three-Quarter Safe Box (Mid-Thigh Up, W <= 72%, Top >= 12%)",
+            "height_coverage": "mid_thigh_above_knee_up (max width <= 72%)",
+            "headroom_pct": ">=12%",
+            "footroom_pct": None,
+            "face_target_px": "stylized 3D IP (preserve native head-to-body ratio)",
+        }
+        framing_zh = "七分身正面居中构图（大腿中段/膝上）：角色最大宽度 ≤72%，头顶留白 ≥12%，双肩与双手完整保留在安全框内"
+        framing_en = (
+            "Centered three-quarter (mid-thigh / above-knee up) vertical 9:16 composition: "
+            "maximum character width <= 72% of frame width, top headroom >= 12%, "
+            "both shoulders and hands completely inside the frame with generous side margins."
         )
     else:
         framing_spec = {
@@ -892,7 +1006,7 @@ def build_anchor_prompt_plan(
     source_photo: str | Path | None = None,
     background_image: str | Path | None = None,
     anchor_image: str | Path | None = None,
-    framing: Literal["half_body", "full_body"] = "half_body",
+    framing: Literal["half_body", "three_quarter", "full_body"] = "half_body",
     background_preset: Literal["hologram_pure_black", "hologram_dark", "studio_light", "studio_white"] = DEFAULT_BACKGROUND_PRESET,
     dashscope_finish: str | None = None,
     scene_preset: str | None = None,

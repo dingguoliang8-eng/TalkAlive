@@ -391,8 +391,14 @@ def test_prompts_wrist_spin_and_3d_mouth_restraint_and_skill_rules():
         pos_en, neg_en = compile_video_prompt(prompts, state, provider_kind="google_gflow")
         combined_en = f"{pos_en}\n{neg_en}".lower()
         assert "wrist spinning" in combined_en and "palm-flipping" in combined_en
-        pos_zh, _ = compile_video_prompt(prompts, state, provider_kind="aliyun_dashscope")
-        assert "禁止转手腕" in pos_zh or "转手腕" in pos_zh
+        pos_zh, neg_zh = compile_video_prompt(prompts, state, provider_kind="aliyun_dashscope")
+        assert "禁止转手腕" not in pos_zh
+        assert "转手腕" in neg_zh
+        assert "面部下半区保持静止" not in pos_zh
+        assert "眼镜" not in pos_zh
+    idle_zh, _ = compile_video_prompt(prompts, "idle", provider_kind="aliyun_dashscope")
+    assert "呼吸" in idle_zh and "快速轻眨眼一次" in idle_zh
+    assert "完全静止保持" not in idle_zh
 
     showroom = load_scene_preset("showroom_presenter")
     assert "转手腕" in showroom["negative_prompt"]
@@ -409,6 +415,44 @@ def test_prompts_wrist_spin_and_3d_mouth_restraint_and_skill_rules():
     )
     assert "o-mouth" in f"{pos_3d_en}\n{neg_3d_en}".lower()
     assert "hold completely still" not in pos_3d_en.lower()
+
+    # google_gflow battle-tested prompt invariants (subject-less, steady welcome, micro-nod, screen-side arms, standing/seated safe)
+    for st in ("idle", "welcome", "nod", "explain_left", "explain_right"):
+        p_g, _ = compile_video_prompt(prompts, st, provider_kind="google_gflow")
+        assert "The subject" not in p_g
+        assert "Stays wide awake" in p_g
+        assert "stays down" not in p_g.lower()
+        assert len(p_g) <= 800
+    p_welcome, _ = compile_video_prompt(prompts, "welcome", provider_kind="google_gflow")
+    assert "zero nodding and zero bowing" in p_welcome.lower()
+    p_nod, _ = compile_video_prompt(prompts, "nod", provider_kind="google_gflow")
+    assert "zero smile" in p_nod.lower() and "1 centimeter" in p_nod.lower() and "no downward head tilt" in p_nod.lower()
+    assert "starting position" in p_nod.lower()
+    p_left, _ = compile_video_prompt(prompts, "explain_left", provider_kind="google_gflow")
+    p_right, _ = compile_video_prompt(prompts, "explain_right", provider_kind="google_gflow")
+    assert "arm on the left side of the image" in p_left.lower() and "without turning the head" in p_left.lower()
+    assert "arm on the right side of the image" in p_right.lower() and "without turning the head" in p_right.lower()
+    assert "starting position" in p_left.lower() and "starting position" in p_right.lower()
+
+    # aliyun_dashscope parity for steady welcome & upright micro-nod
+    p_welcome_zh, _ = compile_video_prompt(prompts, "welcome", provider_kind="aliyun_dashscope")
+    assert "不点头不鞠躬" in p_welcome_zh
+    p_nod_zh, _ = compile_video_prompt(prompts, "nod", provider_kind="aliyun_dashscope")
+    assert "约1厘米" in p_nod_zh and "不低头" in p_nod_zh
+
+    # three_quarter framing preset support across prompts, dashscope_anchor, and ProjectSpec
+    from avatar_pack.dashscope_anchor import portrait_recipe
+    from avatar_pack.prompts import anchor_framing_spec, anchor_prompt
+    from avatar_pack.spec import ProjectSpec
+
+    tq_spec = anchor_framing_spec(prompts, "three_quarter")
+    assert tq_spec["framing"] == "three_quarter"
+    tq_prompt = anchor_prompt(prompts, framing="three_quarter")
+    assert "three-quarter" in tq_prompt.lower() and "mid-thigh" in tq_prompt.lower()
+    tq_recipe = portrait_recipe("three_quarter", "hologram_pure_black", "showroom")
+    assert "七分身" in tq_recipe["positive_prompt"]
+    ps_tq = ProjectSpec(character_id="demo_tq", framing="three_quarter")
+    assert ps_tq.framing == "three_quarter"
 
     pos_3d_zh, neg_3d_zh = compile_video_prompt(
         prompts, "explain", provider_kind="aliyun_dashscope", avatar_style="stylized_3d", lip_mode="animated_talk"

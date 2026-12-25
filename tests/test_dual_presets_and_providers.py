@@ -1077,6 +1077,6 @@ def test_friendly_expression_keeps_lips_sealed(state, provider):
     if provider != "aliyun_dashscope":
         assert "cheek lift" in prompt.lower()
         return
-    assert "双唇轻抿紧闭" in prompt
+    assert "双唇轻抿闭合" in prompt
     assert "cheek lift" not in prompt.lower()
     assert "眼神" in prompt or "眉眼" in prompt
