@@ -422,6 +422,9 @@ report = normalize_fullbody_framing(
 
 ## 📚 Deployment & Usage Guides
 
+- **TalkAlive Studio (Admin Console)**: Mounted at `/admin` (zero-build ES Module UI + single-file SQLite + `scrypt` Auth/CSRF). Default `TALKALIVE_ADMIN_AUTH=on` redirects first launch to `/setup`. Use `./scripts/quickstart.sh --no-auth` strictly for local `127.0.0.1` testing.
+- **AutoDL Public Image Guide**: [docs/autodl.md](docs/autodl.md) — hygiene checklist (no pre-baked DB, accounts, keys, or non-commercial weights), mandatory `TALKALIVE_ADMIN_AUTH=on` on public proxies, and GPU auto-detection.
+
 - **Step-by-Step 1-Photo Custom Avatar Guide (`avatar-pack` Skill — Agent Auto-Build + 5-Step CLI + FAQ)**: [English](docs/avatar-pack-guide_en.md) · [简体中文](docs/avatar-pack-guide.md)
 - **Full Deployment Guide (Zero-GPU CPU / NVIDIA GPU Docker & Bare-Metal / Weights / Baking / Public WebRTC)**: [English](docs/deployment_en.md) · [简体中文](docs/deployment.md)
 - **Full Usage Guide (6 Slots / Scheme A `[emo:*]` Tuning / Custom Avatars / Troubleshooting)**: [English](docs/usage_en.md) · [简体中文](docs/usage.md)

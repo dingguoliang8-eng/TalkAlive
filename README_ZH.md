@@ -422,6 +422,9 @@ report = normalize_fullbody_framing(
 
 ## 📚 部署指南与文档入口
 
+- **TalkAlive Studio（管理后台）**：挂载于 `/admin`（零构建原生 ES Module + 单文件 SQLite + `scrypt` 登录与 CSRF）。默认 `TALKALIVE_ADMIN_AUTH=on`，首次访问 `/admin` 自动跳转 `/setup` 创建管理员；本机调试可传 `./scripts/quickstart.sh --no-auth`（强制仅绑定 `127.0.0.1`）。
+- **AutoDL 公共镜像交付指南**：[docs/autodl.md](docs/autodl.md) — 明确镜像严禁预置 DB、账号、API Key 或非商用权重，公网代理必须保持 `TALKALIVE_ADMIN_AUTH=on`，并说明 GPU 自动探测与回落机制。
+
 - **1 张照片定制专属 9 态数字人保姆级指南（`avatar-pack` Skill：Agent 自动制包 + 5 步实操 + 避坑 FAQ）**：[中文版](docs/avatar-pack-guide.md) · [English](docs/avatar-pack-guide_en.md)
 - **完整部署指南（CPU 无卡 / NVIDIA GPU Docker & 裸机 / 权重下载 / 离线烘焙 / 公网 WebRTC）**：[中文版](docs/deployment.md) · [English](docs/deployment_en.md)
 - **完整使用教程（6 大槽位配置 / 方案 A `[emo:*]` 调优 / 定制自有数字人 / 常见排查）**：[中文版](docs/usage.md) · [English](docs/usage_en.md)
