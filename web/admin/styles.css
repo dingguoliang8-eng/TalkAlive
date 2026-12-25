@@ -443,7 +443,8 @@ tr:last-child td {
   width: 100%;
   aspect-ratio: 9 / 12;
   max-height: 240px;
-  object-fit: cover;
+  object-fit: contain;
+  object-position: center;
   border-radius: 10px;
   background: var(--bg);
   border: 1px solid var(--border);

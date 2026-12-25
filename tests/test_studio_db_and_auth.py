@@ -228,7 +228,8 @@ def test_admin_session_role_device_and_secret_guard(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="Phase 1"):
         store.set_setting("runtime.custom", "sk-should-never-store", is_secret=True)
     with pytest.raises(ValueError, match="secret|API key"):
-        store.set_setting("runtime.note", "sk-1234567890abcdef123456", is_secret=False)
+        fake_key = "sk-" + "1234567890abcdef123456"
+        store.set_setting("runtime.note", fake_key, is_secret=False)
 
     store.set_setting("runtime.llm_model", "gpt-4o-mini")
     assert store.get_setting("runtime.llm_model") == "gpt-4o-mini"
