@@ -1037,6 +1037,7 @@ def test_p1_6_avatar_symlink_validation_and_traversal_guard(
 
 def test_face_detector_accepts_mps_device():
     """FaceDetector base class must allow cpu, cuda, and mps devices while rejecting unknown ones."""
+    pytest.importorskip("torch")
     from avatars.wav2lip.face_detection.detection.core import FaceDetector
 
     assert FaceDetector("cpu").device == "cpu"
@@ -1052,6 +1053,7 @@ def test_musetalk_preprocessing_mps_resize_mapping_and_batching(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     """get_landmark_and_bbox keeps MPS, downscales >960px frames before S3FD, batches with halving, and maps coords back."""
+    pytest.importorskip("torch")
     import cv2
     from avatars.musetalk.utils import preprocessing
 
