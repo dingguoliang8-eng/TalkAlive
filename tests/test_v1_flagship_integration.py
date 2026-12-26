@@ -151,6 +151,9 @@ asr:
     showcase_file.parent.mkdir(parents=True, exist_ok=True)
     showcase_file.write_bytes(b"\x00\x00\x00\x18ftypmp42testpayload")
 
+    # Clear ambient DB env overrides (e.g. CI's TALKALIVE_DB_PATH) so cfg.yaml's tmp_path db_path controls state.data_root.
+    monkeypatch.delenv("TALKALIVE_DB_PATH", raising=False)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.setenv("TALKALIVE_START_MODE", "cpu")
     app = create_app(load_config(cfg_path))
     with TestClient(app) as client:
