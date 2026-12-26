@@ -21,7 +21,10 @@
 ###############################################################################
 
 import asyncio
-from typing import Dict
+import json
+import os
+import re
+from typing import Any, Dict, Mapping
 
 from aiohttp import web
 
@@ -32,6 +35,123 @@ from utils.logger import logger
 UNCONNECTED_REAP_SECONDS = 20.0  # starts after the answer is delivered, not during cold prep
 OFFER_PREP_TIMEOUT_SECONDS = 75.0
 OFFER_CLIENT_TIMEOUT_SECONDS = OFFER_PREP_TIMEOUT_SECONDS + 10.0  # mirrors runtime/providers/lipsync/livetalking.py
+_ICE_URL_SPLIT_RE = re.compile(r"[\s,;]+")
+
+
+def _split_ice_urls(raw: Any) -> list[str]:
+    if raw is None:
+        return []
+    tokens: list[str] = []
+    if isinstance(raw, str):
+        tokens = _ICE_URL_SPLIT_RE.split(raw.strip())
+    elif isinstance(raw, (list, tuple)):
+        for item in raw:
+            if isinstance(item, str):
+                tokens.extend(_ICE_URL_SPLIT_RE.split(item.strip()))
+    seen: set[str] = set()
+    out: list[str] = []
+    for tok in tokens:
+        clean = tok.strip()
+        if clean and clean not in seen:
+            seen.add(clean)
+            out.append(clean)
+    return out
+
+
+def parse_worker_ice_server_specs(
+    opt: Any,
+    env: Mapping[str, str] | None = None,
+) -> list[dict[str, Any]]:
+    """Build symmetric STUN/TURN ICE server dicts for aiortc without logging credentials."""
+    environ = os.environ if env is None else env
+
+    def _first_env(*names: str) -> str:
+        for name in names:
+            val = str(environ.get(name, "") or "").strip()
+            if val:
+                return val
+        return ""
+
+    specs: list[dict[str, Any]] = []
+    raw_json = _first_env("ICE_SERVERS_JSON", "TALKALIVE_ICE_SERVERS_JSON")
+    parsed_from_json = False
+    if raw_json:
+        try:
+            loaded = json.loads(raw_json)
+            if not isinstance(loaded, list):
+                raise ValueError("expected JSON array")
+            for entry in loaded:
+                if not isinstance(entry, dict):
+                    continue
+                raw_urls = entry.get("urls")
+                urls_list = _split_ice_urls(raw_urls)
+                if not urls_list:
+                    continue
+                spec: dict[str, Any] = {
+                    "urls": urls_list[0] if isinstance(raw_urls, str) and len(urls_list) == 1 else urls_list
+                }
+                username = entry.get("username")
+                if isinstance(username, str) and username.strip():
+                    spec["username"] = username.strip()
+                credential = entry.get("credential")
+                if isinstance(credential, str) and credential.strip():
+                    spec["credential"] = credential.strip()
+                specs.append(spec)
+            if specs:
+                parsed_from_json = True
+            else:
+                logger.warning("Ignoring ICE_SERVERS_JSON (no valid entries); falling back to --stun / TURN_URLS")
+        except (ValueError, json.JSONDecodeError):
+            logger.warning("Ignoring invalid ICE_SERVERS_JSON; falling back to --stun / TURN_URLS")
+
+    if not parsed_from_json:
+        stun_raw = str(getattr(opt, "stun", "") or "").strip()
+        stun_urls = _split_ice_urls(stun_raw)
+        if stun_urls:
+            specs.append({"urls": stun_urls[0] if len(stun_urls) == 1 else stun_urls})
+
+    turn_urls = _split_ice_urls(_first_env("TURN_URLS", "TALKALIVE_TURN_URLS"))
+    if turn_urls:
+        turn_user = _first_env("TURN_USERNAME", "TALKALIVE_TURN_USERNAME")
+        turn_cred = _first_env("TURN_CREDENTIAL", "TALKALIVE_TURN_CREDENTIAL")
+        turn_spec: dict[str, Any] = {"urls": turn_urls}
+        if turn_user:
+            turn_spec["username"] = turn_user
+        if turn_cred:
+            turn_spec["credential"] = turn_cred
+        duplicate = any(
+            _split_ice_urls(existing.get("urls")) == turn_urls
+            and existing.get("username") == turn_spec.get("username")
+            for existing in specs
+        )
+        if not duplicate:
+            specs.append(turn_spec)
+
+    return specs
+
+
+def build_worker_ice_servers(
+    opt: Any,
+    env: Mapping[str, str] | None = None,
+    *,
+    ice_server_cls: Any | None = None,
+) -> list[Any]:
+    """Construct aiortc.RTCIceServer objects matching Runtime browser ICE configuration."""
+    cls = ice_server_cls
+    if cls is None:
+        from aiortc import RTCIceServer
+
+        cls = RTCIceServer
+
+    servers: list[Any] = []
+    for spec in parse_worker_ice_server_specs(opt, env=env):
+        kwargs: dict[str, Any] = {"urls": spec["urls"]}
+        if "username" in spec:
+            kwargs["username"] = spec["username"]
+        if "credential" in spec:
+            kwargs["credential"] = spec["credential"]
+        servers.append(cls(**kwargs))
+    return servers
 
 
 def pcm_stream_supported(avatar_id, model_type) -> bool:
@@ -70,7 +190,7 @@ class RTCManager:
         from aiortc.rtcrtpsender import RTCRtpSender
         from server.webrtc import HumanPlayer
 
-        ice_servers = [RTCIceServer(urls=self.opt.stun)] if getattr(self.opt, "stun", "") else []
+        ice_servers = build_worker_ice_servers(self.opt, ice_server_cls=RTCIceServer)
         pc = RTCPeerConnection(configuration=RTCConfiguration(iceServers=ice_servers))
         self.pcs.add(pc)
         self.session_pcs[sessionid] = pc

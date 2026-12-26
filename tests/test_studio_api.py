@@ -7,6 +7,7 @@ import sqlite3
 import zipfile
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from runtime.admin.security import ADMIN_TOKEN_COOKIE_NAME, ADMIN_TOKEN_HEADER_NAME
@@ -421,11 +422,24 @@ def test_single_admin_token_guard_http_cookie_origin_and_ws(tmp_path: Path, monk
         assert client.get("/api/v1/admin/status").json() == {"auth_mode": "token", "authorized": True}
         assert client.get("/api/v1/admin/roles").status_code == 200
 
-        # WebSocket config guard rejects anonymous and accepts valid token cookie
+        # WebSocket fail-closed: anonymous rejected with 4401, device token rejected on config, admin cookie accepted
         sid = client.post("/api/v1/session", json={"backend": "mock"}).json()["session_id"]
         saved_cookie = client.cookies.get(ADMIN_TOKEN_COOKIE_NAME)
         client.cookies.clear()
         with client.websocket_connect(f"/ws/chat/{sid}") as ws:
+            with pytest.raises(Exception) as exc_info:
+                ws.receive_json()
+            assert getattr(exc_info.value, "code", None) == 4401
+
+        dev_sid = client.post(
+            "/api/v1/session",
+            json={"backend": "mock"},
+            headers={"Authorization": f"Bearer {dev_token}"},
+        ).json()["session_id"]
+        with client.websocket_connect(
+            f"/ws/chat/{dev_sid}",
+            headers={"Authorization": f"Bearer {dev_token}"},
+        ) as ws:
             ws.send_json({"type": "config", "api_key": "sk-unauthorized-ws"})
             ack = ws.receive_json()
             assert ack["kind"] == "error"

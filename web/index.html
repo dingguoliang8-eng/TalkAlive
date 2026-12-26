@@ -116,6 +116,27 @@
           <span class="stage-reconnect-dot" aria-hidden="true"></span>
           <span id="stageReconnectText">连接已断开 · 点击重连</span>
         </button>
+
+        <!-- Non-blocking Weak Network Pill (shown after 3 consecutive 2s low-fps/high-loss samples) -->
+        <div id="stageWeakNetBanner" class="stage-weaknet-banner hidden" role="status" aria-live="polite">
+          <span class="stage-weaknet-dot" aria-hidden="true"></span>
+          <span id="stageWeakNetText">弱网波动</span>
+        </div>
+
+        <!-- 3s ICE Blackscreen 4-Class Root Cause Diagnostic Card -->
+        <div id="stageIceDiagCard" class="stage-ice-diag hidden" role="alertdialog" aria-labelledby="stageIceDiagTitle">
+          <div class="stage-ice-diag-head">
+            <span id="stageIceDiagCode" class="stage-ice-diag-code">NAT_NEEDS_TURN</span>
+            <button id="stageIceDismissBtn" type="button" class="stage-ice-diag-close" aria-label="关闭">×</button>
+          </div>
+          <div id="stageIceDiagTitle" class="stage-ice-diag-title">WebRTC 画面未就绪</div>
+          <div id="stageIceDiagSummary" class="stage-ice-diag-summary"></div>
+          <div id="stageIceDiagHint" class="stage-ice-diag-hint"></div>
+          <div class="stage-ice-diag-actions">
+            <button id="stageIceResumeBtn" type="button" class="hdr-btn hdr-btn-sm hdr-btn-ink">点击恢复播放</button>
+            <button id="stageIceFallbackBtn" type="button" class="hdr-btn hdr-btn-sm">切回演练模式</button>
+          </div>
+        </div>
       </div>
     </section>
 

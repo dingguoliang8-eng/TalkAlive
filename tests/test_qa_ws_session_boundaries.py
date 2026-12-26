@@ -205,11 +205,28 @@ def test_ws_max_sessions_enforces_close_1013(tmp_path: Path) -> None:
 def test_ws_config_enforces_admin_token_and_same_origin(tmp_path: Path) -> None:
     cfg = _make_cfg(tmp_path, admin_token="tok-secret-qa")
     app = create_app(cfg)
+    admin_hdr = {"X-Admin-Token": "tok-secret-qa"}
     with TestClient(app) as client:
-        sid = client.post("/api/v1/session", json={"backend": "mock"}).json()["session_id"]
+        # 0. Public token mode rejects anonymous session creation with 401
+        assert client.post("/api/v1/session", json={"backend": "mock"}).status_code == 401
 
-        # 1. Missing token -> ADMIN_TOKEN_REQUIRED
+        sid = client.post("/api/v1/session", json={"backend": "mock"}, headers=admin_hdr).json()["session_id"]
+
+        # 1a. Missing token on WS -> closed with 4401 fail-closed
         with client.websocket_connect(f"/ws/chat/{sid}") as ws:
+            with pytest.raises(Exception) as exc_info:
+                ws.receive_json()
+            assert getattr(exc_info.value, "code", None) == 4401
+
+        # 1b. Device token can connect to its own WS session, but config mutation -> ADMIN_TOKEN_REQUIRED
+        dev_tok = client.post(
+            "/api/v1/admin/devices",
+            headers=admin_hdr,
+            json={"device_name": "WS-Config-Test", "device_type": "web_kiosk"},
+        ).json()["device_token"]
+        dev_hdr = {"Authorization": f"Bearer {dev_tok}"}
+        dev_sid = client.post("/api/v1/session", json={"backend": "mock"}, headers=dev_hdr).json()["session_id"]
+        with client.websocket_connect(f"/ws/chat/{dev_sid}", headers=dev_hdr) as ws:
             ws.send_json({"type": "config", "model": "evil-model"})
             ev = ws.receive_json()
             assert ev["kind"] == "error"

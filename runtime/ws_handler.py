@@ -11,6 +11,7 @@ from typing import Any
 
 from fastapi import WebSocket, WebSocketDisconnect
 
+from runtime.admin.routers.deps import authenticate_client_credentials
 from runtime.admin.security import (
     constant_time_equals,
     extract_admin_token,
@@ -199,8 +200,22 @@ async def run_local_rehearsal(
 async def handle_ws_chat(websocket: WebSocket, session_id: str, state: Any) -> None:
     """Handle full-duplex chat/rehearsal/config WebSocket lifecycle with disconnect grace."""
     await websocket.accept()
+    principal = authenticate_client_credentials(
+        websocket.headers,
+        websocket.cookies,
+        websocket.query_params,
+        state,
+        allow_query_device_token=True,
+    )
+    if state.auth_mode == "token" and principal is None:
+        await websocket.close(code=4401, reason="Authentication required")
+        return
+
     rec = state.sessions.get(session_id)
     if rec is None:
+        if state.auth_mode == "token":
+            await websocket.close(code=4404, reason="Session not found")
+            return
         await state.reap_idle_sessions()
         if len(state.sessions) >= state.max_sessions:
             await websocket.close(code=1013, reason="Maximum concurrent sessions reached")
@@ -213,9 +228,30 @@ async def handle_ws_chat(websocket: WebSocket, session_id: str, state: Any) -> N
         rec = SessionRecord(session_id=session_id, lipsync=ls_sess, role_id=query_role_id)
         state.sessions[session_id] = rec
     else:
+        if (
+            state.auth_mode == "token"
+            and principal is not None
+            and principal.get("kind") != "admin"
+            and rec.owner_token_hash
+            and not constant_time_equals(principal.get("token_hash"), rec.owner_token_hash)
+        ):
+            await websocket.close(code=4403, reason="Session forbidden")
+            return
         query_role_id = str(websocket.query_params.get("role_id") or "").strip() or None
-        if query_role_id is not None and not rec.role_id and state.store.get_role(query_role_id) is not None:
+        if (
+            query_role_id is not None
+            and not rec.role_id
+            and not rec.locked_role_id
+            and state.store.get_role(query_role_id) is not None
+        ):
             rec.role_id = query_role_id
+    effective_locked_role = rec.locked_role_id or (
+        str(principal.get("locked_role_id") or "").strip() or None
+        if principal is not None
+        else None
+    )
+    if effective_locked_role and not rec.role_id:
+        rec.role_id = effective_locked_role
     rec.ws_epoch += 1
     my_epoch = rec.ws_epoch
     rec.active_ws = websocket
@@ -437,6 +473,18 @@ async def handle_ws_chat(websocket: WebSocket, session_id: str, state: Any) -> N
                 )
             elif msg_type == "set_role":
                 new_role_id = str(msg.get("role_id") or "").strip() or None
+                if effective_locked_role and new_role_id != effective_locked_role:
+                    await _send(
+                        {
+                            "kind": "error",
+                            "text": "Role switching is locked for this device session.",
+                            "metadata": {
+                                "code": "ROLE_LOCKED",
+                                "locked_role_id": effective_locked_role,
+                            },
+                        }
+                    )
+                    continue
                 target_role = state.store.get_role(new_role_id) if new_role_id is not None else state.store.get_default_role()
                 if new_role_id is None or target_role is not None:
                     rec.role_id = new_role_id
@@ -489,7 +537,21 @@ async def handle_ws_chat(websocket: WebSocket, session_id: str, state: Any) -> N
                     await asyncio.gather(rec.active_task, return_exceptions=True)
                 turn_id = str(msg.get("turn_id") or f"turn-{secrets.token_hex(4)}")
                 lang = normalize_lang(msg.get("lang"))
-                turn_role_id = str(msg.get("role_id") or "").strip() or rec.role_id
+                requested_role_id = str(msg.get("role_id") or "").strip() or None
+                if effective_locked_role and requested_role_id is not None and requested_role_id != effective_locked_role:
+                    await _send(
+                        {
+                            "kind": "error",
+                            "text": "Role switching is locked for this device session.",
+                            "metadata": {
+                                "turn_id": turn_id,
+                                "code": "ROLE_LOCKED",
+                                "locked_role_id": effective_locked_role,
+                            },
+                        }
+                    )
+                    continue
+                turn_role_id = effective_locked_role or requested_role_id or rec.role_id
                 turn_role = (
                     state.store.get_role(turn_role_id)
                     if turn_role_id
