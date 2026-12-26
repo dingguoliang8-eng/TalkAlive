@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -227,8 +228,12 @@ def test_docker_compose_coturn_profile_ssrf_guards_and_turn_doc() -> None:
 
     cmd = coturn.get("command", "")
     cmd_str = " ".join(cmd) if isinstance(cmd, list) else str(cmd)
-    # Must refuse to start when TURN_CREDENTIAL is unset
-    assert "${TURN_CREDENTIAL:?" in cmd_str or "${TURN_CREDENTIAL:?" in json.dumps(coturn.get("environment", {}))
+    # Required-variable check must NOT live in YAML interpolation (breaks every profile); it runs in the container.
+    assert "${TURN_CREDENTIAL:?" not in compose_raw
+    entry = coturn.get("entrypoint", "")
+    entry_str = " ".join(entry) if isinstance(entry, list) else str(entry)
+    assert "TURN_CREDENTIAL" in entry_str and "exit 1" in entry_str and "exec turnserver" in entry_str
+    cmd_str = entry_str + " " + cmd_str
     # Must enforce SSRF peer IP blocks (loopback, RFC1918, metadata, IPv6 loopback & ULA)
     assert "--no-cli" in cmd_str
     assert "--no-multicast-peers" in cmd_str
@@ -240,9 +245,11 @@ def test_docker_compose_coturn_profile_ssrf_guards_and_turn_doc() -> None:
         "169.254.0.0",
         "::1",
         "fc00::",
+        "100.64.0.0",
+        "::ffff:0:0",
     ):
         assert required_ip_token in cmd_str, f"coturn missing --denied-peer-ip for {required_ip_token}"
-    assert cmd_str.count("--denied-peer-ip") >= 7
+    assert cmd_str.count("--denied-peer-ip") >= 9
 
     # docs/turn-setup.md exists with required guidance and disclaimer
     turn_doc = (REPO_ROOT / "docs" / "turn-setup.md").read_text(encoding="utf-8")
@@ -458,3 +465,190 @@ def test_loopback_none_mode_keeps_zero_config_ux(tmp_path: Path) -> None:
         with client.websocket_connect("/ws/chat/local-auto-sid") as ws:
             ws.send_json({"type": "ping", "ts": 1})
             assert ws.receive_json() == {"kind": "pong", "metadata": {"ts": 1}}
+
+
+# ── v1.0.1 rework: P0 compose / P1-1 rehearsal / P1-2 status TURN leak / CI ─────
+
+
+def _compose_cli() -> list[str] | None:
+    import shutil
+    import subprocess
+
+    docker = shutil.which("docker")
+    if docker:
+        probe = subprocess.run([docker, "compose", "version"], capture_output=True, text=True)
+        if probe.returncode == 0:
+            return [docker, "compose"]
+    legacy = shutil.which("docker-compose")
+    return [legacy] if legacy else None
+
+
+def _clean_compose_env() -> dict[str, str]:
+    import os
+
+    env = dict(os.environ)
+    for key in list(env):
+        if "TURN" in key or key.startswith("COMPOSE_"):
+            env.pop(key)
+    return env
+
+
+def test_compose_has_no_required_variable_interpolation_and_coturn_checks_inside_container() -> None:
+    raw = (REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    assert "${TURN_CREDENTIAL:?" not in raw
+    code_lines = [line for line in raw.splitlines() if not line.lstrip().startswith("#")]
+    assert ":?" not in "\n".join(code_lines)
+    coturn = yaml.safe_load(raw)["services"]["coturn"]
+    entry = coturn["entrypoint"]
+    assert isinstance(entry, list) and entry[:2] == ["sh", "-c"]
+    # compose-escaped ($$), expanded only by the container shell
+    assert "$$TURN_CREDENTIAL" in entry[2]
+
+
+def test_coturn_entrypoint_script_exits_1_without_credential_and_hands_off_with_it(tmp_path: Path) -> None:
+    import subprocess
+
+    coturn = yaml.safe_load((REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8"))["services"]["coturn"]
+    entry = coturn["entrypoint"]
+    script = entry[2].replace("$$", "$")
+    miss = subprocess.run(["sh", "-c", script, *entry[3:]], env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True)
+    assert miss.returncode == 1
+    assert "TURN_CREDENTIAL is required" in miss.stderr
+    # With a credential it must reach `exec turnserver` (stub on PATH records argv).
+    stub = tmp_path / "turnserver"
+    stub.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$STUB_OUT"\n', encoding="utf-8")
+    stub.chmod(0o755)
+    out = tmp_path / "argv.txt"
+    ok = subprocess.run(
+        ["sh", "-c", script, *entry[3:], "-n"],
+        env={
+            "PATH": f"{tmp_path}:/usr/bin:/bin",
+            "TURN_CREDENTIAL": "s3cr$t'x",
+            "TURN_USERNAME": "talkalive",
+            "STUB_OUT": str(out),
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert ok.returncode == 0, ok.stderr
+    argv = out.read_text(encoding="utf-8").splitlines()
+    assert "--user=talkalive:s3cr$t'x" in argv and "-n" in argv
+
+
+@pytest.mark.skipif(_compose_cli() is None, reason="docker compose CLI not installed")
+def test_docker_compose_config_exits_0_for_every_profile_without_turn_credential() -> None:
+    import subprocess
+
+    cli = _compose_cli()
+    assert cli is not None
+    env = _clean_compose_env()
+    for profile_args in ([], ["--profile", "mock"], ["--profile", "gpu"], ["--profile", "turn"]):
+        proc = subprocess.run(
+            [*cli, *profile_args, "config"], cwd=REPO_ROOT, env=env, capture_output=True, text=True, timeout=60
+        )
+        assert proc.returncode == 0, f"{profile_args}: {proc.stderr}"
+        assert "TURN_CREDENTIAL is missing" not in proc.stderr
+
+
+def test_ci_node_step_lists_every_node_test_file() -> None:
+    ci = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    node_lines = [ln for ln in ci.splitlines() if "node --test" in ln]
+    assert node_lines
+    joined = " ".join(node_lines)
+    if "tests/*.mjs" in joined:
+        return
+    for mjs in sorted((REPO_ROOT / "tests").glob("*.mjs")):
+        assert f"tests/{mjs.name}" in joined, f"CI node step missing {mjs.name}"
+
+
+_TURN_SECRET = "TURN-SECRET-CRED-v101"
+_TURN_USER = "turn-user-v101"
+
+
+def _turn_cfg(tmp_path: Path, *, admin_token: str):
+    cfg = _make_cfg(tmp_path, admin_token=admin_token)
+    cfg.lipsync.livetalking.ice_servers = [
+        {"urls": ["stun:stun.example.com:3478"]},
+        {
+            "urls": ["turn:turn.example.com:3478", "turns:turn.example.com:5349"],
+            "username": _TURN_USER,
+            "credential": _TURN_SECRET,
+        },
+        {"urls": ["stun:stun2.example.com:3478", "turn:turn2.example.com:3478"]},
+    ]
+    return cfg
+
+
+def test_public_token_mode_anonymous_status_never_leaks_turn_credentials(tmp_path: Path) -> None:
+    admin_tok = "ta-public-admin-secret-ice"
+    app = create_app(_turn_cfg(tmp_path, admin_token=admin_tok))
+    admin_hdr = {ADMIN_TOKEN_HEADER_NAME: admin_tok}
+    with TestClient(app) as client:
+        assert app.state.runtime.auth_mode == "token"
+        anon = client.get("/api/v1/status")
+        assert anon.status_code == 200
+        raw = anon.text
+        assert _TURN_SECRET not in raw and _TURN_USER not in raw
+        assert "turn:" not in raw and "turns:" not in raw
+        ice_anon = anon.json()["ice_servers"]
+        flat = [u for e in ice_anon for u in ([e["urls"]] if isinstance(e["urls"], str) else e["urls"])]
+        assert "stun:stun.example.com:3478" in flat and "stun:stun2.example.com:3478" in flat
+        assert all("credential" not in e and "username" not in e for e in ice_anon)
+        # Authenticated session create returns the full ICE list.
+        sess = client.post("/api/v1/session", json={"backend": "mock"}, headers=admin_hdr)
+        assert sess.status_code == 200
+        ice = sess.json()["ice_servers"]
+        assert any(e.get("credential") == _TURN_SECRET and e.get("username") == _TURN_USER for e in ice)
+        # Authenticated status keeps full data.
+        full = client.get("/api/v1/status", headers=admin_hdr).json()["ice_servers"]
+        assert any(e.get("credential") == _TURN_SECRET for e in full)
+
+
+def test_loopback_none_mode_status_and_session_keep_full_ice_servers(tmp_path: Path) -> None:
+    app = create_app(_turn_cfg(tmp_path, admin_token=""))
+    with TestClient(app) as client:
+        assert app.state.runtime.auth_mode == "none"
+        st = client.get("/api/v1/status").json()["ice_servers"]
+        assert any(e.get("credential") == _TURN_SECRET for e in st)
+        sess = client.post("/api/v1/session", json={"backend": "mock"}).json()
+        assert any(e.get("credential") == _TURN_SECRET for e in sess["ice_servers"])
+
+
+def test_public_token_mode_rehearsal_requires_auth_and_respects_session_cap(tmp_path: Path) -> None:
+    admin_tok = "ta-public-admin-secret-rehearsal"
+    app = create_app(_make_cfg(tmp_path, admin_token=admin_tok))
+    admin_hdr = {ADMIN_TOKEN_HEADER_NAME: admin_tok}
+    with TestClient(app) as client:
+        state = app.state.runtime
+        state.max_sessions = 2
+        before = len(state.sessions)
+        for _ in range(5):
+            assert client.post("/api/v1/demo/rehearsal").status_code == 401
+        assert client.post("/api/v1/demo/rehearsal?session_id=forged-sid").status_code == 401
+        assert len(state.sessions) == before
+        # Authenticated: unknown session_id must not silently create a session.
+        assert client.post("/api/v1/demo/rehearsal?session_id=forged-sid", headers=admin_hdr).status_code == 404
+        assert len(state.sessions) == before
+        # Authenticated rehearsal creates until the cap, then 429.
+        room = state.max_sessions - before
+        codes = [client.post("/api/v1/demo/rehearsal", headers=admin_hdr).status_code for _ in range(room + 2)]
+        assert codes[:room] == [200] * room
+        assert codes[room:] == [429, 429]
+        assert len(state.sessions) <= state.max_sessions
+
+
+def test_loopback_none_mode_rehearsal_still_one_click(tmp_path: Path) -> None:
+    app = create_app(_make_cfg(tmp_path, admin_token=""))
+    with TestClient(app) as client:
+        r = client.post("/api/v1/demo/rehearsal")
+        assert r.status_code == 200 and r.json()["events"]
+        sid = r.json()["session_id"]
+        again = client.post(f"/api/v1/demo/rehearsal?session_id={sid}")
+        assert again.status_code == 200 and again.json()["session_id"] == sid
+
+
+def test_frontend_prefers_session_ice_servers_over_anonymous_status() -> None:
+    stage = (REPO_ROOT / "web" / "stage-app.js").read_text(encoding="utf-8")
+    rtc = (REPO_ROOT / "web" / "webrtc-client.js").read_text(encoding="utf-8")
+    assert "setIceServers(iceServers)" in rtc
+    assert len(re.findall(r"setIceServers\??\.?\(sess\.ice_servers\)", stage)) >= 2

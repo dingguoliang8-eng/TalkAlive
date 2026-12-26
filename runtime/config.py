@@ -132,6 +132,26 @@ def has_turn_server(ice_servers: list[dict[str, Any]] | None) -> bool:
     return False
 
 
+def public_ice_servers(ice_servers: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """STUN-only view of an ICE server list that is safe for unauthenticated callers.
+
+    Drops every ``turn:``/``turns:`` URL and any ``username``/``credential`` material; entries with
+    no remaining STUN URL are omitted entirely.
+    """
+    safe: list[dict[str, Any]] = []
+    for entry in ice_servers or []:
+        if not isinstance(entry, dict):
+            continue
+        stun_urls = [
+            url
+            for url in split_ice_urls(entry.get("urls"))
+            if url.lower().startswith(("stun:", "stuns:"))
+        ]
+        if stun_urls:
+            safe.append({"urls": stun_urls})
+    return safe
+
+
 def _redact_ice_url(url: str) -> str:
     parsed = urlsplit(url)
     if "@" not in parsed.netloc:

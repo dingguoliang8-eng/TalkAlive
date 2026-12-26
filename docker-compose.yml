@@ -107,7 +107,9 @@ services:
     command: ["python", "-m", "runtime.server", "--host", "0.0.0.0", "--port", "8000"]
 
   # 方式三（可选）：自建安全加固 coturn TURN 中继（仅显式指定 --profile turn 启动）
-  # 必须先设置强密码 TURN_CREDENTIAL，否则 Compose 拒绝启动；默认封禁全部回环/私网/云元数据 IP 段防 SSRF。
+  # 必须先设置强密码 TURN_CREDENTIAL，否则 coturn 容器启动即退出（校验在容器内 entrypoint 完成，
+  # 不放在 Compose 变量插值里——否则任何 profile 的 `docker compose config/up` 都会因缺变量而整体失败）。
+  # 默认封禁全部回环/私网/CGNAT/云元数据 IP 段防 SSRF。
   # 启动示例：TURN_USERNAME=talkalive TURN_CREDENTIAL="$(openssl rand -hex 24)" docker compose --profile turn up -d
   coturn:
     image: coturn/coturn:4.6.2
@@ -118,6 +120,14 @@ services:
       - "${TURN_PORT:-3478}:3478/tcp"
       - "${TURN_TLS_PORT:-5349}:5349/tcp"
       - "${TURN_MIN_PORT:-49160}-${TURN_MAX_PORT:-49200}:${TURN_MIN_PORT:-49160}-${TURN_MAX_PORT:-49200}/udp"
+    environment:
+      TURN_USERNAME: "${TURN_USERNAME:-talkalive}"
+      TURN_CREDENTIAL: "${TURN_CREDENTIAL:-}"
+    entrypoint:
+      - "sh"
+      - "-c"
+      - 'test -n "$$TURN_CREDENTIAL" || { echo "TURN_CREDENTIAL is required (set a strong password before starting coturn)" >&2; exit 1; }; exec turnserver --user="$$TURN_USERNAME:$$TURN_CREDENTIAL" "$$@"'
+      - "turnserver"
     command:
       - "-n"
       - "--log-file=stdout"
@@ -126,20 +136,21 @@ services:
       - "--no-cli"
       - "--no-multicast-peers"
       - "--realm=${TURN_REALM:-talkalive.local}"
-      - "--user=${TURN_USERNAME:-talkalive}:${TURN_CREDENTIAL:?TURN_CREDENTIAL must be set before starting coturn}"
       - "--listening-port=3478"
       - "--tls-listening-port=5349"
       - "--min-port=${TURN_MIN_PORT:-49160}"
       - "--max-port=${TURN_MAX_PORT:-49200}"
       - "--max-bps=${TURN_MAX_BPS:-1500000}"
       - "--total-quota=${TURN_TOTAL_QUOTA:-100}"
-      # SSRF 防护：封禁回环(127.0.0.0/8, ::1)、私网(10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, fc00::/7)与云元数据(169.254.0.0/16)
+      # SSRF 防护：封禁回环(127.0.0.0/8, ::1)、私网(10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, fc00::/7)与CGNAT(100.64.0.0/10)、IPv4 映射 IPv6(::ffff:0:0/96)与云元数据(169.254.0.0/16)
       - "--denied-peer-ip=0.0.0.0-0.255.255.255"
       - "--denied-peer-ip=127.0.0.0-127.255.255.255"
       - "--denied-peer-ip=10.0.0.0-10.255.255.255"
       - "--denied-peer-ip=172.16.0.0-172.31.255.255"
       - "--denied-peer-ip=192.168.0.0-192.168.255.255"
       - "--denied-peer-ip=169.254.0.0-169.254.255.255"
+      - "--denied-peer-ip=100.64.0.0-100.127.255.255"
       - "--denied-peer-ip=::1"
+      - "--denied-peer-ip=::ffff:0:0-::ffff:ffff:ffff"
       - "--denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"
       - "--denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff"

@@ -1757,6 +1757,7 @@ async function createFreshBackendSession(backendName) {
   }
   const sess = await sessResp.json();
   sessionId = sess.session_id;
+  media?.setIceServers?.(sess.ice_servers);
   return sess;
 }
 
@@ -2466,6 +2467,8 @@ async function bootstrap() {
   });
   const sess = await sessResp.json();
   sessionId = sess.session_id;
+  // Prefer the session-scoped ICE list: anonymous /status only exposes STUN in public token mode.
+  media.setIceServers(sess.ice_servers);
 
   mountController(initialProfile);
   media.setMockAvatar(initialProfile.idle_avatar_id);

@@ -1192,6 +1192,13 @@ export class TalkAliveMediaClient {
     this.onWebRTCStateChange?.({ ...info, unexpected: true });
   }
 
+  /** Apply the authenticated ICE list from POST /api/v1/session (carries TURN credentials in public token mode). */
+  setIceServers(iceServers) {
+    if (Array.isArray(iceServers) && iceServers.length > 0) {
+      this.iceServers = iceServers;
+    }
+  }
+
   async connectWebRTC(sessionId) {
     this.disconnectWebRTC({ reason: 'reconnect_reset', silent: true });
     this.mode = 'livetalking';

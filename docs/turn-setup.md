@@ -53,7 +53,7 @@ export TURN_CREDENTIAL="${TALKALIVE_TURN_CREDENTIAL}"
 
 ## 3. 方案 B：使用 `docker compose --profile turn` 自建安全加固 `coturn`
 
-仓库内置的 `coturn` 服务位于独立 `turn` profile（不会随 `mock`/`gpu` 默认启动），强制要求设置 `TURN_CREDENTIAL`，并内置 `--no-cli`、`--no-multicast-peers` 与全套 `--denied-peer-ip`（封禁 `127.0.0.0/8`、`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`、`169.254.0.0/16`、`::1`、`fc00::/7`）防止成为内网 SSRF 跳板。
+仓库内置的 `coturn` 服务位于独立 `turn` profile（不会随 `mock`/`gpu` 默认启动），强制要求设置 `TURN_CREDENTIAL`（校验在 coturn 容器内启动脚本完成，因此不设该变量时 `docker compose --profile mock|gpu config/up` 不受影响），并内置 `--no-cli`、`--no-multicast-peers` 与全套 `--denied-peer-ip`（封禁 `127.0.0.0/8`、`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`、`169.254.0.0/16`、`100.64.0.0/10`、`::1`、`::ffff:0:0/96`、`fc00::/7`）防止成为内网 SSRF 跳板。
 
 ```bash
 # 1. 生成强随机密码（未设置 TURN_CREDENTIAL 时 coturn 会拒绝启动）

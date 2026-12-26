@@ -36,7 +36,7 @@ from runtime.admin.security import (
     resolve_auth_mode_for_token,
     validate_listen_host_security,
 )
-from runtime.config import TalkAliveConfig, load_config, resolve_repo_path
+from runtime.config import TalkAliveConfig, load_config, public_ice_servers, resolve_repo_path
 from runtime.contracts import AudioChunk, PCMFormat
 from runtime.db.store import StudioStore
 from runtime.demo_avatars import (
@@ -700,8 +700,14 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
             "sessions": len(state.sessions),
         }
 
+    def _client_is_authenticated(request: Request) -> bool:
+        if state.auth_mode != "token":
+            return True
+        _principal, auth_err = check_client_access(request, state)
+        return auth_err is None
+
     @app.get("/api/v1/status")
-    async def status(avatar: str | None = None) -> dict[str, Any]:
+    async def status(request: Request, avatar: str | None = None) -> dict[str, Any]:
         state.maybe_refresh_worker_health()
         active_tts = state.config.active_tts_provider
         tts_voice = (
@@ -777,7 +783,13 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
             "default_avatar": default_key,
             "roles": [r for r in public_roles if r is not None],
             "default_role_id": default_role["id"] if default_role else None,
-            "ice_servers": state.config.lipsync.livetalking.ice_servers,
+            # Public token mode: anonymous callers only learn STUN entries; TURN credentials are
+            # delivered in the authenticated POST /api/v1/session response.
+            "ice_servers": (
+                state.config.lipsync.livetalking.ice_servers
+                if _client_is_authenticated(request)
+                else public_ice_servers(state.config.lipsync.livetalking.ice_servers)
+            ),
         }
 
     @app.get("/api/v1/avatars")
@@ -916,6 +928,7 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
             "avatar_id": ls_sess.current_avatar_id,
             "role_id": role_id,
             "webrtc_required": webrtc_required,
+            "ice_servers": state.config.lipsync.livetalking.ice_servers,
         }
 
     @app.delete("/api/v1/session/{session_id}")
@@ -1220,13 +1233,36 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
         }
 
     @app.post("/api/v1/demo/rehearsal")
-    async def demo_rehearsal_http(session_id: str | None = None, lang: str = "zh") -> dict[str, Any]:
+    async def demo_rehearsal_http(request: Request, session_id: str | None = None, lang: str = "zh") -> Any:
+        principal: dict[str, Any] = {}
+        if state.auth_mode == "token":
+            checked, err = check_client_access(request, state)
+            if err is not None:
+                return err
+            assert checked is not None
+            principal = checked
         if session_id and session_id in state.sessions:
             rec = state.sessions[session_id]
+            owner_err = _check_session_owner(principal, rec) if principal else None
+            if owner_err is not None:
+                return owner_err
+        elif session_id and state.auth_mode == "token":
+            # Public mode: never let a forged session_id mint a fresh session.
+            raise HTTPException(404, f"Session '{session_id}' not found")
         else:
+            if state.auth_mode == "token":
+                await state.reap_idle_sessions()
+                if len(state.sessions) >= state.max_sessions:
+                    raise HTTPException(429, f"Maximum concurrent sessions reached ({state.max_sessions}).")
             provider = state.registries.create_lipsync("mock")
             ls_sess = await provider.open_session(state.profile.idle_avatar_id, pcm_v1=True)
-            rec = SessionRecord(session_id=ls_sess.session_id, lipsync=ls_sess)
+            rec = SessionRecord(
+                session_id=ls_sess.session_id,
+                lipsync=ls_sess,
+                owner_kind=str(principal.get("kind") or "anonymous"),
+                owner_token_hash=principal.get("token_hash"),
+                device_id=principal.get("device_id"),
+            )
             state.sessions[ls_sess.session_id] = rec
         turn_id = f"rehearsal-{secrets.token_hex(4)}"
         resolved_lang = _normalize_lang(lang)
