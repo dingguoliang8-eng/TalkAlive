@@ -4,57 +4,51 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>TalkAlive — 开源实时数字人引擎</title>
-  <link rel="stylesheet" href="/shared/theme.css" />
-  <link rel="stylesheet" href="/test-page.css" />
+  <link rel="icon" type="image/svg+xml" href="/admin/static/favicon.svg?v=43" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/admin/static/apple-touch-icon-180.png" />
+  <link rel="stylesheet" href="/test-page.css?v=43" />
 </head>
 <body>
-  <!-- Top Bar -->
+  <!-- Minimal 52px Single-Line Header -->
   <header class="test-header">
     <div class="test-brand-group">
+      <span class="test-brand-logo" aria-hidden="true">
+        <svg width="24" height="24" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect width="64" height="64" rx="16" fill="#000000"/>
+          <g transform="translate(11.5 11.5) scale(0.64)" fill="#FFFFFF">
+            <rect x="6" y="14" width="7.2" height="19" rx="2.4"/>
+            <rect x="17.2" y="10" width="7.2" height="35" rx="2.4"/>
+            <rect x="28.4" y="6" width="7.2" height="52" rx="2.4"/>
+            <rect x="39.6" y="10" width="7.2" height="35" rx="2.4"/>
+            <rect x="50.8" y="14" width="7.2" height="19" rx="2.4"/>
+          </g>
+        </svg>
+      </span>
       <span class="test-brand">TalkAlive</span>
       <span id="taglineBadge" class="test-tagline">Talk with Real Motion · 实时数字人引擎</span>
-      <span id="runtimeModeTopBadge" class="mode-badge mode-badge-mock">
-        <span id="runtimeModeTopDot" class="mode-dot"></span>
-        <span id="runtimeModeTopText">演练模式 Mock</span>
-      </span>
+
+      <div class="mode-pill-wrap">
+        <button id="runtimeModeTopBadge" type="button" class="mode-badge mode-badge-mock" aria-expanded="false" aria-controls="modePopover">
+          <span id="runtimeModeTopDot" class="mode-dot"></span>
+          <span id="runtimeModeTopText">演练模式</span>
+        </button>
+        <div id="modePopover" class="mode-popover hidden" role="dialog" aria-label="运行状态说明">
+          <div id="noKeyBanner" class="mode-popover-body">
+            <div id="noKeyText" class="mode-popover-text">尚未配置 LLM 模型 · 可前往后台配置或直接体验本地演练。</div>
+            <div class="mode-popover-actions">
+              <a id="noKeyAdminLink" href="/admin#models/llm" class="mode-popover-link">前往配置 →</a>
+              <button id="rehearsalBannerBtn" type="button" class="hdr-btn hdr-btn-sm">启动本地演练</button>
+            </div>
+          </div>
+          <div id="modeReadyBody" class="mode-popover-body hidden">
+            <div id="modeReadyText" class="mode-popover-text">LLM 与实时对话链路已就绪。</div>
+          </div>
+        </div>
+      </div>
     </div>
 
     <div class="test-controls">
-      <label id="roleSelectWrap" class="ctrl-pill hidden">
-        <span id="roleLabel">角色预设</span>
-        <select id="roleSelect"></select>
-      </label>
-
-      <label id="avatarSelectWrap" class="ctrl-pill hidden">
-        <span id="avatarLabel">形象</span>
-        <select id="avatarSelect"></select>
-      </label>
-
-      <label class="ctrl-pill">
-        <span id="backendLabel">后端</span>
-        <select id="backendSelect">
-          <option value="mock" id="optBackendMock">mock (纯 CPU)</option>
-          <option value="musetalk-1.5" id="optBackendMuseTalk">musetalk-1.5 (GPU 推荐)</option>
-          <option value="quicktalk" id="optBackendQuickTalk">quicktalk (非商用研究)</option>
-          <option value="wav2lip-256" id="optBackendW2L256">wav2lip-256 (非商用研究)</option>
-          <option value="wav2lip-384" id="optBackendW2L384">wav2lip-384 (非商用研究)</option>
-        </select>
-      </label>
-
-      <label class="ctrl-pill">
-        <span id="ttsLabel">语音</span>
-        <select id="ttsSelect">
-          <option value="edge_tts">edge_tts</option>
-          <option value="openai_tts">openai_tts</option>
-          <option value="off" id="optTtsOff">off (静音字幕)</option>
-        </select>
-      </label>
-
-      <button id="settingsBtn" class="hdr-btn">
-        LLM 设置
-      </button>
-
-      <a id="studioAdminLink" href="/admin" class="hdr-btn hdr-btn-ink">
+      <a id="studioAdminLink" href="/admin" class="hdr-btn hdr-btn-secondary">
         管理后台
       </a>
 
@@ -64,85 +58,111 @@
         <button id="langEnBtn" type="button" data-lang="en" class="lang-opt">EN</button>
       </div>
 
-      <span id="connDot" class="conn-pill">
+      <!-- Quiet connection status pill: visible only during connecting/disconnected/error to avoid dual green dots -->
+      <span id="connDot" class="conn-pill" role="status" aria-live="polite">
         <span class="conn-dot" id="connIndicator"></span>
         <span id="connText">连接中</span>
       </span>
     </div>
   </header>
 
-  <!-- No LLM Key Banner + Zero-Key Local Rehearsal CTA -->
-  <div id="noKeyBanner" class="nokey-banner hidden">
-    <div id="noKeyText">
-      未检测到 LLM Key，点击右上角「LLM 设置」填入 OpenAI 兼容 Key（或指向本地 Ollama），也可以直接免 Key 体验 9 态动作：
-    </div>
-    <button id="rehearsalBannerBtn" class="hdr-btn hdr-btn-ink">
-      本地演练（免 LLM Key）
-    </button>
-  </div>
-
-  <!-- Main Workspace -->
+  <!-- Centered Dual-Column Stage -->
   <main class="workspace">
-    <!-- Left: 9:16 #0c0a09 Cinema Digital Human Stage + Debug Strip -->
+    <!-- Left: Large Portrait Digital Human Stage -->
     <section class="stage-col">
-      <div class="stage-frame">
-        <video id="avatarVideo" class="hidden" autoplay playsinline muted loop></video>
-        <canvas id="avatarCanvas" width="360" height="640"></canvas>
-
-        <!-- Bottom-left live telemetry badge -->
-        <div class="telemetry-pill">
-          <span class="telemetry-accent" id="emoBadge">[emo: neutral]</span>
-          <span class="telemetry-sep">·</span>
-          <span id="fpsBadge">25fps</span>
-          <span class="telemetry-sep hidden" id="modeBadgeSep">·</span>
-          <span class="hidden" id="modeBadge"></span>
-          <span class="telemetry-sep">·</span>
-          <span class="telemetry-ok" id="latencyBadge">0ms</span>
+      <div class="stage-frame" id="stageFrame">
+        <div id="stageBgLayer" class="stage-bg-layer hidden">
+          <div class="stage-bg-layer-slot" data-stage-bg-slot="a"></div>
+          <div class="stage-bg-layer-slot" data-stage-bg-slot="b"></div>
         </div>
-      </div>
+        <img id="stagePoster" class="stage-poster" src="/admin/posters/demo_idle.jpg?v=43" alt="TalkAlive" />
+        <video id="avatarVideo" class="hidden" crossorigin="anonymous" autoplay playsinline muted loop poster="/admin/posters/demo_idle.jpg?v=43"></video>
+        <canvas id="avatarCanvas" width="540" height="960"></canvas>
+        <canvas id="chromaCanvas" class="hidden" width="540" height="960"></canvas>
 
-      <!-- 5 Core Emotions (+ Optional Thinking) Direct Emotion Chips & State Machine Inspector -->
-      <div class="fsm-card">
-        <div class="fsm-head">
-          <span id="fsmTitle" class="fsm-title">5 核心情绪 + 可选 thinking（9 态变体）直测 / 状态机调试条</span>
-          <span class="fsm-inspector" id="fsmInspector">cur=demo_idle · next=none</span>
+        <!-- Top-Right Floating Controls: Background, Mute & Switch Role -->
+        <div class="stage-top-actions">
+          <div class="stage-bg-wrap hidden" id="stageBgWrap">
+            <button id="stageBgBtn" type="button" class="stage-icon-btn stage-bg-btn" title="换背景（临时预览）" aria-label="换背景" aria-expanded="false" aria-controls="stageBgStrip">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+              <span id="stageBgBtnText">换背景</span>
+            </button>
+          </div>
+
+          <button id="stageMuteBtn" type="button" class="stage-icon-btn" title="静音 / 开启语音" aria-label="静音 / 开启语音">
+            <svg id="muteIconOn" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+            <svg id="muteIconOff" class="hidden" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4V5z"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+          </button>
+          <div class="stage-switch-wrap">
+            <button id="stageSwitchBtn" type="button" class="stage-icon-btn" title="切换角色" aria-label="切换角色" aria-expanded="false">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+            </button>
+            <div id="stageSwitchMenu" class="stage-switch-menu hidden" role="menu"></div>
+          </div>
         </div>
-        <div id="emotionChips" class="chip-row"></div>
+
+        <!-- Bottom-Left Frosted Nameplate -->
+        <div id="stageNameplate" class="stage-nameplate">
+          <span class="nameplate-dot" id="nameplateEmoDot"></span>
+          <span id="nameplateRole" class="nameplate-role">默认助手</span>
+          <span class="nameplate-sep">·</span>
+          <span id="nameplateVoice" class="nameplate-voice">晓晓</span>
+          <span class="nameplate-sep">·</span>
+          <span id="nameplateEmo" class="nameplate-emo">待机</span>
+        </div>
+
+        <!-- Clickable One-Tap Reconnect Pill (shown only when GPU WebRTC retries exhausted) -->
+        <button id="stageReconnectPill" type="button" class="stage-reconnect-pill hidden" aria-live="polite">
+          <span class="stage-reconnect-dot" aria-hidden="true"></span>
+          <span id="stageReconnectText">连接已断开 · 点击重连</span>
+        </button>
       </div>
     </section>
 
-    <!-- Right: Real-time Chat, Subtitles & Tool Cards -->
-    <section class="chat-panel">
-      <div class="chat-head">
-        <h2 id="chatPanelTitle" class="chat-title">对话与实时净化字幕</h2>
-        <div class="quick-row">
-          <button id="quickPromptHappy" data-prompt-key="happy" class="quick-prompt hdr-btn">
-            做个开心表情
+    <!-- Right: Centered Welcome Prompt Cards → Smooth Conversation Stream + Floating Composer -->
+    <section class="chat-panel" id="chatPanel">
+      <div id="chatTopBar" class="chat-top-bar hidden">
+        <span id="chatTopRole" class="chat-top-role">默认助手</span>
+        <button id="newChatBtn" type="button" class="new-chat-btn" title="新对话（清空上下文）">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+          <span id="newChatBtnText">新对话</span>
+        </button>
+      </div>
+
+      <div id="welcomeStage" class="welcome-stage">
+        <div class="welcome-hero">
+          <h1 id="welcomeTitle" class="welcome-title">你好，我是默认助手</h1>
+          <p id="welcomeNotice" class="welcome-sub">你好！欢迎体验 TalkAlive 实时数字人，点选下方场景或直接输入开始对话。</p>
+        </div>
+
+        <div class="prompt-card-grid" id="promptCards">
+          <button id="quickPromptHappy" type="button" data-prompt-key="happy" class="prompt-card quick-prompt">
+            <span class="prompt-card-title">做个开心表情</span>
+            <span class="prompt-card-desc">微笑动作与简短自我介绍</span>
           </button>
-          <button id="quickPromptTime" data-prompt-key="time" class="quick-prompt hdr-btn">
-            查一下当前时间
+          <button id="quickPromptShowcase" type="button" data-action="rehearsal" class="prompt-card">
+            <span class="prompt-card-title">演示产品介绍</span>
+            <span class="prompt-card-desc">一键运行本地九态动作演练</span>
           </button>
-          <button id="rehearsalInlineBtn" class="hdr-btn hdr-btn-ink">
-            本地演练
+          <button id="quickPromptTime" type="button" data-prompt-key="time" class="prompt-card quick-prompt">
+            <span class="prompt-card-title">查一下当前时间</span>
+            <span class="prompt-card-desc">演示思考态与内置工具调用</span>
           </button>
         </div>
       </div>
 
-      <div id="chatLog" class="chat-log">
-        <div id="welcomeNotice" class="welcome-note">
-          欢迎体验 <strong>TalkAlive</strong>。所有 <code>[emo:*]</code> 控制标签与 Emoji 都会在流式阶段被彻底剥离，仅驱动动作状态机而不进入 TTS 与字幕。
-        </div>
-      </div>
+      <div id="chatLog" class="chat-log hidden"></div>
 
-      <!-- Bottom Controls -->
-      <div class="chat-footer">
+      <!-- Unified Floating Composer Capsule -->
+      <div class="chat-footer" id="composerCapsule">
         <button
           id="micBtn"
-          disabled
-          title="ASR 已关闭，可纯文字直聊或在配置中开启"
+          type="button"
+          title="ASR 语音识别尚未开启，点击前往配置"
+          aria-label="语音输入"
           class="mic-btn is-off"
         >
-          ASR 已关闭
+          <svg id="micIconSvg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/><line id="micSlashLine" x1="3" y1="3" x2="21" y2="21"/></svg>
         </button>
         <input
           id="chatInput"
@@ -150,979 +170,37 @@
           placeholder="输入消息，回车发送..."
           class="chat-input"
         />
-        <button id="sendBtn" class="send-btn">
-          发送
+        <button id="sendBtn" type="button" class="send-btn" title="发送" aria-label="发送">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
         </button>
-        <button id="interruptBtn" class="interrupt-btn">
-          ⏹ 打断
+        <button id="interruptBtn" type="button" class="interrupt-btn hidden" title="停止说话 / 打断" aria-label="停止说话">
+          <span class="stop-square" aria-hidden="true"></span>
+          <span id="interruptBtnText" class="interrupt-btn-text">停止</span>
         </button>
+      </div>
+      <div id="asrToast" class="asr-toast hidden" role="status">
+        <span id="asrToastText">尚未启用 ASR 语音识别</span>
+        <a href="/admin#models/asr" class="asr-toast-link" id="asrToastLink">前往配置 →</a>
       </div>
     </section>
   </main>
 
-  <!-- LLM Settings Modal -->
-  <div id="settingsModal" class="modal-overlay hidden">
-    <div class="modal-card">
-      <div class="modal-card-head">
-        <h3 id="settingsModalTitle">OpenAI 兼容 LLM 设置（仅存内存，不写盘）</h3>
-        <button id="closeSettingsBtn" class="hdr-btn">关闭</button>
-      </div>
-      <div class="modal-field">
-        <label id="lblBaseUrl">Base URL（支持 OpenAI / DeepSeek / Qwen / Ollama / vLLM）</label>
-        <input id="cfgBaseUrl" type="text" />
-      </div>
-      <div class="modal-field">
-        <label id="lblModel">模型名称 (Model)</label>
-        <input id="cfgModel" type="text" />
-      </div>
-      <div class="modal-field">
-        <label id="lblApiKey">API Key（本地 Ollama 可留空）</label>
-        <input id="cfgApiKey" type="password" placeholder="sk-..." />
-      </div>
-      <p id="voiceHintText" class="voice-hint">
-        默认主语音为中文（zh-CN-XiaoxiaoNeural）；如需英文语音，可在环境变量设置 EDGE_TTS_VOICE=en-US-AriaNeural。
-      </p>
-      <div class="modal-card-foot">
-        <button id="saveSettingsBtn" class="hdr-btn hdr-btn-ink">
-          应用配置
-        </button>
-      </div>
+  <!-- Lightweight Horizontal Background Preview Strip (outside overflow:hidden stageFrame, green-screen only) -->
+  <div id="stageBgStrip" class="stage-bg-strip hidden" role="dialog" aria-label="临时换背景预览">
+    <div class="stage-bg-strip-head" id="stageBgStripHead">
+      <button id="stageBgAutoBtn" type="button" class="stage-bg-auto-btn" aria-pressed="false" title="在原画面与前 5 张背景间自动轮换（仅当前会话预览，不写库）">
+        <span class="stage-bg-auto-dot" aria-hidden="true"></span>
+        <span id="stageBgAutoBtnText">自动轮播 5 背景</span>
+      </button>
+      <span id="stageBgAutoStatus" class="stage-bg-auto-status" aria-live="polite"></span>
+    </div>
+    <div class="stage-bg-strip-row" id="stageBgStripRow"></div>
+    <div class="stage-bg-strip-foot">
+      <span id="stageBgStripHint" class="stage-bg-strip-hint">仅当前页面临时预览，刷新即恢复</span>
+      <a id="stageBgConfigLink" href="/admin#avatars" class="stage-bg-strip-link">前往形象设置抠像 →</a>
     </div>
   </div>
 
-  <script type="module">
-    import { EmotionController, EmotionTextFilter } from './emotion-controller.js';
-    import { TalkAliveMediaClient } from './webrtc-client.js';
-
-    const LANG_STORAGE_KEY = 'talkalive_lang';
-    const I18N = {
-      zh: {
-        htmlLang: 'zh-CN',
-        pageTitle: 'TalkAlive — 开源实时数字人引擎',
-        tagline: 'Talk with Real Motion · 实时数字人引擎',
-        roleLabel: '角色预设',
-        studioAdminLink: '管理后台',
-        modeMockDefault: '演练模式 Mock（未检测到可用 GPU）',
-        avatarLabel: '形象',
-        avatarOptFemale: '女主播 (realistic)',
-        avatarOptMale: '男主播 (realistic)',
-        avatarOptStylized3d: '3D 卡通 (免烘焙)',
-        modeAnimatedTalk: '免烘焙直出',
-        backendLabel: '后端',
-        optBackendMock: 'mock (纯 CPU)',
-        optBackendMuseTalk: 'musetalk-1.5 (GPU 推荐)',
-        optBackendQuickTalk: 'quicktalk (非商用研究)',
-        optBackendW2L256: 'wav2lip-256 (非商用研究)',
-        optBackendW2L384: 'wav2lip-384 (非商用研究)',
-        ttsLabel: '语音',
-        optTtsOff: 'off (静音字幕)',
-        settingsBtn: 'LLM 设置',
-        connConnecting: '连接中',
-        connConnected: '已连接',
-        connDisconnected: '已断开',
-        connError: '连接异常',
-        connInitFailed: '初始化失败',
-        noKeyText: '未检测到 LLM Key，点击右上角「LLM 设置」填入 OpenAI 兼容 Key（或指向本地 Ollama），也可以直接免 Key 体验 9 态动作：',
-        rehearsalBannerBtn: '本地演练（免 LLM Key）',
-        fsmTitle: '5 核心情绪 + 可选 thinking（9 态变体）直测 / 状态机调试条',
-        chatPanelTitle: '对话与实时净化字幕',
-        quickHappyLabel: '做个开心表情',
-        quickHappyPrompt: '做个开心的表情，并介绍一下 TalkAlive',
-        quickTimeLabel: '查一下当前时间',
-        quickTimePrompt: '帮我查一下当前时间',
-        rehearsalInlineBtn: '本地演练',
-        welcomeHtml: '欢迎体验 <strong>TalkAlive</strong>。所有 <code>[emo:*]</code> 控制标签与 Emoji 都会在流式阶段被彻底剥离，仅驱动动作状态机而不进入 TTS 与字幕。',
-        asrOff: 'ASR 已关闭',
-        asrOffTitle: 'ASR 已关闭，可纯文字直聊或在配置中开启',
-        asrReady: '🎙 语音',
-        asrReadyTitle: '点击开始录音，再次点击停止并自动转写发送',
-        asrRecording: '🔴 录音中…',
-        asrRecordingTitle: '点击停止录音并发送到语音识别',
-        asrTranscribing: '⏳ 转写中…',
-        asrTranscribingTitle: '正在识别语音，请稍候…',
-        asrUnsupported: '当前浏览器不支持麦克风录音（MediaRecorder 不可用）。',
-        asrPermissionDenied: '无法访问麦克风，请检查浏览器录音权限。',
-        asrEmpty: '未识别到有效语音，请重试。',
-        asrDecodeFailed: '录音音频解码失败，无法转换为 16kHz PCM，请重试或改用文字输入。',
-        asrFailedPrefix: '语音识别失败',
-        chatPlaceholder: '输入消息，回车发送...',
-        sendBtn: '发送',
-        interruptBtn: '⏹ 打断',
-        settingsModalTitle: 'OpenAI 兼容 LLM 设置（仅存内存，不写盘）',
-        closeBtn: '关闭',
-        lblBaseUrl: 'Base URL（支持 OpenAI / DeepSeek / Qwen / Ollama / vLLM）',
-        lblModel: '模型名称 (Model)',
-        lblApiKey: 'API Key（本地 Ollama 可留空）',
-        voiceHint: '默认主语音为中文（zh-CN-XiaoxiaoNeural）；如需英文语音，可在环境变量设置 EDGE_TTS_VOICE=en-US-AriaNeural。',
-        saveSettingsBtn: '应用配置',
-        rehearsalUserMsg: '（本地演练：展示 5 核心情绪 / 9 态变体 + 工具思考触发）',
-        toolTriggerPrefix: 'Tool 耗时触发 ->',
-        interruptedNotice: '⏹ 已打断播报并立即回到 idle',
-        genericError: '发生错误',
-        workerFallbackPrefix: '无法连接 GPU 推理 Worker',
-        workerFallbackSuffix: '，已自动回落到 mock 模式。',
-        initFailedPrefix: '初始化失败',
-      },
-      en: {
-        htmlLang: 'en',
-        pageTitle: 'TalkAlive — Open-Source Real-Time Digital Human Runtime',
-        tagline: 'Talk with Real Motion · Digital Human Runtime',
-        roleLabel: 'Role preset',
-        studioAdminLink: 'Studio',
-        modeMockDefault: 'Mock Rehearsal (No NVIDIA GPU detected)',
-        avatarLabel: 'Avatar',
-        avatarOptFemale: 'Female (realistic)',
-        avatarOptMale: 'Male (realistic)',
-        avatarOptStylized3d: '3D Mascot (zero-bake)',
-        modeAnimatedTalk: 'Zero-Bake',
-        backendLabel: 'Backend',
-        optBackendMock: 'mock (CPU Only)',
-        optBackendMuseTalk: 'musetalk-1.5 (GPU Default)',
-        optBackendQuickTalk: 'quicktalk (Research Only)',
-        optBackendW2L256: 'wav2lip-256 (Research Only)',
-        optBackendW2L384: 'wav2lip-384 (Research Only)',
-        ttsLabel: 'TTS',
-        optTtsOff: 'off (Silent Subtitles)',
-        settingsBtn: 'LLM Settings',
-        connConnecting: 'Connecting',
-        connConnected: 'Connected',
-        connDisconnected: 'Disconnected',
-        connError: 'Conn Error',
-        connInitFailed: 'Init Failed',
-        noKeyText: 'No LLM API key detected. Open "LLM Settings" in the top-right corner to configure an OpenAI-compatible key (or local Ollama), or try 9-state motion without a key:',
-        rehearsalBannerBtn: 'Local Rehearsal (No Key)',
-        fsmTitle: '5 Core Emotions + Optional thinking (9-State Variants) / FSM Inspector',
-        chatPanelTitle: 'Chat & Sanitized Live Subtitles',
-        quickHappyLabel: 'Happy Intro',
-        quickHappyPrompt: 'Show a happy expression and briefly introduce TalkAlive in English.',
-        quickTimeLabel: 'Check Time',
-        quickTimePrompt: 'What is the current time?',
-        rehearsalInlineBtn: 'Rehearsal',
-        welcomeHtml: 'Welcome to <strong>TalkAlive</strong>. All <code>[emo:*]</code> control tags and emojis are stripped during streaming so they only drive the motion state machine, never TTS or subtitles.',
-        asrOff: 'ASR Off',
-        asrOffTitle: 'ASR is disabled; chat via text or enable ASR in config',
-        asrReady: '🎙 Voice',
-        asrReadyTitle: 'Click to record voice, click again to stop and send',
-        asrRecording: '🔴 Recording…',
-        asrRecordingTitle: 'Click to stop recording and transcribe',
-        asrTranscribing: '⏳ Transcribing…',
-        asrTranscribingTitle: 'Transcribing speech…',
-        asrUnsupported: 'Microphone recording (MediaRecorder) is not supported in this browser.',
-        asrPermissionDenied: 'Microphone access denied. Please allow microphone permissions.',
-        asrEmpty: 'No speech recognized. Please try again.',
-        asrDecodeFailed: 'Failed to decode recorded audio to 16kHz PCM. Please retry or use text chat.',
-        asrFailedPrefix: 'Speech transcription failed',
-        chatPlaceholder: 'Type a message and press Enter...',
-        sendBtn: 'Send',
-        interruptBtn: '⏹ Interrupt',
-        settingsModalTitle: 'OpenAI-Compatible LLM Settings (Memory-Only)',
-        closeBtn: 'Close',
-        lblBaseUrl: 'Base URL (OpenAI / DeepSeek / Qwen / Ollama / vLLM)',
-        lblModel: 'Model',
-        lblApiKey: 'API Key (optional for local Ollama)',
-        voiceHint: 'Default TTS voice is Chinese (zh-CN-XiaoxiaoNeural). For English speech, set EDGE_TTS_VOICE=en-US-AriaNeural (or en-US-GuyNeural).',
-        saveSettingsBtn: 'Apply',
-        rehearsalUserMsg: '(Local Rehearsal: 5 core emotions / 9-state variants + tool thinking cue)',
-        toolTriggerPrefix: 'Tool latency triggered ->',
-        interruptedNotice: '⏹ Interrupted playback and snapped back to idle',
-        genericError: 'An error occurred',
-        workerFallbackPrefix: 'Cannot connect to GPU Worker',
-        workerFallbackSuffix: '; automatically fell back to mock mode.',
-        initFailedPrefix: 'Initialization failed',
-      },
-    };
-
-    const els = {
-      taglineBadge: document.getElementById('taglineBadge'),
-      runtimeModeTopBadge: document.getElementById('runtimeModeTopBadge'),
-      runtimeModeTopDot: document.getElementById('runtimeModeTopDot'),
-      runtimeModeTopText: document.getElementById('runtimeModeTopText'),
-      roleSelectWrap: document.getElementById('roleSelectWrap'),
-      roleLabel: document.getElementById('roleLabel'),
-      roleSelect: document.getElementById('roleSelect'),
-      studioAdminLink: document.getElementById('studioAdminLink'),
-      avatarSelectWrap: document.getElementById('avatarSelectWrap'),
-      avatarLabel: document.getElementById('avatarLabel'),
-      avatarSelect: document.getElementById('avatarSelect'),
-      backendLabel: document.getElementById('backendLabel'),
-      backendSelect: document.getElementById('backendSelect'),
-      optBackendMock: document.getElementById('optBackendMock'),
-      optBackendMuseTalk: document.getElementById('optBackendMuseTalk'),
-      optBackendQuickTalk: document.getElementById('optBackendQuickTalk'),
-      optBackendW2L256: document.getElementById('optBackendW2L256'),
-      optBackendW2L384: document.getElementById('optBackendW2L384'),
-      ttsLabel: document.getElementById('ttsLabel'),
-      ttsSelect: document.getElementById('ttsSelect'),
-      optTtsOff: document.getElementById('optTtsOff'),
-      settingsBtn: document.getElementById('settingsBtn'),
-      langZhBtn: document.getElementById('langZhBtn'),
-      langEnBtn: document.getElementById('langEnBtn'),
-      settingsModal: document.getElementById('settingsModal'),
-      settingsModalTitle: document.getElementById('settingsModalTitle'),
-      closeSettingsBtn: document.getElementById('closeSettingsBtn'),
-      lblBaseUrl: document.getElementById('lblBaseUrl'),
-      lblModel: document.getElementById('lblModel'),
-      lblApiKey: document.getElementById('lblApiKey'),
-      voiceHintText: document.getElementById('voiceHintText'),
-      saveSettingsBtn: document.getElementById('saveSettingsBtn'),
-      cfgBaseUrl: document.getElementById('cfgBaseUrl'),
-      cfgModel: document.getElementById('cfgModel'),
-      cfgApiKey: document.getElementById('cfgApiKey'),
-      connIndicator: document.getElementById('connIndicator'),
-      connText: document.getElementById('connText'),
-      noKeyBanner: document.getElementById('noKeyBanner'),
-      noKeyText: document.getElementById('noKeyText'),
-      rehearsalBannerBtn: document.getElementById('rehearsalBannerBtn'),
-      rehearsalInlineBtn: document.getElementById('rehearsalInlineBtn'),
-      avatarVideo: document.getElementById('avatarVideo'),
-      avatarCanvas: document.getElementById('avatarCanvas'),
-      emoBadge: document.getElementById('emoBadge'),
-      fpsBadge: document.getElementById('fpsBadge'),
-      modeBadgeSep: document.getElementById('modeBadgeSep'),
-      modeBadge: document.getElementById('modeBadge'),
-      latencyBadge: document.getElementById('latencyBadge'),
-      fsmTitle: document.getElementById('fsmTitle'),
-      fsmInspector: document.getElementById('fsmInspector'),
-      emotionChips: document.getElementById('emotionChips'),
-      chatPanelTitle: document.getElementById('chatPanelTitle'),
-      quickPromptHappy: document.getElementById('quickPromptHappy'),
-      quickPromptTime: document.getElementById('quickPromptTime'),
-      welcomeNotice: document.getElementById('welcomeNotice'),
-      chatLog: document.getElementById('chatLog'),
-      chatInput: document.getElementById('chatInput'),
-      sendBtn: document.getElementById('sendBtn'),
-      interruptBtn: document.getElementById('interruptBtn'),
-      micBtn: document.getElementById('micBtn'),
-    };
-
-    let currentLang = (() => {
-      try {
-        return localStorage.getItem(LANG_STORAGE_KEY) === 'en' ? 'en' : 'zh';
-      } catch {
-        return 'zh';
-      }
-    })();
-    let connStateKey = 'connConnecting';
-    let connOk = false;
-    let asrActive = false;
-    let micState = 'idle'; // 'idle' | 'recording' | 'transcribing'
-    let mediaRecorder = null;
-    let micStream = null;
-    let recordedChunks = [];
-
-    let sessionId = null;
-    let ws = null;
-    let baseProfile = null;
-    let activeProfile = null;
-    let demoAvatars = {};
-    let currentAvatarKey = 'female';
-    let studioRoles = [];
-    let currentRoleId = '';
-    let runtimeModeInfo = null;
-    let controller = null;
-    let media = null;
-    let activeTurnId = null;
-    let activeBubble = null;
-    let turnStartedAt = 0;
-    let progressTimer = null;
-    let virtualSamples = 0;
-    let ttsEnabled = true;
-
-    function t(key) {
-      return (I18N[currentLang] || I18N.zh)[key] || key;
-    }
-
-    function applyLanguage(lang) {
-      currentLang = lang === 'en' ? 'en' : 'zh';
-      try {
-        localStorage.setItem(LANG_STORAGE_KEY, currentLang);
-      } catch {
-        // ignore storage restrictions
-      }
-      const dict = I18N[currentLang];
-      document.documentElement.lang = dict.htmlLang;
-      document.title = dict.pageTitle;
-      els.taglineBadge.textContent = dict.tagline;
-      if (els.roleLabel) els.roleLabel.textContent = dict.roleLabel;
-      if (els.studioAdminLink) els.studioAdminLink.textContent = dict.studioAdminLink;
-      updateRuntimeModeBadge();
-      if (els.avatarLabel) els.avatarLabel.textContent = dict.avatarLabel;
-      renderAvatarOptions();
-      updateTelemetryBadges();
-      els.backendLabel.textContent = dict.backendLabel;
-      els.optBackendMock.textContent = dict.optBackendMock;
-      els.optBackendMuseTalk.textContent = dict.optBackendMuseTalk;
-      els.optBackendQuickTalk.textContent = dict.optBackendQuickTalk;
-      els.optBackendW2L256.textContent = dict.optBackendW2L256;
-      els.optBackendW2L384.textContent = dict.optBackendW2L384;
-      els.ttsLabel.textContent = dict.ttsLabel;
-      els.optTtsOff.textContent = dict.optTtsOff;
-      els.settingsBtn.textContent = dict.settingsBtn;
-      els.noKeyText.textContent = dict.noKeyText;
-      els.rehearsalBannerBtn.textContent = dict.rehearsalBannerBtn;
-      els.fsmTitle.textContent = dict.fsmTitle;
-      els.chatPanelTitle.textContent = dict.chatPanelTitle;
-      els.quickPromptHappy.textContent = dict.quickHappyLabel;
-      els.quickPromptHappy.dataset.prompt = dict.quickHappyPrompt;
-      els.quickPromptTime.textContent = dict.quickTimeLabel;
-      els.quickPromptTime.dataset.prompt = dict.quickTimePrompt;
-      els.rehearsalInlineBtn.textContent = dict.rehearsalInlineBtn;
-      if (els.welcomeNotice) {
-        els.welcomeNotice.innerHTML = dict.welcomeHtml;
-      }
-      els.chatInput.placeholder = dict.chatPlaceholder;
-      els.sendBtn.textContent = dict.sendBtn;
-      els.interruptBtn.textContent = dict.interruptBtn;
-      els.settingsModalTitle.textContent = dict.settingsModalTitle;
-      els.closeSettingsBtn.textContent = dict.closeBtn;
-      els.lblBaseUrl.textContent = dict.lblBaseUrl;
-      els.lblModel.textContent = dict.lblModel;
-      els.lblApiKey.textContent = dict.lblApiKey;
-      els.voiceHintText.textContent = dict.voiceHint;
-      els.saveSettingsBtn.textContent = dict.saveSettingsBtn;
-
-      updateMicButton();
-      els.connText.textContent = dict[connStateKey] || dict.connConnecting;
-
-      const activeBtnCls = 'lang-opt active';
-      const idleBtnCls = 'lang-opt';
-      els.langZhBtn.className = currentLang === 'zh' ? activeBtnCls : idleBtnCls;
-      els.langEnBtn.className = currentLang === 'en' ? activeBtnCls : idleBtnCls;
-      media?.setLang(currentLang);
-    }
-
-    function updateMicButton() {
-      if (!asrActive) {
-        els.micBtn.disabled = true;
-        els.micBtn.textContent = t('asrOff');
-        els.micBtn.title = t('asrOffTitle');
-        els.micBtn.className = 'mic-btn is-off';
-        return;
-      }
-      if (micState === 'recording') {
-        els.micBtn.disabled = false;
-        els.micBtn.textContent = t('asrRecording');
-        els.micBtn.title = t('asrRecordingTitle');
-        els.micBtn.className = 'mic-btn is-recording';
-        return;
-      }
-      if (micState === 'transcribing') {
-        els.micBtn.disabled = true;
-        els.micBtn.textContent = t('asrTranscribing');
-        els.micBtn.title = t('asrTranscribingTitle');
-        els.micBtn.className = 'mic-btn is-transcribing';
-        return;
-      }
-      els.micBtn.disabled = false;
-      els.micBtn.textContent = t('asrReady');
-      els.micBtn.title = t('asrReadyTitle');
-      els.micBtn.className = 'mic-btn';
-    }
-
-    async function blobToPcm16k(blob) {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-      if (!AudioCtx || !OfflineCtx) {
-        throw new Error(t('asrDecodeFailed'));
-      }
-      const ctx = new AudioCtx();
-      try {
-        const arrayBuf = await blob.arrayBuffer();
-        const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
-        const targetRate = 16000;
-        const targetLength = Math.max(1, Math.ceil(decoded.duration * targetRate));
-        const offline = new OfflineCtx(1, targetLength, targetRate);
-        const src = offline.createBufferSource();
-        src.buffer = decoded;
-        src.connect(offline.destination);
-        src.start(0);
-        const rendered = await offline.startRendering();
-        const channel = rendered.getChannelData(0);
-        const pcm = new Int16Array(channel.length);
-        for (let i = 0; i < channel.length; i += 1) {
-          const sample = Math.max(-1, Math.min(1, channel[i]));
-          pcm[i] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
-        }
-        return new Blob([pcm.buffer], { type: 'application/octet-stream' });
-      } catch (err) {
-        const detail = err?.message ? ` (${err.message})` : '';
-        throw new Error(`${t('asrDecodeFailed')}${detail}`);
-      } finally {
-        ctx.close().catch(() => {});
-      }
-    }
-
-    function releaseMicStream() {
-      if (micStream) {
-        for (const track of micStream.getTracks()) track.stop();
-        micStream = null;
-      }
-    }
-
-    async function transcribeAndSend(rawBlob) {
-      micState = 'transcribing';
-      updateMicButton();
-      try {
-        const payloadBlob = await blobToPcm16k(rawBlob);
-        const form = new FormData();
-        form.append('file', payloadBlob, 'recording.pcm');
-        const resp = await fetch('/api/v1/asr/transcribe', {
-          method: 'POST',
-          body: form,
-        });
-        let data = {};
-        try {
-          data = await resp.json();
-        } catch {
-          data = {};
-        }
-        if (!resp.ok) {
-          const detail = data.detail || `HTTP ${resp.status}`;
-          appendMessage('error', `${t('asrFailedPrefix')}: ${detail}`);
-          return;
-        }
-        const text = String(data.text || '').trim();
-        if (!text) {
-          appendMessage('error', t('asrEmpty'));
-          return;
-        }
-        els.chatInput.value = text;
-        sendChat(els.chatInput.value);
-      } catch (err) {
-        appendMessage('error', `${t('asrFailedPrefix')}: ${err?.message || err}`);
-      } finally {
-        micState = 'idle';
-        updateMicButton();
-      }
-    }
-
-    async function toggleMicRecording() {
-      if (!asrActive || micState === 'transcribing') return;
-      if (micState === 'recording' && mediaRecorder) {
-        if (mediaRecorder.state !== 'inactive') {
-          mediaRecorder.stop();
-        }
-        return;
-      }
-      if (!navigator.mediaDevices?.getUserMedia || typeof window.MediaRecorder === 'undefined') {
-        appendMessage('error', t('asrUnsupported'));
-        return;
-      }
-      try {
-        micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      } catch (err) {
-        appendMessage('error', `${t('asrPermissionDenied')} (${err?.message || err?.name || 'error'})`);
-        return;
-      }
-      recordedChunks = [];
-      try {
-        mediaRecorder = new MediaRecorder(micStream);
-      } catch (err) {
-        releaseMicStream();
-        appendMessage('error', `${t('asrUnsupported')} (${err?.message || err})`);
-        return;
-      }
-      mediaRecorder.ondataavailable = (evt) => {
-        if (evt.data && evt.data.size > 0) recordedChunks.push(evt.data);
-      };
-      mediaRecorder.onerror = (evt) => {
-        releaseMicStream();
-        mediaRecorder = null;
-        micState = 'idle';
-        updateMicButton();
-        appendMessage('error', `${t('asrFailedPrefix')}: ${evt?.error?.message || 'MediaRecorder error'}`);
-      };
-      mediaRecorder.onstop = () => {
-        const mimeType = mediaRecorder?.mimeType || 'audio/webm';
-        const chunks = recordedChunks.slice();
-        recordedChunks = [];
-        mediaRecorder = null;
-        releaseMicStream();
-        const blob = new Blob(chunks, { type: mimeType });
-        if (!blob.size) {
-          micState = 'idle';
-          updateMicButton();
-          appendMessage('error', t('asrEmpty'));
-          return;
-        }
-        void transcribeAndSend(blob);
-      };
-      micState = 'recording';
-      updateMicButton();
-      mediaRecorder.start();
-    }
-
-    function setConnection(ok, stateKey) {
-      connOk = ok;
-      connStateKey = stateKey;
-      els.connIndicator.className = `conn-dot ${ok ? 'ok' : 'err'}`;
-      els.connText.textContent = t(stateKey);
-    }
-
-    function appendMessage(role, content, badge = '') {
-      const wrap = document.createElement('div');
-      wrap.className = role === 'user' ? 'msg-row user' : 'msg-row other';
-      const bubble = document.createElement('div');
-      bubble.className =
-        role === 'user'
-          ? 'msg-bubble user'
-          : role === 'tool'
-            ? 'msg-bubble tool'
-            : role === 'error'
-              ? 'msg-bubble error'
-              : 'msg-bubble assistant';
-      if (badge) {
-        const tag = document.createElement('span');
-        tag.className = 'msg-tag';
-        tag.textContent = badge;
-        bubble.appendChild(tag);
-      }
-      const span = document.createElement('span');
-      span.textContent = content;
-      bubble.appendChild(span);
-      wrap.appendChild(bubble);
-      els.chatLog.appendChild(wrap);
-      els.chatLog.scrollTop = els.chatLog.scrollHeight;
-      return span;
-    }
-
-    function startVirtualPlayback(turnId) {
-      stopVirtualPlayback();
-      virtualSamples = 0;
-      media.setSpeaking(true);
-      progressTimer = setInterval(() => {
-        if (!controller || activeTurnId !== turnId) return;
-        virtualSamples += 1600; // 100ms @ 16kHz
-        controller.progress(turnId, virtualSamples);
-      }, 100);
-    }
-
-    function stopVirtualPlayback() {
-      if (progressTimer) {
-        clearInterval(progressTimer);
-        progressTimer = null;
-      }
-      media?.setSpeaking(false);
-    }
-
-    async function pushAvatarToServer(avatarId, { immediate = false, seq } = {}) {
-      media.setMockAvatar(avatarId, { immediate });
-      if (!sessionId) return;
-      await fetch(`/api/v1/session/${encodeURIComponent(sessionId)}/avatar`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ avatar_id: avatarId, immediate, seq }),
-      });
-    }
-
-    function renderEmotionChips(profile) {
-      els.emotionChips.innerHTML = '';
-      for (const [emo, action] of Object.entries(profile.emotions)) {
-        const btn = document.createElement('button');
-        btn.className = 'emo-chip';
-        const vCount = Array.isArray(action.variants) ? action.variants.length : 1;
-        btn.textContent = vCount > 1 ? `${emo} (${vCount})` : emo;
-        btn.title = action.description || emo;
-        btn.onclick = () => controller?.manualSelect(emo);
-        els.emotionChips.appendChild(btn);
-      }
-    }
-
-    function connectWebSocket() {
-      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      ws = new WebSocket(`${proto}//${location.host}/ws/chat/${encodeURIComponent(sessionId)}`);
-      ws.onopen = () => setConnection(true, 'connConnected');
-      ws.onclose = () => setConnection(false, 'connDisconnected');
-      ws.onerror = () => setConnection(false, 'connError');
-      ws.onmessage = (evt) => {
-        const msg = JSON.parse(evt.data);
-        const kind = msg.kind;
-        const meta = msg.metadata || {};
-
-        if (kind === 'avatar.emotion') {
-          const latency = turnStartedAt ? Math.round(performance.now() - turnStartedAt) : 0;
-          if (latency > 0) els.latencyBadge.textContent = `${latency}ms`;
-          controller.emotion({
-            turn_id: meta.turn_id || activeTurnId,
-            seq: meta.seq || Date.now(),
-            emo: meta.emo,
-          });
-          if (meta.source === 'tool') {
-            appendMessage('tool', `${t('toolTriggerPrefix')} [emo: ${meta.emo}]`);
-          }
-        } else if (kind === 'delta') {
-          if (!activeBubble) {
-            activeBubble = appendMessage('assistant', '', `[emo:${controller.currentEmo}]`);
-            startVirtualPlayback(activeTurnId);
-          }
-          const clean = new EmotionTextFilter().feed(msg.text || '', { final: true });
-          activeBubble.textContent += clean;
-          controller.updateText(activeTurnId, activeBubble.textContent);
-          els.chatLog.scrollTop = els.chatLog.scrollHeight;
-        } else if (kind === 'tool.start') {
-          appendMessage('tool', `[Tool Start] ${meta.name}(${JSON.stringify(meta.arguments || {})})`);
-          controller.thinking(meta.turn_id || activeTurnId);
-        } else if (kind === 'tool.end') {
-          appendMessage('tool', `[Tool Done] ${meta.name} (${Math.round(meta.duration_ms || 0)}ms): ${msg.text}`);
-        } else if (kind === 'completed') {
-          stopVirtualPlayback();
-          const finishedTurnId = meta.turn_id || activeTurnId;
-          const willPlayTts = Boolean(msg.text && ttsEnabled && media.mode === 'mock');
-          if (willPlayTts && media.isAnimatedTalk()) {
-            // Keep animated_talk speaking state while TTS plays; onended / 204 / error snaps back to idle.
-            void media.playTTSPreview(msg.text, ttsEnabled);
-          } else {
-            controller.ended(finishedTurnId);
-            if (willPlayTts) {
-              void media.playTTSPreview(msg.text, ttsEnabled);
-            }
-          }
-          activeBubble = null;
-        } else if (kind === 'interrupted') {
-          stopVirtualPlayback();
-          media.stopAudio();
-          controller.interrupt(activeTurnId, { hard: true });
-          activeBubble = null;
-          appendMessage('tool', t('interruptedNotice'));
-        } else if (kind === 'error') {
-          stopVirtualPlayback();
-          activeBubble = null;
-          appendMessage('error', msg.text || t('genericError'));
-        } else if (kind === 'config.updated') {
-          els.noKeyBanner.classList.toggle('hidden', Boolean(meta.has_llm_key));
-        }
-      };
-    }
-
-    function sendChat(text) {
-      const clean = text.trim();
-      if (!clean || !ws || ws.readyState !== WebSocket.OPEN) return;
-      activeTurnId = `turn-${Date.now()}`;
-      activeBubble = null;
-      turnStartedAt = performance.now();
-      controller.begin(activeTurnId);
-      appendMessage('user', clean);
-      ws.send(JSON.stringify({
-        type: 'chat',
-        turn_id: activeTurnId,
-        text: clean,
-        lang: currentLang,
-        ...(currentRoleId ? { role_id: currentRoleId } : {}),
-      }));
-      els.chatInput.value = '';
-    }
-
-    function triggerRehearsal() {
-      if (!ws || ws.readyState !== WebSocket.OPEN) return;
-      activeTurnId = `rehearsal-${Date.now()}`;
-      activeBubble = null;
-      turnStartedAt = performance.now();
-      controller.begin(activeTurnId);
-      appendMessage('user', t('rehearsalUserMsg'));
-      ws.send(
-        JSON.stringify({
-          type: 'rehearsal',
-          turn_id: activeTurnId,
-          thinking_delay_ms: 550,
-          lang: currentLang,
-        }),
-      );
-    }
-
-    function triggerInterrupt() {
-      stopVirtualPlayback();
-      media?.stopAudio();
-      controller?.interrupt(activeTurnId, { hard: true });
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'interrupt', turn_id: activeTurnId }));
-      }
-    }
-
-    function buildProfileForManifest(sourceProfile, targetManifest) {
-      const next = JSON.parse(JSON.stringify(sourceProfile));
-      const idleId =
-        targetManifest?.emotion_slots?.neutral?.primary ||
-        targetManifest?.states?.idle?.avatar_id ||
-        next.idle_avatar_id;
-      next.idle_avatar_id = idleId;
-      const slots = targetManifest?.emotion_slots || {};
-      const states = targetManifest?.states || {};
-      for (const [emo, cfg] of Object.entries(next.emotions || {})) {
-        const slot = slots[emo];
-        const slotVariants = Array.isArray(slot?.variants) ? slot.variants.filter(Boolean) : [];
-        const fallbackStateId =
-          slot?.primary ||
-          slotVariants[0] ||
-          states[emo]?.avatar_id ||
-          (emo === 'neutral' ? idleId : null);
-        if (!Array.isArray(cfg.variants) || !fallbackStateId) continue;
-        cfg.variants = cfg.variants.map((variant, idx) => ({
-          ...variant,
-          avatar_id: slotVariants[idx] || fallbackStateId || variant.avatar_id,
-        }));
-      }
-      return next;
-    }
-
-    function avatarOptionLabel(key, manifest) {
-      if (key === 'female') return t('avatarOptFemale');
-      if (key === 'male') return t('avatarOptMale');
-      if (key === 'stylized_3d') return t('avatarOptStylized3d');
-      return manifest?.avatar_pack || key;
-    }
-
-    function renderAvatarOptions() {
-      if (!els.avatarSelect || !els.avatarSelectWrap) return;
-      const keys = Object.keys(demoAvatars || {});
-      if (keys.length <= 1) {
-        els.avatarSelectWrap.classList.add('hidden');
-        return;
-      }
-      els.avatarSelect.innerHTML = '';
-      for (const key of keys) {
-        const opt = document.createElement('option');
-        opt.value = key;
-        opt.textContent = avatarOptionLabel(key, demoAvatars[key]);
-        els.avatarSelect.appendChild(opt);
-      }
-      if (demoAvatars[currentAvatarKey]) {
-        els.avatarSelect.value = currentAvatarKey;
-      }
-      els.avatarSelectWrap.classList.remove('hidden');
-    }
-
-    function updateRuntimeModeBadge() {
-      if (!els.runtimeModeTopBadge || !els.runtimeModeTopText || !els.runtimeModeTopDot) return;
-      const rm = runtimeModeInfo || { mode: 'mock' };
-      const isGpu = rm.mode === 'gpu';
-      els.runtimeModeTopBadge.className = isGpu ? 'mode-badge mode-badge-gpu' : 'mode-badge mode-badge-mock';
-      els.runtimeModeTopDot.className = 'mode-dot';
-      els.runtimeModeTopText.textContent = currentLang === 'en'
-        ? (rm.badge_en || t('modeMockDefault'))
-        : (rm.badge_zh || t('modeMockDefault'));
-    }
-
-    function renderRoleOptions() {
-      if (!els.roleSelect || !els.roleSelectWrap) return;
-      if (!Array.isArray(studioRoles) || studioRoles.length === 0) {
-        els.roleSelectWrap.classList.add('hidden');
-        return;
-      }
-      els.roleSelect.innerHTML = '';
-      for (const r of studioRoles) {
-        const opt = document.createElement('option');
-        opt.value = r.id;
-        opt.textContent = r.name;
-        els.roleSelect.appendChild(opt);
-      }
-      if (currentRoleId && studioRoles.some((r) => r.id === currentRoleId)) {
-        els.roleSelect.value = currentRoleId;
-      }
-      els.roleSelectWrap.classList.remove('hidden');
-    }
-
-    function selectStudioRole(roleId) {
-      currentRoleId = roleId || '';
-      const role = studioRoles.find((r) => r.id === currentRoleId);
-      if (role?.avatar_key && demoAvatars[role.avatar_key]) {
-        selectLocalAvatar(role.avatar_key);
-      }
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'set_role', role_id: currentRoleId }));
-      }
-      if (role?.opening_line) {
-        appendMessage('assistant', role.opening_line, `[${role.name}]`);
-      }
-    }
-
-    function updateTelemetryBadges() {
-      if (!media) return;
-      if (els.fpsBadge) {
-        els.fpsBadge.textContent = `${Math.round(media.fps || 25)}fps`;
-      }
-      const animated = media.isAnimatedTalk();
-      if (els.modeBadge && els.modeBadgeSep) {
-        els.modeBadge.textContent = animated ? t('modeAnimatedTalk') : '';
-        els.modeBadge.classList.toggle('hidden', !animated);
-        els.modeBadgeSep.classList.toggle('hidden', !animated);
-      }
-    }
-
-    function mountController(profileData) {
-      controller?.dispose();
-      activeProfile = profileData;
-      controller = new EmotionController(profileData, {
-        setAvatar: pushAvatarToServer,
-        onStateChange: (snap) => {
-          els.emoBadge.textContent = `[emo: ${snap.currentEmo}]`;
-          els.fsmInspector.textContent = `cur=${snap.currentAvatarId} · next=${snap.queuedAvatarId || 'none'} · heavy=${snap.lastHeavy ? 'guard' : 'ok'}`;
-        },
-      });
-      renderEmotionChips(profileData);
-    }
-
-    function selectLocalAvatar(avatarKey) {
-      const targetManifest = demoAvatars[avatarKey];
-      if (!targetManifest || !media || !baseProfile) return;
-      currentAvatarKey = avatarKey;
-      stopVirtualPlayback();
-      media.stopAudio();
-      media.setManifest(targetManifest, targetManifest.asset_base_url);
-      const nextProfile = buildProfileForManifest(baseProfile, targetManifest);
-      mountController(nextProfile);
-      media.setMockAvatar(nextProfile.idle_avatar_id, { immediate: true });
-      updateTelemetryBadges();
-    }
-
-    async function bootstrap() {
-      applyLanguage(currentLang);
-      const st = await (await fetch('/api/v1/status')).json();
-      els.backendSelect.value = st.active.lipsync;
-      els.ttsSelect.value = st.active.tts;
-      ttsEnabled = st.active.tts !== 'off';
-      els.cfgBaseUrl.value = st.llm.base_url || '';
-      els.cfgModel.value = st.llm.model || '';
-      els.noKeyBanner.classList.toggle('hidden', Boolean(st.has_llm_key));
-
-      asrActive = st.active.asr !== 'off';
-      els.micBtn.disabled = !asrActive;
-
-      demoAvatars = st.demo_avatars && typeof st.demo_avatars === 'object' ? st.demo_avatars : {};
-      runtimeModeInfo = st.runtime_mode || null;
-      studioRoles = Array.isArray(st.roles) ? st.roles : [];
-      currentRoleId = st.default_role_id || studioRoles[0]?.id || '';
-      const defaultRole = studioRoles.find((r) => r.id === currentRoleId);
-      currentAvatarKey = (defaultRole?.avatar_key && demoAvatars[defaultRole.avatar_key])
-        ? defaultRole.avatar_key
-        : (st.default_avatar || Object.keys(demoAvatars)[0] || 'female');
-      const initialManifest = demoAvatars[currentAvatarKey] || st.demo_avatar || {};
-      baseProfile = st.profile;
-      const initialProfile = buildProfileForManifest(baseProfile, initialManifest);
-
-      media = new TalkAliveMediaClient({
-        videoEl: els.avatarVideo,
-        canvasEl: els.avatarCanvas,
-        manifest: initialManifest,
-        assetBaseUrl: initialManifest.asset_base_url || '/assets/demo-avatar',
-        iceServers: st.ice_servers,
-        lang: currentLang,
-        onSpeakingEnded: () => {
-          if (media?.isAnimatedTalk()) {
-            controller?.ended(activeTurnId);
-          }
-        },
-      });
-
-      renderRoleOptions();
-      renderAvatarOptions();
-      updateRuntimeModeBadge();
-      updateTelemetryBadges();
-      applyLanguage(currentLang);
-
-      const sessResp = await fetch('/api/v1/session', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          backend: st.active.lipsync,
-          avatar_id: initialProfile.idle_avatar_id,
-          ...(currentRoleId ? { role_id: currentRoleId } : {}),
-        }),
-      });
-      const sess = await sessResp.json();
-      sessionId = sess.session_id;
-
-      mountController(initialProfile);
-      media.setMockAvatar(initialProfile.idle_avatar_id);
-      if (sess.webrtc_required) {
-        try {
-          await media.connectWebRTC(sessionId);
-        } catch (err) {
-          appendMessage('error', `${t('workerFallbackPrefix')} (${err.message})${t('workerFallbackSuffix')}`);
-          els.backendSelect.value = 'mock';
-          media.disconnectWebRTC();
-        }
-      }
-      connectWebSocket();
-    }
-
-    // Event bindings
-    if (els.roleSelect) {
-      els.roleSelect.onchange = () => selectStudioRole(els.roleSelect.value);
-    }
-    if (els.avatarSelect) {
-      els.avatarSelect.onchange = () => selectLocalAvatar(els.avatarSelect.value);
-    }
-    els.langZhBtn.onclick = () => applyLanguage('zh');
-    els.langEnBtn.onclick = () => applyLanguage('en');
-
-    els.sendBtn.onclick = () => sendChat(els.chatInput.value);
-    els.chatInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.shiftKey) {
-        e.preventDefault();
-        sendChat(els.chatInput.value);
-      }
-    });
-    els.interruptBtn.onclick = triggerInterrupt;
-    els.micBtn.onclick = toggleMicRecording;
-    els.rehearsalBannerBtn.onclick = triggerRehearsal;
-    els.rehearsalInlineBtn.onclick = triggerRehearsal;
-
-    for (const btn of document.querySelectorAll('.quick-prompt')) {
-      btn.onclick = () => sendChat(btn.dataset.prompt || '');
-    }
-
-    els.settingsBtn.onclick = () => els.settingsModal.classList.remove('hidden');
-    els.closeSettingsBtn.onclick = () => els.settingsModal.classList.add('hidden');
-    els.saveSettingsBtn.onclick = async () => {
-      const payload = {
-        base_url: els.cfgBaseUrl.value.trim(),
-        model: els.cfgModel.value.trim(),
-        api_key: els.cfgApiKey.value.trim(),
-      };
-      const resp = await fetch('/api/v1/config', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const res = await resp.json();
-      els.noKeyBanner.classList.toggle('hidden', Boolean(res.has_llm_key));
-      els.settingsModal.classList.add('hidden');
-    };
-
-    els.ttsSelect.onchange = async () => {
-      const tts = els.ttsSelect.value;
-      ttsEnabled = tts !== 'off';
-      await fetch('/api/v1/config', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tts_provider: tts }),
-      });
-    };
-
-    els.backendSelect.onchange = async () => {
-      const backend = els.backendSelect.value;
-      await fetch('/api/v1/config', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ lipsync_backend: backend }),
-      });
-      if (backend === 'mock') {
-        media.disconnectWebRTC();
-      } else {
-        try {
-          await media.connectWebRTC(sessionId);
-        } catch (err) {
-          appendMessage('error', `${t('workerFallbackPrefix')} (${err.message})${t('workerFallbackSuffix')}`);
-          els.backendSelect.value = 'mock';
-          media.disconnectWebRTC();
-        }
-      }
-    };
-
-    bootstrap().catch((err) => {
-      setConnection(false, 'connInitFailed');
-      appendMessage('error', `${t('initFailedPrefix')}: ${err.message}`);
-    });
-  </script>
+  <script type="module" src="./stage-app.js?v=43"></script>
 </body>
 </html>

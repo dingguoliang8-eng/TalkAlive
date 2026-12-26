@@ -16,8 +16,9 @@ use_standard_template: true               # full_body + hologram bg auto-assembl
 source_photo: "./source_photo.jpg"
 # background_image: "./custom_bg.jpg"     # optional custom background
 output_root: "./dist"
-framing: "full_body"                      # full_body | half_body
-background_preset: "hologram_pure_black"  # hologram_pure_black (default #000000) | hologram_dark | studio_white | studio_light
+framing: "full_body"                      # full_body | three_quarter | half_body
+background_preset: "hologram_pure_black"  # hologram_pure_black (default #000000) | hologram_dark | studio_white | studio_light | green_screen
+# seam_lock_frames: 10                    # optional: default 3 (ghosting-safe); use 10 for naturally-returned clips
 review: true
 
 provider:
@@ -28,8 +29,9 @@ provider:
   # max_credits: 50                       # or set GFLOW_CLI_MAX_CREDITS env var
   # Step 0 image model (recommended: nano3 with auto --thinking-level high; also supports nano2, nano-2.1, nano-pro, nano2-lite, imagen4)
   image_model: "nano3"
-  # Step 1 start-end locked video model (4s 9:16)
+  # Step 1 start-end locked video model (4s 9:16, default 720p native ceiling)
   video_model: "omni-1.2-flash"
+  resolution: "720p"
   duration: 4
 
 bake:

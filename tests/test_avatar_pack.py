@@ -166,6 +166,7 @@ def test_providers_implement_videogen_protocol_and_http_template(tmp_path: Path,
     assert out_vid.read_bytes() == sample_bytes
 
 
+@pytest.mark.slow
 def test_local_import_build_verify_adapter_rebuild_and_bake_gates(monkeypatch: pytest.MonkeyPatch):
     """Real ffmpeg end-to-end test in /tmp with mandatory cleanup afterwards."""
     tmp_root = Path(tempfile.mkdtemp(prefix="talkalive-avatar-pack-e2e-"))

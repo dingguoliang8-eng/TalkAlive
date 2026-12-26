@@ -20,7 +20,13 @@ def uses_studio_relight_backdrop(background: str) -> bool:
     return background in STUDIO_RELIGHT_BACKGROUNDS
 
 
-def generation_parameters(model: str | None = None) -> dict:
+def generation_parameters(
+    model: str | None = None,
+    *,
+    width: int | None = None,
+    height: int | None = None,
+    zero_ref: bool = False,
+) -> dict:
     """Return model-matched Step 0 generation parameters for DashScope guided anchor models."""
     target = str(model or MODEL).strip()
     if target == QWEN_ANCHOR_MODEL:
@@ -34,8 +40,15 @@ def generation_parameters(model: str | None = None) -> dict:
             "prompt_extend_mode": "direct",
             "enable_thinking": True,
         }
+    size = "2K"
+    if zero_ref and width and height and height > 0:
+        if abs((width / height) / (9 / 16) - 1.0) <= 0.02:
+            # Explicit 9:16 size for zero-reference wan2.7-image-pro casting (avoids 2048x2048 square output).
+            size = "1152*2048"
+        else:
+            size = f"{int(width)}*{int(height)}"
     return {
-        "size": "2K",
+        "size": size,
         "n": 1,
         "prompt_extend": False,
         "watermark": False,
@@ -110,6 +123,10 @@ _FRAMING = {
         "头顶至足底约占画高90%–92%，上、下各留约4%–5%安全边距，双脚及所穿鞋履完整可见、平稳落地，重心稳定。"
         "相机位于人物半高处水平拍摄，用拍摄距离校正近大远小，保持本人的自然头身比、肩宽、躯干与四肢比例。"
     ),
+    "three_quarter": (
+        "七分身居中正面构图（大腿中段至膝上取景），平视镜头，头顶留白约7%–9%，双肩、双臂与双手自然完整留在画内且手指不裁切底边。"
+        "保持本人头颈、肩宽与自然比例，脸部清晰且足够大。"
+    ),
     "half_body": (
         "半身近景，平视镜头，胸部至腰部之间自然取景，头顶留白约10%，保留完整头部、双肩和自然手势空间。"
         "让脸清楚且足够大，保持本人头颈和肩宽比例，无需刻意把手伸入画面。"
@@ -135,6 +152,11 @@ _SCENE = {
     ),
     "studio_light": "浅蓝灰至中性灰无缝摄影棚背景，明度柔和渐变。",
     "studio_white": "干净均匀的高级纯白无缝商业影棚背景，无灰雾杂物。",
+    "green_screen": (
+        "背景锁定为均匀柔光哑光纯绿幕 #00FF00（无褶皱、无暗角、无地平线、无反光、无脚底硬阴影），"
+        "人物与绿幕保持景深分离，配合微暖/中性极克制轮廓光隔绝绿色环境反光；"
+        "严禁出现荧光绿、草绿、薄荷绿、青绿、橄榄绿衣物与反光饰品。"
+    ),
     "custom_background": "图2只作为固定背景，保留其场景、色彩、透视与比例。按图2的光向与色温匹配人物的光影和环境反射。",
 }
 
@@ -178,6 +200,10 @@ def portrait_recipe(framing: str, background: str, finish: str, *, model: str | 
             "广角畸变，放大头部，瘦身拉伸，肢体变形，握拳，紧绷双手，多余手指，手表，手链，新增文字水印",
             "平光，白墙正面闪光，纸片人，抠图贴纸感，镜片大块反光，整圈白色描边，死黑阴影，过曝，偏黄，插画，拼图",
         ]
+    if background == "green_screen":
+        negatives.append(
+            "绿幕褶皱，渐变绿，亮面反光绿幕，脚底绿影，发丝泛绿，绿边溢色，绿色衣服，青色反光，半透明边缘"
+        )
     contact = (
         "保留脚下自然接触阴影。"
         if framing == "full_body" and background in {"studio_light", "studio_white", "custom_background"}

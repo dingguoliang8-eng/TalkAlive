@@ -265,6 +265,12 @@ def postprocess_hologram_anchor(
             knee = floor + 8.0
             gain = np.clip((max_c - floor) / max(1.0, knee - floor), 0.0, 1.0)
             gain = gain * gain * (3.0 - 2.0 * gain)
+            if framing == "full_body":
+                # Suppress faint dark-studio floor haze lingering just below shoe soles (bottom 3.5%).
+                bot_y = int(h * 0.965)
+                bot_gain = np.clip((max_c[bot_y:] - 22.0) / 12.0, 0.0, 1.0)
+                bot_gain = bot_gain * bot_gain * (3.0 - 2.0 * bot_gain)
+                gain[bot_y:] = np.minimum(gain[bot_y:], bot_gain)
             work = (wf * gain).clip(0, 255).astype(np.uint8)
         else:
             # Close interior dark holes (hair/trousers) and dilate slightly to protect edges.
@@ -635,6 +641,74 @@ def _torso_mask(height: int, width: int, face_bbox: tuple[int, int, int, int] | 
     mask *= np.clip(1.0 - 0.25 * np.abs(xs), 0.0, 1.0)
     mask = cv2.GaussianBlur(mask, (0, 0), sigmaX=max(2.0, width * 0.004))
     return mask
+
+
+def check_green_screen_corners(
+    image_or_path: str | Path | np.ndarray,
+    *,
+    patch_size: int = 40,
+    min_green_excess: float = 80.0,
+    max_spread: float = 25.0,
+) -> dict:
+    """Non-blocking corner uniformity QC for `green_screen` anchors.
+
+    Samples 4 corner patches in RGB and checks:
+    - ``G - max(R, B) >= 80`` at every corner
+    - Corner spread (max - min of green channel and green excess) ``<= 25``
+
+    Always returns a QA dict (never raises for quality failure); emits a warning when unmet.
+    """
+    if isinstance(image_or_path, (str, Path)):
+        img = cv2.imread(str(image_or_path), cv2.IMREAD_COLOR)
+        if img is None:
+            return {"status": "SKIPPED", "ok": False, "warning": f"无法读取绿幕锚点图：{image_or_path}"}
+    else:
+        img = image_or_path
+    if img is None or img.size == 0 or img.ndim != 3:
+        return {"status": "SKIPPED", "ok": False, "warning": "绿幕质检输入图像无效"}
+
+    h, w = img.shape[:2]
+    ph = min(patch_size, max(1, h // 4))
+    pw = min(patch_size, max(1, w // 4))
+    patches = {
+        "top_left": img[:ph, :pw],
+        "top_right": img[:ph, -pw:],
+        "bottom_left": img[-ph:, :pw],
+        "bottom_right": img[-ph:, -pw:],
+    }
+    corner_stats: dict[str, dict] = {}
+    excess_vals: list[float] = []
+    green_vals: list[float] = []
+    for name, bgr_patch in patches.items():
+        rgb_mean = bgr_patch[:, :, ::-1].astype(np.float32).mean(axis=(0, 1))
+        r, g, b = float(rgb_mean[0]), float(rgb_mean[1]), float(rgb_mean[2])
+        excess = g - max(r, b)
+        excess_vals.append(excess)
+        green_vals.append(g)
+        corner_stats[name] = {
+            "mean_rgb": [round(r, 2), round(g, 2), round(b, 2)],
+            "green_excess": round(excess, 2),
+        }
+
+    min_excess = min(excess_vals)
+    excess_spread = max(excess_vals) - min_excess
+    green_spread = max(green_vals) - min(green_vals)
+    spread = max(excess_spread, green_spread)
+    ok = (min_excess >= min_green_excess) and (spread <= max_spread)
+    result = {
+        "status": "PASS" if ok else "WARN",
+        "ok": ok,
+        "min_green_excess": round(min_excess, 2),
+        "excess_spread": round(excess_spread, 2),
+        "green_spread": round(green_spread, 2),
+        "spread": round(spread, 2),
+        "thresholds": {"min_green_excess": min_green_excess, "max_spread": max_spread},
+        "corners": corner_stats,
+        "warnings": [],
+    }
+    if not ok:
+        result["warnings"].append("绿幕均匀度不足，建议重出")
+    return result
 
 
 def synth_idle(

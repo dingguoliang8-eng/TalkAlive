@@ -1,0 +1,14 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Try Live Demo in Browser (Zero Install)
+    url: https://dingguoliang8-eng.github.io/TalkAlive/
+    about: Preview 9-state motion choreography, [emo:*] subtitle sanitization, barge-in, and pure-frontend BYOK chat directly in your browser.
+  - name: Documentation (Deployment, Usage & Benchmarks)
+    url: https://github.com/dingguoliang8-eng/TalkAlive/tree/main/docs
+    about: Read CPU/GPU/Docker/AutoDL deployment guides, Studio usage guides, and Apple M5 & RTX 4090 benchmarks.
+  - name: Build a Custom Avatar (avatar-pack Guide)
+    url: https://github.com/dingguoliang8-eng/TalkAlive/blob/main/docs/avatar-pack-guide_en.md
+    about: Step-by-step guide to creating a seamless 9-state avatar pack from 1 photo or zero photos.
+  - name: Custom Provider Plugin Guide
+    url: https://github.com/dingguoliang8-eng/TalkAlive/blob/main/docs/custom-provider.md
+    about: Learn how to subclass BaseProvider, declare config_schema, and validate plugins with runtime.providers.check.

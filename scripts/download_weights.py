@@ -262,6 +262,37 @@ ENGINES: dict[str, EngineSpec] = {
         reuse_existing=True,
         integrity=_integrity_for("dwpose"),
     ),
+    "kokoro-local": EngineSpec(
+        name="kokoro-local",
+        hardware="CPU only (optional pip install -e '.[kokoro]')",
+        license_summary="Apache-2.0 (Kokoro-82M & sherpa-onnx) + espeak-ng-data (GPL-3.0-or-later)",
+        warning_level="INFO",
+        compliance_notice=(
+            "Kokoro-82M weights (https://huggingface.co/hexgrad/Kokoro-82M) and sherpa-onnx "
+            "(https://github.com/k2-fsa/sherpa-onnx) are Apache-2.0 licensed.\n"
+            "Note: the pre-packaged kokoro-int8-multi-lang-v1_1.tar.bz2 archive bundles "
+            "espeak-ng-data (GPL-3.0-or-later) for phonemization. Audit compliance before "
+            "redistributing bundled binaries."
+        ),
+        files=(),
+        required_paths=(
+            ("kokoro-onnx/kokoro-int8-multi-lang-v1_1/model.int8.onnx", "file"),
+            ("kokoro-onnx/kokoro-int8-multi-lang-v1_1/voices.bin", "file"),
+            ("kokoro-onnx/kokoro-int8-multi-lang-v1_1/tokens.txt", "file"),
+        ),
+        manual_instructions=(
+            "Install the optional Python dependency and extract Kokoro-82M ONNX weights:\n"
+            "  1. Install optional extra (not included in default zero-GPU install):\n"
+            "       pip install -e \".[kokoro]\"   # or: pip install sherpa-onnx\n"
+            "  2. Download kokoro-int8-multi-lang-v1_1.tar.bz2 (~140 MB) from:\n"
+            "       https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_1.tar.bz2\n"
+            "  3. Extract into <target_dir>/kokoro-onnx/:\n"
+            "       mkdir -p <target_dir>/kokoro-onnx && tar -xjf kokoro-int8-multi-lang-v1_1.tar.bz2 -C <target_dir>/kokoro-onnx/\n"
+            "  4. Verify local completeness with:\n"
+            "       python scripts/download_weights.py --engine kokoro-local --target-dir <target_dir> --check --accept-license\n"
+            "  Default config path: weights/kokoro-onnx/kokoro-int8-multi-lang-v1_1 (env: KOKORO_MODEL_DIR)."
+        ),
+    ),
 }
 
 

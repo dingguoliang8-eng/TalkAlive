@@ -1,0 +1,91 @@
+name: Provider Submission
+description: Propose or submit a new pluggable provider across TalkAlive's 6 explicit-allowlist slots, bound to the runtime.providers.check contract.
+title: "[Provider]: "
+labels: ["provider", "enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        TalkAlive uses a two-tier ABC hierarchy (`runtime/providers/base.py`) with explicit allowlist registration (`runtime/providers/bootstrap.py`) and declarative `BaseProvider.from_params()` construction.
+        Please review [docs/custom-provider.md](https://github.com/dingguoliang8-eng/TalkAlive/blob/main/docs/custom-provider.md) and [CONTRIBUTING.md](https://github.com/dingguoliang8-eng/TalkAlive/blob/main/CONTRIBUTING.md) before opening a submission.
+
+  - type: dropdown
+    id: slot
+    attributes:
+      label: Target Slot
+      description: Which of the 6 TalkAlive slots does this provider implement?
+      options:
+        - asr (BaseASRProvider)
+        - llm (BaseLLMProvider)
+        - tts (BaseTTSProvider)
+        - lipsync (BaseLipSyncProvider)
+        - knowledge (BaseKnowledgeProvider)
+        - tools (BaseToolProvider)
+    validations:
+      required: true
+
+  - type: input
+    id: provider_id
+    attributes:
+      label: Provider ID & Protocol
+      description: Snake-case `provider_id` and transport protocol (e.g., `my_vendor_tts` / `wss-duplex`, `http-sse`).
+      placeholder: "e.g., acme_stream_tts (wss-duplex)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Execution Mode
+      options:
+        - cloud
+        - local
+        - hybrid
+    validations:
+      required: true
+
+  - type: textarea
+    id: config_and_secrets
+    attributes:
+      label: Declarative Config Schema & Credential Handling
+      description: Summarize primary fields vs `advanced=True` fields, sensitive fields marked `field_type="password"` + `secret=True`, and allowlisted `api_key_env` hints.
+      placeholder: |
+        Primary fields: base_url, model, api_key (secret=True)
+        Advanced fields: timeout_s, sample_rate
+        Recommended api_key_env: ACME_API_KEY
+    validations:
+      required: true
+
+  - type: textarea
+    id: license_and_deps
+    attributes:
+      label: Dependencies, Model Weights & Upstream License
+      description: Confirm whether this provider relies only on core deps (`httpx`/`websockets`) or an optional extra, state upstream license/terms, and confirm zero model weights are committed to Git.
+    validations:
+      required: true
+
+  - type: textarea
+    id: check_output
+    attributes:
+      label: "`runtime.providers.check` Verification Output"
+      description: |
+        Run `PYTHONPATH=. python -m runtime.providers.check <slot>:<provider_id> --smoke` (or `my_pkg.my_mod:MyProvider --slot <slot> --smoke`) and `PYTHONPATH=. python -m runtime.providers.check --all`, and paste the redacted output here.
+      render: shell
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: contract_checklist
+    attributes:
+      label: Provider Contract & Security Checklist
+      options:
+        - label: Subclasses the matching slot ABC (`Base*Provider`) and instantiates cleanly via declarative `BaseProvider.from_params()`.
+          required: true
+        - label: Registered explicitly in `runtime/providers/bootstrap.py` (no dynamic `importlib` scanning of user-supplied paths).
+          required: true
+        - label: Passes `PYTHONPATH=. python -m runtime.providers.check --all` with exit code `0` (including `secret=True` enforcement on all password/token fields).
+          required: true
+        - label: Keeps all secrets strictly in `InMemorySecretStore` / env vars (never written to SQLite) and guards HTTP/WS URLs with `validate_safe_http_url()` / `validate_ws_url()` (fail-closed SSRF, TLS verification on by default).
+          required: true
+        - label: Zero model weights committed; offline unit tests with mocked transport pass (`pytest -q -m "not slow"`), and upstream attributions/licenses are documented in `THIRD_PARTY_LICENSES.md` / `NOTICE` if applicable.
+          required: true

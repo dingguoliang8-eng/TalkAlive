@@ -27,14 +27,14 @@ from .bbox import batch_decode, decode
 
 
 def detect(net, img: np.ndarray, device: str) -> np.ndarray:
-    img = img - np.array([104, 117, 123])
-    img = img.transpose(2, 0, 1)
+    img = img.astype(np.float32, copy=False) - np.array([104.0, 117.0, 123.0], dtype=np.float32)
+    img = np.ascontiguousarray(img.transpose(2, 0, 1))
     img = img.reshape((1,) + img.shape)
 
     if "cuda" in str(device) and torch.cuda.is_available():
         torch.backends.cudnn.benchmark = True
 
-    img_t = torch.from_numpy(img).float().to(device)
+    img_t = torch.from_numpy(img).to(device)
     with torch.no_grad():
         olist = net(img_t)
 
@@ -61,13 +61,13 @@ def detect(net, img: np.ndarray, device: str) -> np.ndarray:
 
 
 def batch_detect(net, imgs: np.ndarray, device: str) -> np.ndarray:
-    imgs = imgs - np.array([104, 117, 123])
-    imgs = imgs.transpose(0, 3, 1, 2)
+    imgs = imgs.astype(np.float32, copy=False) - np.array([104.0, 117.0, 123.0], dtype=np.float32)
+    imgs = np.ascontiguousarray(imgs.transpose(0, 3, 1, 2))
 
     if "cuda" in str(device) and torch.cuda.is_available():
         torch.backends.cudnn.benchmark = True
 
-    imgs_t = torch.from_numpy(imgs).float().to(device)
+    imgs_t = torch.from_numpy(imgs).to(device)
     bb = imgs_t.size(0)
     with torch.no_grad():
         olist = net(imgs_t)
@@ -79,8 +79,9 @@ def batch_detect(net, imgs: np.ndarray, device: str) -> np.ndarray:
     for i in range(len(olist) // 2):
         ocls, oreg = olist[i * 2], olist[i * 2 + 1]
         stride = 2 ** (i + 2)
-        poss = zip(*np.where(ocls[:, 1, :, :] > 0.05))
-        for _idx, hindex, windex in poss:
+        # Deduplicate (hindex, windex) across the batch since each anchor is decoded for all bb images.
+        poss = zip(*np.where(np.any(ocls[:, 1, :, :].numpy() > 0.05, axis=0)))
+        for hindex, windex in poss:
             axc, ayc = stride / 2 + windex * stride, stride / 2 + hindex * stride
             score = ocls[:, 1, hindex, windex]
             loc = oreg[:, :, hindex, windex].contiguous().view(bb, 1, 4)

@@ -75,6 +75,21 @@ def _default_prompts() -> dict:
                         "floor-horizon transition."
                     ),
                 },
+                "three_quarter": {
+                    "framing": "three_quarter",
+                    "label": "Three-Quarter Portrait (Mid-Thigh / Above-Knee Up, Full Hands In Frame)",
+                    "height_coverage": "mid_thigh_above_knee_up",
+                    "headroom_pct": "7%-9%",
+                    "footroom_pct": None,
+                    "face_target_px": "native face width >= 384 px (ideal >= 512 px) at 1080x1920",
+                    "prompt_fragment": (
+                        "Centered three-quarter (mid-thigh / above-knee up) vertical 9:16 (1080x1920) "
+                        "composition at eye level: top headroom ~7%-9%, both shoulders, arms, and both hands "
+                        "completely inside the frame without cropping fingers at the bottom edge, "
+                        "and crisp large front-facing face with native face width >= 384 px (ideal >= 512 px) "
+                        "at 1080x1920."
+                    ),
+                },
                 "half_body": {
                     "framing": "half_body",
                     "label": "Seven-Tenths / Half-Body Portrait (Mid-Thigh / Above-Knee Up, Full Hands In Frame)",
@@ -145,6 +160,21 @@ def _default_prompts() -> dict:
                     "Clean seamless pure-white commercial studio cyclorama backdrop with soft natural ground contact shadows. "
                     "{{FRAMING_SPEC}} Direct eye contact, zero teeth, bare wrists with zero watches or jewelry, "
                     "zero clutter and zero drift."
+                ),
+                "green_screen": (
+                    "Create a native 9:16 (1080x1920) vertical chroma-key green-screen portrait anchor from Image 1. "
+                    "PRIORITY 1 (identity fidelity): strictly preserve authentic bone structure, facial proportions, "
+                    "eye/brow features, and unmistakable likeness (no face-swap, no generic influencer face). "
+                    "PRIORITY 2 (commercial 85mm flagship portrait polish): sculpted 3-point lighting with 45-degree 5400K-5600K "
+                    "key softbox (clean 2.2:1-3:1 facial tonal modeling, never flat frontal flash or paper-cutout lighting), "
+                    "bright rested healthy youthful radiance, delicately refined luminous skin (visibly soften under-eye bags, "
+                    "dark circles, nasolabial folds, and mouth dullness while keeping fine micro-texture — zero plastic waxy smoothing), "
+                    "crisp eye catchlights, tamed hair, crisp collar, upright shoulders, and calm confident closed-lip poise. "
+                    "BACKGROUND (PURE MATTE GREEN SCREEN): Evenly lit uniform matte pure chroma-key green screen #00FF00 — "
+                    "zero wrinkles, zero vignette, zero horizon line, zero specular glare, and zero hard cast shadow. "
+                    "Add restrained warm-neutral rim separation light along {{RIM_ZONES}} to prevent green color spill; "
+                    "strictly avoid green, cyan, olive, or mint clothing and reflective accessories. "
+                    "{{FRAMING_SPEC}} Direct eye contact, zero teeth, bare wrists with zero watches or jewelry."
                 ),
             },
             "default_studio_prompt": (
@@ -266,18 +296,35 @@ def state_video_prompt(prompts: dict, state: str) -> str:
     return _sanitize(value or "").strip()
 
 
-def state_negative_prompt(prompts: dict, state: str) -> str:
+def state_negative_prompt(prompts: dict, state: str, *, include_strict: bool = True) -> str:
     item = prompts["states"][state]
     neg_parts: list[str] = []
     base_neg = str(item.get("negative_prompt") or "").strip()
     if base_neg:
         neg_parts.append(base_neg)
-    vp = item.get("video_prompt_5seg")
-    if isinstance(vp, dict):
-        strict_neg = str(vp.get("strict_negative_constraints") or "").strip()
-        if strict_neg:
-            neg_parts.append(strict_neg)
+    if include_strict:
+        vp = item.get("video_prompt_5seg")
+        if isinstance(vp, dict):
+            strict_neg = str(vp.get("strict_negative_constraints") or "").strip()
+            if strict_neg:
+                neg_parts.append(strict_neg)
     return _sanitize("; ".join(neg_parts)).strip()
+
+
+def _dedupe_negative_prompt(neg: str, *, strip_cjk: bool = False) -> str:
+    seen: set[str] = set()
+    tokens: list[str] = []
+    for raw in re.split(r"[,;]+", neg):
+        tok = raw.strip()
+        if not tok:
+            continue
+        if strip_cjk and re.search(r"[\u4e00-\u9fff]", tok):
+            continue
+        key = tok.lower()
+        if key not in seen:
+            seen.add(key)
+            tokens.append(tok)
+    return ", ".join(tokens)
 
 
 def _render_runtime_placeholders(text: str, *, duration_s: int, resolution: str) -> str:
@@ -299,8 +346,8 @@ def _render_runtime_placeholders(text: str, *, duration_s: int, resolution: str)
 
 
 _TRAILING_RETURN_CLAUSE_RE = re.compile(
-    r"[，,、；;]?\s*(?:随后|然后|最后|之后)\s*(?:平滑|顺滑|缓缓)?地?"
-    r"(?:(?:回到|落回|回落到|回落至|回归)(?:初始|原始|起始)?(?:站姿|姿态|姿势)|回正|收回)\s*$"
+    r"[，,、；;]?\s*(?:随后|然后|最后|之后|动作完成后)\s*(?:平滑|顺滑|缓缓)?地?"
+    r"(?:(?:回到|落回|放回|回落到|回落至|回归)(?:(?:初始|原始|起始)?(?:站姿|姿态|姿势|位置)|身侧|平静神态)|回正|收回)\s*$"
 )
 
 
@@ -338,6 +385,10 @@ _VIDEO_BACKGROUND_LOCKS_ZH: dict[str, tuple[str, str]] = {
         "背景严格锁定为干净均匀的浅灰蓝至中性灰无缝渐变影棚，全程色彩与明暗稳定无闪烁",
         "黑色背景, 背景变色, 背景闪变, 亮度跳变",
     ),
+    "green_screen": (
+        "背景严格锁定为均匀柔光哑光纯绿幕 #00FF00，全程无褶皱、无暗角、无闪烁、无绿边溢色",
+        "白色背景, 黑色背景, 绿幕褶皱, 渐变绿, 脚底绿影, 发丝泛绿, 绿边溢色, 背景变色, 背景闪变, 亮度跳变",
+    ),
     "custom_background": (
         "背景严格锁定为首尾帧的自定义固定场景，全程静止无替换、无色偏、无亮度闪烁",
         "替换背景, 背景变色, 背景闪变, 亮度闪烁",
@@ -361,12 +412,22 @@ _VIDEO_BACKGROUND_LOCKS: dict[str, tuple[str, str]] = {
         "zero darkening, gray wall shift, or flicker.",
         "black background, dark studio wall, background color shift, background flash",
     ),
+    "green_screen": (
+        "Background lock: keep solid uniform matte pure chroma-key green screen #00FF00 across every frame; "
+        "zero wrinkles, zero vignette, zero cast shadow, zero green spill, and zero brightness flicker.",
+        "white background, black background, wrinkled green screen, gradient green, green spill on hair, green halo, background color shift, background flash, backdrop flicker",
+    ),
     "custom_background": (
         "Background lock: keep the custom background 100% static and unchanged across every frame; "
         "zero background replacement, color shift, or brightness flash.",
         "background replacement, background color shift, background flash",
     ),
 }
+
+
+_DASHSCOPE_AWAKE_NEGATIVE_LOCK = (
+    "closed eyes, closed eyes held, squinting, sleepy eyes, 闭眼, 眯眼, 长时间闭眼, 困倦眼"
+)
 
 
 def _resolve_video_background_lock_zh(
@@ -550,7 +611,8 @@ def compile_video_prompt(
         )
     item = prompts["states"][state]
     vp = item.get("video_prompt_5seg")
-    neg = state_negative_prompt(prompts, state)
+    use_clean_neg = provider_kind in {"aliyun_dashscope", "google_gflow"}
+    neg = state_negative_prompt(prompts, state, include_strict=not use_clean_neg)
     neg = f"{_CLOSED_LIPS_NEGATIVE_LOCK}; {neg}" if neg else _CLOSED_LIPS_NEGATIVE_LOCK
     bg_pos, bg_neg = _resolve_video_background_lock(
         background_preset=background_preset,
@@ -571,25 +633,109 @@ def compile_video_prompt(
             core_action = vp.strip()
         core_action = _strip_trailing_return_clause(core_action.rstrip("。，、；.,;"))
         dur_str = f"{duration_s:.2f}s"
-        settle_str = f"{max(0.5, duration_s - 0.8):.2f}s"
         bg_zh, bg_neg_zh = _resolve_video_background_lock_zh(
             background_preset=background_preset,
             has_custom_background=has_custom_background,
         )
         if bg_neg_zh:
             neg = f"{neg}; {bg_neg_zh}" if neg else bg_neg_zh
+        neg = f"{neg}; {_DASHSCOPE_AWAKE_NEGATIVE_LOCK}"
         bg_clause = bg_zh if bg_zh else "背景与首尾帧保持完全静止一致"
         compact = (
-            f"固定机位竖屏{resolution}，{bg_clause}，与首尾帧人物容貌、发型、眼镜、服装和光影完全一致。"
-            f"人物全程双唇轻抿紧闭成一条平静直线、神情沉稳专注、眼神直视镜头，面部下半区保持静止。"
-            f"动作：{core_action}，{settle_str}前平滑回到初始站姿，{settle_str}至{dur_str}完全静止保持与尾帧一致。"
+            f"固定机位竖屏{resolution}，{dur_str}，{bg_clause}，与首尾帧人物容貌、发型、面部配饰、服装和光影一致。"
+            f"人物全程双眼清醒睁开、眼神明亮平视直视镜头、双唇轻抿闭合、下颌放松、神情自然。"
+            f"动作：{core_action}，动作结束后柔和回到初始站姿，与尾帧自然衔接。"
         )
         positive = _sanitize(_render_runtime_placeholders(compact, duration_s=duration_s, resolution=resolution))
         positive = re.sub(r"\s+", " ", positive).strip()
         limit = min(int(effective_max or 800), 800)
         if len(positive) > limit:
             positive = positive[: limit - 1].rstrip(" ,;.") + "。"
-        return positive, neg
+        return positive, _dedupe_negative_prompt(neg)
+
+    if provider_kind == "google_gflow":
+        core_action = ""
+        if isinstance(vp, dict):
+            core_action = str(vp.get("core_action") or "").strip()
+        elif isinstance(vp, str):
+            core_action = vp.strip()
+        # Strip exact timestamp ranges and trailing return clauses to avoid duplication/truncation
+        core_action = re.sub(
+            r"\bbetween\s+\d+(?:\.\d+)?s\s+and\s+\d+(?:\.\d+)?s,?\s*",
+            "",
+            core_action,
+            flags=re.IGNORECASE,
+        )
+        core_action = re.sub(r"\brelaxed\b", "natural", core_action, flags=re.IGNORECASE)
+        core_action = re.sub(r"\s*\([^)]*(?:wrist spinning|yaw|no talking)[^)]*\)", "", core_action, flags=re.IGNORECASE)
+        core_action = re.sub(
+            r",?\s*(?:then\s+)?smoothly\s+return(?:ing)?\s+to\s+(?:the\s+)?(?:neutral|exact|anchor)\s+[^.]*\.?",
+            "",
+            core_action,
+            flags=re.IGNORECASE,
+        )
+        core_action = re.sub(r"\s+", " ", core_action).strip().rstrip(".,;")
+        # Remove smile tokens that can trigger prominent-people filters on Flow video frames
+        core_action = re.sub(r"\b(?:warm\s+|gentle\s+|soft\s+|slight\s+)?smil(?:e|ing)\b", "calm pleasant expression", core_action, flags=re.IGNORECASE)
+        bg_clause = f" {bg_pos}" if bg_pos else " Static background unchanged."
+        if state == "idle":
+            action_sentence = ""
+            head_clause = "Visible soft chest and shoulder breathing, natural subtle head micro-motion, one quick natural blink opening immediately. "
+        elif state == "welcome":
+            action_sentence = (
+                "Only the arm on the left side of the image lifts smoothly to shoulder height in a "
+                "natural, generous open-palm welcoming wave with bare wrist clearly away from the face; "
+                "the opposite arm stays resting calmly in its starting position. "
+            )
+            head_clause = (
+                "Head and neck stay completely level and still with zero nodding and zero bowing. "
+                "Visible soft chest breathing and one quick natural blink opening immediately. "
+            )
+        elif state == "nod":
+            action_sentence = (
+                "Performs a tiny, barely perceptible upright nod (chin moves down only about 1 centimeter "
+                "and returns immediately), keeping the face flat and strictly frontal toward the lens with "
+                "no bowing, no downward head tilt, and eyes never looking down. "
+                "Arms stay resting calmly in their starting position. "
+            )
+            head_clause = (
+                "Neutral calm lips gently closed, zero smile. "
+                "Visible soft chest breathing and one quick natural blink opening immediately. "
+            )
+        elif state in {"explain_left", "explain_right"}:
+            side = "left" if state == "explain_left" else "right"
+            action_sentence = (
+                f"Keeps head, face, and eyes facing straight forward into the camera without turning the head. "
+                f"Only the arm on the {side} side of the image bends at the elbow and lifts smoothly to "
+                f"mid-chest height with an open palm gesture below chin level; "
+                f"the opposite arm stays resting calmly in its starting position. "
+            )
+            head_clause = "Visible soft chest breathing and one quick natural blink opening immediately. "
+        else:
+            action_sentence = f"{core_action}. "
+            head_clause = (
+                "Visible soft chest and shoulder breathing, natural subtle head micro-motion, "
+                "one quick natural blink opening immediately. "
+            )
+        compact = (
+            f"Static camera,{bg_clause} "
+            f"Stays wide awake looking straight into the lens with bright steady eyes and lips gently closed. "
+            f"{head_clause}"
+            f"{action_sentence}"
+            f"Smoothly return to exact anchor pose with eyes open and lips closed."
+        )
+        positive = _sanitize(_render_runtime_placeholders(compact, duration_s=duration_s, resolution=resolution))
+        positive = re.sub(r"\s+", " ", positive).strip()
+        # Keep gflow negative prompt clean deduplicated English only (no CJK or code tokens)
+        gflow_neg = _dedupe_negative_prompt(neg, strip_cjk=True)
+        neg_low = gflow_neg.lower()
+        extras = [t for t in ("closed eyes held", "sleepy eyes") if t not in neg_low]
+        if extras:
+            gflow_neg = ", ".join([gflow_neg, *extras]) if gflow_neg else ", ".join(extras)
+        limit = min(int(effective_max or 800), 800)
+        if len(positive) > limit:
+            positive = positive[: limit - 1].rstrip(" ,;.") + "."
+        return positive, gflow_neg
 
     if effective_max is not None:
         core_action = ""
@@ -626,11 +772,11 @@ def compile_video_prompt(
 
 def anchor_framing_spec(
     prompts: dict,
-    framing: Literal["half_body", "full_body"] = "half_body",
+    framing: Literal["half_body", "three_quarter", "full_body"] = "half_body",
 ) -> dict[str, Any]:
     defaults = _default_prompts()["anchor"]["framing_specs"]
     specs = (prompts.get("anchor") or {}).get("framing_specs") or {}
-    key = "full_body" if framing == "full_body" else "half_body"
+    key = framing if framing in {"full_body", "three_quarter", "half_body"} else "half_body"
     merged = dict(defaults[key])
     if isinstance(specs.get(key), dict):
         merged.update(specs[key])
@@ -641,8 +787,10 @@ def anchor_prompt(
     prompts: dict,
     *,
     has_background_image: bool = False,
-    framing: Literal["half_body", "full_body"] = "half_body",
-    background_preset: Literal["hologram_pure_black", "hologram_dark", "studio_light", "studio_white"] = DEFAULT_BACKGROUND_PRESET,
+    framing: Literal["half_body", "three_quarter", "full_body"] = "half_body",
+    background_preset: Literal[
+        "hologram_pure_black", "hologram_dark", "studio_light", "studio_white", "green_screen"
+    ] = DEFAULT_BACKGROUND_PRESET,
 ) -> str:
     anchor_cfg = prompts.get("anchor") or {}
     if has_background_image:
@@ -780,7 +928,7 @@ def demo_casting_prompt(
 
 def _stylized_3d_anchor_recipe(
     *,
-    framing: Literal["half_body", "full_body"],
+    framing: Literal["half_body", "three_quarter", "full_body"],
     resolved_bg_preset: str,
     has_bg: bool,
     is_dashscope: bool,
@@ -803,6 +951,21 @@ def _stylized_3d_anchor_recipe(
             "maximum width <= 68% of frame width, ~8% bottom margin below shoes, >= 16% margin on left and right, "
             "and >= 16% top headroom so arm gestures never clip outside the frame."
         )
+    elif framing == "three_quarter":
+        framing_spec = {
+            "framing": "three_quarter",
+            "label": "Stylized 3D Three-Quarter Safe Box (Mid-Thigh Up, W <= 72%, Top >= 12%)",
+            "height_coverage": "mid_thigh_above_knee_up (max width <= 72%)",
+            "headroom_pct": ">=12%",
+            "footroom_pct": None,
+            "face_target_px": "stylized 3D IP (preserve native head-to-body ratio)",
+        }
+        framing_zh = "七分身正面居中构图（大腿中段/膝上）：角色最大宽度 ≤72%，头顶留白 ≥12%，双肩与双手完整保留在安全框内"
+        framing_en = (
+            "Centered three-quarter (mid-thigh / above-knee up) vertical 9:16 composition: "
+            "maximum character width <= 72% of frame width, top headroom >= 12%, "
+            "both shoulders and hands completely inside the frame with generous side margins."
+        )
     else:
         framing_spec = {
             "framing": "half_body",
@@ -823,6 +986,7 @@ def _stylized_3d_anchor_recipe(
         "hologram_dark": "深海军蓝暗调径向暗角全息影棚背景，边缘自然渐暗至近纯黑，无杂物",
         "studio_white": "干净均匀的纯白无缝商业影棚背景，角色脚底带极轻柔自然接触阴影",
         "studio_light": "干净均匀的浅灰蓝至中性灰无缝渐变影棚背景，无杂物",
+        "green_screen": "均匀柔光哑光纯绿幕 #00FF00 抠像背景，无褶皱、无暗角、无地平线、无反光、无脚底硬阴影，微暖/中性轮廓光防绿边溢色，强避绿色/青色系衣物与配饰",
         "custom_background": "自然融入图2的自定义静态背景中，边缘环境光融合自然、无生硬贴纸感",
     }
     bg_map_en = {
@@ -830,6 +994,7 @@ def _stylized_3d_anchor_recipe(
         "hologram_dark": "Deep dark navy-black radial-vignette hologram studio backdrop fading to near-black edges, zero clutter.",
         "studio_white": "Clean seamless pure-white commercial studio cyclorama backdrop with subtle soft ground-contact shadow.",
         "studio_light": "Clean uniform light blue-gray to neutral-gray gradient studio backdrop with zero clutter.",
+        "green_screen": "Evenly lit uniform matte pure chroma-key green screen #00FF00 backdrop — zero wrinkles, zero vignette, zero horizon line, zero specular reflection, and restrained neutral rim light to prevent green spill (strictly avoid green/cyan garments or accessories).",
         "custom_background": "Naturally integrated into the custom static background in Image 2 with cohesive ambient edge wrap light and no harsh sticker cutout.",
     }
     bg_zh = bg_map_zh["custom_background"] if has_bg else bg_map_zh.get(resolved_bg_preset, bg_map_zh["hologram_pure_black"])
@@ -849,6 +1014,8 @@ def _stylized_3d_anchor_recipe(
             "删除配饰, 删除护目镜, 删除手环, 删除手套, 删除服装印字, 更改颜色",
             "A-pose, T-pose, 双臂僵硬张开, 张嘴, 露齿, 多余人物, 文字水印",
         ]
+        if resolved_bg_preset == "green_screen" and not has_bg:
+            negs.append("绿幕褶皱, 渐变绿, 亮面反光绿幕, 脚底绿影, 发丝泛绿, 绿边溢色, 绿色衣服, 青色反光")
     else:
         pos = (
             f"Using the 3D cartoon / IP character in Image 1 as the sole character reference, create a native 9:16 (1080x1920) vertical anchor turnaround image. "
@@ -866,6 +1033,8 @@ def _stylized_3d_anchor_recipe(
             "removed accessories, removed goggles, removed wristband, removed bracelet, removed gloves, altered outfit print",
             "A-pose, T-pose, stiff raised arms, open mouth, teeth, extra characters, watermark",
         ]
+        if resolved_bg_preset == "green_screen" and not has_bg:
+            negs.append("wrinkled green screen, gradient green, green spill on hair, green halo, green clothing, cyan reflection")
 
     recipe: dict[str, Any] = {
         "use_standard_template": False,
@@ -888,12 +1057,14 @@ def _stylized_3d_anchor_recipe(
 def build_anchor_prompt_plan(
     prompts: dict,
     *,
-    anchor_mode: Literal["auto", "upload", "generate"] = "auto",
+    anchor_mode: Literal["auto", "upload", "generate", "cast"] = "auto",
     source_photo: str | Path | None = None,
     background_image: str | Path | None = None,
     anchor_image: str | Path | None = None,
-    framing: Literal["half_body", "full_body"] = "half_body",
-    background_preset: Literal["hologram_pure_black", "hologram_dark", "studio_light", "studio_white"] = DEFAULT_BACKGROUND_PRESET,
+    framing: Literal["half_body", "three_quarter", "full_body"] = "half_body",
+    background_preset: Literal[
+        "hologram_pure_black", "hologram_dark", "studio_light", "studio_white", "custom_background", "green_screen"
+    ] = DEFAULT_BACKGROUND_PRESET,
     dashscope_finish: str | None = None,
     scene_preset: str | None = None,
     anchor_pose: Literal["natural_hands", "folded_hands"] = DEFAULT_ANCHOR_POSE,
@@ -904,12 +1075,20 @@ def build_anchor_prompt_plan(
     width: int = 1080,
     height: int = 1920,
     avatar_style: Literal["realistic", "stylized_3d"] = "realistic",
+    casting_archetype: str | None = None,
+    casting_pose: str | None = None,
+    casting_pose_description: str | None = None,
+    casting_subject: str | None = None,
+    casting_background: str | None = None,
+    casting_framing_ratios: tuple[float, float, float] | None = None,
 ) -> dict[str, Any]:
     """Build deterministic Step 0 anchor-preparation routing, reference order, and prompts."""
     if anchor_mode == "upload":
-        resolved_mode: Literal["upload", "generate"] = "upload"
+        resolved_mode: Literal["upload", "generate", "cast"] = "upload"
     elif anchor_mode == "generate":
         resolved_mode = "generate"
+    elif anchor_mode == "cast":
+        resolved_mode = "cast"
     else:
         resolved_mode = "upload" if anchor_image is not None else "generate"
 
@@ -928,11 +1107,66 @@ def build_anchor_prompt_plan(
     active_standard_template = bool(
         not is_stylized
         and resolved_mode == "generate"
-        and framing in {"full_body", "half_body"}
+        and framing in {"full_body", "three_quarter", "half_body"}
         and use_standard_template
     )
 
-    if resolved_mode == "upload":
+    if resolved_mode == "cast":
+        archetype = casting_archetype or (
+            "stylized_3d_adult" if is_stylized else (None if casting_subject else "showroom_female")
+        )
+        default_bg_map = {
+            "hologram_pure_black": "hologram_pure_black",
+            "hologram_dark": "hologram_dark",
+            "studio_light": "studio_light",
+            "studio_white": "studio_white",
+            "green_screen": "green_screen",
+        }
+        cast_bg = casting_background or (
+            default_bg_map.get(resolved_bg_preset)
+            if background_preset in default_bg_map
+            else None
+        )
+        default_pose_for_framing = {
+            "full_body": "full_body_folded" if anchor_pose == "folded_hands" else "full_body_natural",
+            "three_quarter": "three_quarter_natural",
+            "half_body": "half_body_desk" if archetype == "livestream_female" else "half_body_relaxed",
+        }.get(framing, "full_body_natural")
+        cast_pose = casting_pose or (None if casting_pose_description else default_pose_for_framing)
+        cast_prompt = demo_casting_prompt(
+            prompts,
+            archetype,
+            background_preset=cast_bg,
+            pose_preset=cast_pose,
+            pose_description=casting_pose_description,
+            subject_description=casting_subject,
+            framing_ratios=casting_framing_ratios,
+        )
+        neg_constraints = anchor_negative_constraints(prompts)
+        if cast_bg == "green_screen":
+            neg_constraints.append(
+                "wrinkled green screen, gradient green, green spill on hair, green halo, green clothing, cyan reflection"
+            )
+        reference_images = []
+        reference_order = []
+        recipe = {
+            "use_standard_template": False,
+            "casting_archetype": archetype,
+            "casting_background": cast_bg,
+            "casting_pose": cast_pose,
+            "positive_prompt": cast_prompt,
+            "negative_constraints": neg_constraints,
+            "review_gate": (
+                "Review the generated zero-photo casting anchor (or 4-candidate grid) for original "
+                "non-celebrity likeness, framing (4%/92%/4% for full-body), closed lips (zero teeth), "
+                "bare wrists (no watch/jewelry), and lighting before generating 9-state videos."
+            ),
+        }
+        if provider_kind == "aliyun_dashscope":
+            recipe["generation_parameters"] = generation_parameters(
+                image_model, width=width, height=height, zero_ref=True
+            )
+    elif resolved_mode == "upload":
         ref_path = str(anchor_image) if anchor_image is not None else (str(source_photo) if source_photo is not None else None)
         reference_images = [{"index": 1, "role": "anchor_image", "path": ref_path}]
         reference_order = ["anchor_image"]

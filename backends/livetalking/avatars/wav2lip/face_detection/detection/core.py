@@ -35,8 +35,10 @@ class FaceDetector:
         if verbose and "cpu" in self.device:
             logging.getLogger(__name__).warning("Detection running on CPU; this may be slow.")
 
-        if "cpu" not in self.device and "cuda" not in self.device:
-            raise ValueError(f"Expected device containing 'cpu' or 'cuda', got: {self.device}")
+        if not any(tag in self.device for tag in ("cpu", "cuda", "mps")):
+            raise ValueError(
+                f"Expected device containing 'cpu', 'cuda', or 'mps', got: {self.device}"
+            )
 
     def detect_from_image(self, tensor_or_path):
         raise NotImplementedError

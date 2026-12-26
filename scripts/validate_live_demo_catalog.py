@@ -57,7 +57,7 @@ FORBIDDEN_PUBLIC_COPY_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
         re.IGNORECASE,
     )),
     ("internal_status_zh", re.compile(
-        r"(?:\d+\s*/\s*\d+\s*已合格|已合格|未合格|单段探测|探测态|关键帧探测|待补齐|待上传|待发布|半成品|内部测试|内部口径|裁自.{0,12}总览图|总览图裁切|Release\s*占位|占位标签|占位链接|demo-assets-v1)"
+        r"(?:\d+\s*/\s*\d+\s*已合格|已合格|未合格|单段探测|探测态|关键帧探测|待补齐|待上传|待发布|半成品|内部测试|内部口径|裁自.{0,12}总览图|总览图裁切|Release\s*占位|占位标签|占位链接|demo-assets-v[12])"
     )),
     ("internal_status_en", re.compile(
         r"\b(?:single[- ]?clip\s+probe|probe\s+mode|cropped\s+from\s+(?:overview|sheet)|placeholder\s+release|pending\s+upload|tbd\s+assets?)\b",
@@ -71,7 +71,7 @@ FORBIDDEN_PUBLIC_COPY_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 CLI_ALLOWLIST_TOKENS = ("--profile mock", "LIPSYNC_BACKEND=mock")
 
 GITHUB_RELEASE_URL_RE = re.compile(
-    r"^https://github\.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/[A-Za-z0-9._-]+\.mp4$"
+    r"^https://github\.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v[12]/[A-Za-z0-9._-]+\.mp4$"
 )
 
 _SKIP_CATALOG_KEYS = {
@@ -424,7 +424,7 @@ def validate_catalog(
                     elif ref.get("host") == "github_release" and not GITHUB_RELEASE_URL_RE.match(url):
                         errors.append(
                             f"{fctx}.url: github_release URL must match "
-                            f"https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/<file>.mp4, got {url!r}"
+                            f"https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v[12]/<file>.mp4, got {url!r}"
                         )
 
         states = cb.get("states")
@@ -480,12 +480,32 @@ def validate_catalog(
                                 if not GITHUB_RELEASE_URL_RE.match(url):
                                     errors.append(
                                         f"{fctx}.url: github_release URL must match "
-                                        f"https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/<file>.mp4, got {url!r}"
+                                        f"https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v[12]/<file>.mp4, got {url!r}"
                                     )
-                            elif "demo-assets-v1" in url:
+                            elif "demo-assets-v1" in url or "demo-assets-v2" in url:
                                 errors.append(
-                                    f"{fctx}.url: demo-assets-v1 URL requires host='github_release'"
+                                    f"{fctx}.url: demo-assets release URL requires host='github_release'"
                                 )
+
+    # Optional green-screen official backgrounds check
+    gs_bgs = data.get("greenscreen_backgrounds")
+    if gs_bgs is not None:
+        if _check_type(errors, "greenscreen_backgrounds", gs_bgs, list):
+            for bi, bg in enumerate(gs_bgs):
+                bctx = f"greenscreen_backgrounds[{bi}]"
+                if not isinstance(bg, dict):
+                    errors.append(f"{bctx}: must be object")
+                    continue
+                for k in ("id", "label_zh", "url"):
+                    if not isinstance(bg.get(k), str) or not bg.get(k).strip():
+                        errors.append(f"{bctx}.{k}: must be non-empty string")
+                rel = str(bg.get("url") or "").lstrip("./")
+                if rel:
+                    ap = live_demo_dir / rel
+                    if not ap.is_file():
+                        errors.append(f"{bctx}.url: missing background file {rel}")
+                    elif ap.stat().st_size > MAX_POSTER_WEBP_BYTES:
+                        errors.append(f"{bctx}.url: {ap.stat().st_size} bytes exceeds limit {MAX_POSTER_WEBP_BYTES}")
 
     # Preview directory checks (1-A: muse2api previews must be absent, total < 6 MiB)
     previews_dir = live_demo_dir / "previews"

@@ -207,6 +207,54 @@ def test_quickstart_script_has_valid_bash_syntax():
     assert res.returncode == 0, res.stderr
 
 
+def test_quickstart_dual_mode_help_and_no_forced_slot_exports():
+    res = subprocess.run(
+        ["bash", str(QUICKSTART_SCRIPT), "--help"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    out = res.stdout
+    assert "--gpu" in out
+    assert "--cpu" in out or "--demo" in out
+    assert "TALKALIVE_START_MODE" in out
+
+    sh_text = QUICKSTART_SCRIPT.read_text(encoding="utf-8")
+    assert 'export ASR_PROVIDER=' not in sh_text
+    assert 'export TTS_PROVIDER=' not in sh_text
+    assert 'export LIPSYNC_BACKEND=' not in sh_text
+    assert 'export TALKALIVE_START_MODE=' in sh_text
+
+    ps1_text = (REPO_ROOT / "scripts" / "quickstart.ps1").read_text(encoding="utf-8")
+    assert '$env:LIPSYNC_BACKEND = "mock"' not in ps1_text
+    assert '$env:ASR_PROVIDER = "off"' not in ps1_text
+    assert '$env:TTS_PROVIDER = "edge_tts"' not in ps1_text
+    assert "$env:TALKALIVE_START_MODE" in ps1_text
+
+
+def test_docker_compose_dual_mode_profiles():
+    compose = yaml.safe_load((REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    mock_svc = compose["services"]["talkalive-mock"]
+    gpu_svc = compose["services"]["talkalive-gpu"]
+    assert "mock" in mock_svc["profiles"]
+    assert "gpu" in gpu_svc["profiles"]
+    assert "TALKALIVE_START_MODE" in mock_svc["environment"]
+    assert "TALKALIVE_START_MODE" in gpu_svc["environment"]
+    assert "TALKALIVE_ALLOW_UNAUTHENTICATED_PUBLIC" in mock_svc["environment"]
+    assert "TALKALIVE_ALLOW_UNAUTHENTICATED_PUBLIC" in gpu_svc["environment"]
+    assert "host.docker.internal" in gpu_svc["environment"].get("OLLAMA_BASE_URL", "")
+    assert "host.docker.internal" in gpu_svc["environment"].get("SENSEVOICE_URL", "")
+    assert "OPENAI_BASE_URL" not in mock_svc["environment"]
+    assert "OPENAI_BASE_URL" not in gpu_svc["environment"]
+
+    start_js = (REPO_ROOT / "start.js").read_text(encoding="utf-8")
+    assert 'TALKALIVE_START_MODE: "cpu"' in start_js
+    assert "LIPSYNC_BACKEND" not in start_js
+    assert "ASR_PROVIDER" not in start_js
+    assert "TTS_PROVIDER" not in start_js
+
+
 def test_download_weights_check_rejects_nonempty_dwpose_impostors(tmp_path: Path):
     weight_dir = tmp_path / "dwpose"
     weight_dir.mkdir()
@@ -262,3 +310,72 @@ def test_pinned_downloader_replaces_bad_bytes_and_reuses_verified_file(tmp_path:
 
     monkeypatch.setattr(module.urllib.request, "urlretrieve", fail_fetch)
     assert module.download_engine(spec, tmp_path, dry_run=False) == 0
+
+
+def test_download_weights_kokoro_local_check_and_optional_extra(tmp_path: Path):
+    import tomllib
+
+    pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    default_deps = pyproject["project"]["dependencies"]
+    assert all("sherpa-onnx" not in d for d in default_deps), "sherpa-onnx must stay optional, not in default deps"
+    kokoro_deps = pyproject["project"]["optional-dependencies"]["kokoro"]
+    assert any(d.startswith("sherpa-onnx") for d in kokoro_deps)
+
+    res_list = subprocess.run(
+        [sys.executable, str(DOWNLOAD_SCRIPT), "--list"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_list.returncode == 0
+    assert "kokoro-local" in res_list.stdout
+
+    res_dry = subprocess.run(
+        [sys.executable, str(DOWNLOAD_SCRIPT), "--engine", "kokoro-local", "--dry-run", "--accept-license"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_dry.returncode == 0, res_dry.stderr
+    assert "weights/kokoro-onnx/kokoro-int8-multi-lang-v1_1" in res_dry.stdout
+
+    res_missing = subprocess.run(
+        [
+            sys.executable,
+            str(DOWNLOAD_SCRIPT),
+            "--engine",
+            "kokoro-local",
+            "--target-dir",
+            str(tmp_path),
+            "--check",
+            "--accept-license",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_missing.returncode == 1
+    assert "model.int8.onnx" in res_missing.stdout
+
+    kokoro_dir = tmp_path / "kokoro-onnx" / "kokoro-int8-multi-lang-v1_1"
+    kokoro_dir.mkdir(parents=True)
+    for name in ("model.int8.onnx", "voices.bin", "tokens.txt"):
+        (kokoro_dir / name).write_bytes(b"stub")
+
+    res_ok = subprocess.run(
+        [
+            sys.executable,
+            str(DOWNLOAD_SCRIPT),
+            "--engine",
+            "kokoro-local",
+            "--target-dir",
+            str(tmp_path),
+            "--check",
+            "--accept-license",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_ok.returncode == 0, res_ok.stderr
+    assert "[ok]" in res_ok.stdout

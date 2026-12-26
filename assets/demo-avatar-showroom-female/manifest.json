@@ -1,0 +1,284 @@
+{
+  "schema_version": "1.2",
+  "avatar_pack": "showroom_female_v4",
+  "display_code": "Flagship SR-F v4",
+  "display_name": "旗舰展厅女顾问",
+  "scene": "showroom_presenter",
+  "scene_preset": "showroom_presenter",
+  "avatar_style": "realistic",
+  "lip_mode": "closed_lips",
+  "lip_sync_required": true,
+  "background_preset": "real_scene",
+  "chroma_key_recommended": false,
+  "description": "Flagship SR-F v4 (aliyun/showroom) compact 540x960 25fps H.264 High web interactive pack; source master: 1080p 原生 (1080x1920).",
+  "fps": 25,
+  "frame_count": 100,
+  "duration_ms": 4000,
+  "resolution": [
+    540,
+    960
+  ],
+  "source_resolution": [
+    1080,
+    1920
+  ],
+  "source_res_tag": "1080p 原生",
+  "source_res_tag_en": "Native 1080p",
+  "codec": {
+    "name": "h264",
+    "profile": "High",
+    "pix_fmt": "yuv420p",
+    "has_audio": false,
+    "faststart": true
+  },
+  "color": {
+    "matrix": "bt709",
+    "primaries": "bt709",
+    "transfer": "bt709",
+    "range": "tv"
+  },
+  "idle_source": "raw_dynamic",
+  "seam_lock_frames": 10,
+  "states": {
+    "idle": {
+      "avatar_id": "showroom_female_v4_idle",
+      "video": "showroom_female_v4_idle.mp4",
+      "label": "呼吸待机",
+      "label_zh": "呼吸待机",
+      "label_en": "Idle breathing",
+      "sha256": "280ea45ea657e625ad51a010963bcb23f0b7738969d2bb7a9e6e03351a58ae6e"
+    },
+    "welcome": {
+      "avatar_id": "showroom_female_v4_welcome",
+      "video": "showroom_female_v4_welcome.mp4",
+      "label": "欢迎开场",
+      "label_zh": "欢迎开场",
+      "label_en": "Welcome / greeting",
+      "sha256": "4636578b0ac1e430a228e399a0e98936590578d66e6fd56bf237ff3e1c28bf74"
+    },
+    "thinking": {
+      "avatar_id": "showroom_female_v4_thinking",
+      "video": "showroom_female_v4_thinking.mp4",
+      "label": "思考查询",
+      "label_zh": "思考查询",
+      "label_en": "Thinking / lookup",
+      "sha256": "195c95814991dbbed91265364494f5268c7cda552cd332d39c126de81c4434eb"
+    },
+    "explain_base": {
+      "avatar_id": "showroom_female_v4_explain_base",
+      "video": "showroom_female_v4_explain_base.mp4",
+      "label": "基础讲解",
+      "label_zh": "基础讲解",
+      "label_en": "Explain — base",
+      "sha256": "bcd539c80abdbc4d54e4601b3491123ffeee4e1a8276c8631c3c733006ae7fe3"
+    },
+    "explain_left": {
+      "avatar_id": "showroom_female_v4_explain_left",
+      "video": "showroom_female_v4_explain_left.mp4",
+      "label": "左向讲解",
+      "label_zh": "左向讲解",
+      "label_en": "Explain — gesture left",
+      "sha256": "ded6e06672dac2e661128039a883977464d65fba70fb03965fea0788cd2ecd3f"
+    },
+    "explain_right": {
+      "avatar_id": "showroom_female_v4_explain_right",
+      "video": "showroom_female_v4_explain_right.mp4",
+      "label": "右向讲解",
+      "label_zh": "右向讲解",
+      "label_en": "Explain — gesture right",
+      "sha256": "0ff11a573d091546aa1a2412b8181a5a2e8a30e19d4abfe2f7a496cc0e2315cc"
+    },
+    "explain": {
+      "avatar_id": "showroom_female_v4_explain",
+      "video": "showroom_female_v4_explain.mp4",
+      "label": "强调讲解",
+      "label_zh": "强调讲解",
+      "label_en": "Explain — emphasis",
+      "sha256": "81bd70f293535bb4c17906e33536b64a42e12832fdc06ab5c6182cde43ced4bd"
+    },
+    "happy": {
+      "avatar_id": "showroom_female_v4_happy",
+      "video": "showroom_female_v4_happy.mp4",
+      "label": "开心微笑",
+      "label_zh": "开心微笑",
+      "label_en": "Happy smile",
+      "sha256": "4e88648e365ad2a13e0e022687104de7c6854284c36833cce81e4d1dcd65083c"
+    },
+    "nod": {
+      "avatar_id": "showroom_female_v4_nod",
+      "video": "showroom_female_v4_nod.mp4",
+      "label": "点头认可",
+      "label_zh": "点头认可",
+      "label_en": "Nod / acknowledge",
+      "sha256": "a6be07319b684a000e2f9523eb3e7ac6bd5df4ea9bce7e5bd951ff6d09fdeeb5"
+    }
+  },
+  "emotion_slots": {
+    "neutral": {
+      "description": "自然呼吸待机或平稳回应",
+      "primary": "showroom_female_v4_idle",
+      "variants": [
+        "showroom_female_v4_idle"
+      ],
+      "repeat_mode": "loop_idle",
+      "aliases": [
+        "idle",
+        "calm"
+      ],
+      "enabled": true
+    },
+    "welcome": {
+      "description": "热情欢迎、开场问候或道别",
+      "primary": "showroom_female_v4_welcome",
+      "variants": [
+        "showroom_female_v4_welcome"
+      ],
+      "repeat_mode": "once_then_explain",
+      "aliases": [
+        "greet",
+        "greeting",
+        "farewell"
+      ],
+      "short_text_fallback": "welcome",
+      "enabled": true
+    },
+    "explain": {
+      "description": "日常讲解、介绍、引导与重点强调（自动轮换多变体）",
+      "primary": "showroom_female_v4_explain_base",
+      "variants": [
+        "showroom_female_v4_explain_base",
+        "showroom_female_v4_explain_left",
+        "showroom_female_v4_explain_right",
+        "showroom_female_v4_explain"
+      ],
+      "repeat_mode": "alternate_variants",
+      "aliases": [
+        "explain_base",
+        "explain_left",
+        "explain_right",
+        "present",
+        "guide",
+        "serious"
+      ],
+      "short_text_fallback": "nod",
+      "rotation_emotions": [
+        "nod"
+      ],
+      "enabled": true
+    },
+    "nod": {
+      "description": "点头认可、简短确认或专注倾听",
+      "primary": "showroom_female_v4_nod",
+      "variants": [
+        "showroom_female_v4_nod"
+      ],
+      "repeat_mode": "once_then_explain",
+      "aliases": [
+        "agree",
+        "ack",
+        "listening"
+      ],
+      "enabled": true
+    },
+    "happy": {
+      "description": "开心微笑、感谢、鼓励或分享好消息",
+      "primary": "showroom_female_v4_happy",
+      "variants": [
+        "showroom_female_v4_happy"
+      ],
+      "repeat_mode": "once_then_explain",
+      "aliases": [
+        "smile",
+        "thanks",
+        "encourage",
+        "surprised"
+      ],
+      "short_text_fallback": "happy",
+      "enabled": true
+    },
+    "thinking": {
+      "description": "思考分析、工具查询或致歉共情",
+      "primary": "showroom_female_v4_thinking",
+      "variants": [
+        "showroom_female_v4_thinking"
+      ],
+      "repeat_mode": "once_then_explain",
+      "aliases": [
+        "ponder",
+        "wait",
+        "apologetic"
+      ],
+      "short_text_fallback": "thinking",
+      "optional": true,
+      "thinking_trigger_ms": 0,
+      "enabled": true
+    }
+  },
+  "showcase_clips": [
+    {
+      "id": "zh_rehearsal_1_welcome",
+      "state": "welcome",
+      "emo": "welcome",
+      "file": "zh_rehearsal_1_welcome.mp4",
+      "text_zh": "你好！欢迎来到 TalkAlive 旗舰展厅。",
+      "duration_ms": 4010,
+      "sha256": "607653c2606aa902e37ce65ecb62054eff92f6eab0fde33c845bdf818e632006"
+    },
+    {
+      "id": "zh_rehearsal_2_explain",
+      "state": "explain_base",
+      "emo": "explain",
+      "file": "zh_rehearsal_2_explain.mp4",
+      "text_zh": "我现在是原生 1080p 画质。看左侧，九态动作与口型彻底解耦；看右侧，多引擎随时切换，句中也能打断。",
+      "duration_ms": 12010,
+      "sha256": "0ba58dc7b60288645d67cde21d2bb57c404705f7ca7447e57a694977ddb0484d"
+    },
+    {
+      "id": "zh_rehearsal_3_thinking",
+      "state": "thinking",
+      "emo": "thinking",
+      "file": "zh_rehearsal_3_thinking.mp4",
+      "text_zh": "我先帮你查一下现在的时间。",
+      "duration_ms": 4010,
+      "sha256": "ba90002fbcc8fd7d13a9e3b7af655983ae62ea171846ffd76633b1b3541e9a25",
+      "tool": "get_current_time"
+    },
+    {
+      "id": "zh_rehearsal_4_nod",
+      "state": "nod",
+      "emo": "nod",
+      "file": "zh_rehearsal_4_nod.mp4",
+      "text_zh": "时间核对好了，标签零泄漏。",
+      "duration_ms": 4010,
+      "sha256": "ccfb5b3d9c0c0fe15f2105b8e5cc7c34b37d103d5d3fa715cdb77acc489d1a02"
+    },
+    {
+      "id": "zh_rehearsal_5_happy",
+      "state": "happy",
+      "emo": "happy",
+      "file": "zh_rehearsal_5_happy.mp4",
+      "text_zh": "演示完成，随时点打断试试吧！",
+      "duration_ms": 4010,
+      "sha256": "bc440b8be2805dbf04ce79d7578fa01b2c400bb36a22426f26c2df2fc2de5151"
+    }
+  ],
+  "default_profile": {
+    "default_speaking_emo": "explain",
+    "default_idle_emo": "neutral",
+    "tool_only_emo": "thinking"
+  },
+  "languages": {
+    "default_locale": "zh-CN",
+    "default_voice_locale": "zh-CN",
+    "primary_language": "zh-CN",
+    "supported_locales": [
+      "zh-CN",
+      "en-US"
+    ],
+    "voice": {
+      "engine": "edge_tts",
+      "primary": "zh-CN",
+      "primary_voice": "zh-CN-XiaoxiaoNeural"
+    }
+  }
+}

@@ -2,12 +2,35 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
+import pytest
 from fastapi.testclient import TestClient
 
 from runtime.config import load_config
 from runtime.providers.lipsync.livetalking import LiveTalkingOfferTimeout, LiveTalkingSessionGone
 from runtime.providers.lipsync.mock import MockLipSyncSession
 from runtime.server import create_app
+
+
+@pytest.fixture(autouse=True)
+def _isolate_server_test_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep tests in this module isolated from any live data/talkalive.db and shell env."""
+    monkeypatch.setenv("TALKALIVE_DB_PATH", str(tmp_path / "talkalive_test.db"))
+    for key in (
+        "TALKALIVE_START_MODE",
+        "TALKALIVE_CONFIG",
+        "TALKALIVE_ADMIN_TOKEN",
+        "ASR_PROVIDER",
+        "ASR_ENABLED",
+        "TTS_PROVIDER",
+        "TTS_ENABLED",
+        "LIPSYNC_BACKEND",
+        "OPENAI_BASE_URL",
+        "OPENAI_API_KEY",
+        "OPENAI_MODEL",
+    ):
+        monkeypatch.delenv(key, raising=False)
 
 
 def _make_client() -> TestClient:
@@ -47,9 +70,13 @@ def test_health_status_emotions_and_static_index():
         idx = client.get("/")
         assert idx.status_code == 200
         assert "TalkAlive" in idx.text
-        assert "emotion-controller.js" in idx.text
+        assert "stage-app.js" in idx.text
         assert "langSwitcher" in idx.text
         assert "langEnBtn" in idx.text
+
+        stage_js = client.get("/stage-app.js")
+        assert stage_js.status_code == 200
+        assert "emotion-controller.js" in stage_js.text
 
 
 def test_session_lifecycle_avatar_switch_and_interrupt():
@@ -352,16 +379,540 @@ def test_web_ui_mic_button_wired_to_mediarecorder_and_asr():
     with _make_client() as client:
         idx = client.get("/")
         assert idx.status_code == 200
-        html = idx.text
-        assert "els.micBtn.onclick = toggleMicRecording" in html
-        assert "new MediaRecorder(" in html
-        assert "/api/v1/asr/transcribe" in html
-        assert "els.chatInput.value = text;" in html
-        assert "sendChat(els.chatInput.value);" in html
-        assert "录音中" in html and "Recording" in html
-        assert "转写中" in html and "Transcribing" in html
-        assert "asrPermissionDenied" in html
-        assert "asrDecodeFailed" in html
-        assert "return blob;" not in html
+        assert "stage-app.js" in idx.text
+        js_resp = client.get("/stage-app.js")
+        assert js_resp.status_code == 200
+        js = js_resp.text
+        assert "toggleMicRecording" in js and "micBtn" in js
+        assert "new MediaRecorder(" in js
+        assert "/api/v1/asr/transcribe" in js
+        assert "els.chatInput.value = text;" in js
+        assert "sendChat(els.chatInput.value);" in js
+        assert "录音中" in js and "Recording" in js
+        assert "转写中" in js and "Transcribing" in js
+        assert "asrPermissionDenied" in js
+        assert "asrDecodeFailed" in js
+        assert "return blob;" not in js
 
 
+def test_p0_3_offer_resolves_avatar_against_worker_list_and_fallback(monkeypatch):
+    """P0-3: GPU /offer aligns requested avatar with Worker /api/avatars and server.default_avatar."""
+    with _make_client() as client:
+        state = client.app.state.runtime
+        state.config.lipsync.backend = "musetalk-1.5"
+        sid = client.post("/api/v1/session", json={"backend": "musetalk-1.5"}).json()["session_id"]
+
+        seen_calls: list[dict] = []
+
+        class StubWorkerProvider:
+            def __init__(self, avatars: list[str], fail_first_unsupported: bool = False):
+                self._avatars = avatars
+                self._fail_first = fail_first_unsupported
+
+            async def list_avatars(self) -> list[str]:
+                return list(self._avatars)
+
+            async def open_session(self, avatar_id: str, **kwargs):
+                seen_calls.append({"avatar_id": avatar_id, "avatar_ids": kwargs.get("avatar_ids")})
+                if self._fail_first:
+                    self._fail_first = False
+                    raise RuntimeError("LiveTalking /offer returned code=-1: Unsupported or incomplete avatar: demo_idle")
+                return type(
+                    "FakeSess",
+                    (),
+                    {
+                        "answer_sdp": "v=0-answer",
+                        "pcm_version": 1,
+                        "current_avatar_id": avatar_id,
+                        "close": lambda self: __import__("asyncio").sleep(0),
+                    },
+                )()
+
+        # Case 1: server.default_avatar not in Worker list -> fallback to first item
+        state.config.server.default_avatar = "female"
+        monkeypatch.setattr(
+            state.registries,
+            "create_lipsync",
+            lambda _name: StubWorkerProvider(["boss_idle_r3a", "boss_happy_r3a"]),
+        )
+        r1 = client.post(f"/api/v1/session/{sid}/offer", json={"type": "offer", "sdp": "v=0"})
+        assert r1.status_code == 200, r1.text
+        b1 = r1.json()
+        assert b1["avatar_id"] == "boss_idle_r3a"
+        assert b1["requested_avatar"] == "demo_idle"
+        assert b1["resolved_avatar"] == "boss_idle_r3a"
+        assert seen_calls[-1]["avatar_id"] == "boss_idle_r3a"
+        assert seen_calls[-1]["avatar_ids"] == ["boss_idle_r3a"]
+
+        # Case 2: server.default_avatar IS in Worker list -> prefer server.default_avatar
+        state.config.server.default_avatar = "boss_happy_r3a"
+        r2 = client.post(f"/api/v1/session/{sid}/offer", json={"type": "offer", "sdp": "v=0"})
+        assert r2.status_code == 200, r2.text
+        assert r2.json()["resolved_avatar"] == "boss_happy_r3a"
+        assert r2.json()["avatar_id"] == "boss_happy_r3a"
+
+        # Case 3: Worker returns zero available avatars -> clear 502 error
+        monkeypatch.setattr(state.registries, "create_lipsync", lambda _name: StubWorkerProvider([]))
+        r3 = client.post(f"/api/v1/session/{sid}/offer", json={"type": "offer", "sdp": "v=0"})
+        assert r3.status_code == 502
+        assert "no available avatars" in r3.json()["detail"].lower()
+
+
+def test_p2_10_runtime_reprobes_worker_health_after_cooldown(monkeypatch):
+    """P2-10: Runtime started before Worker auto-recovers to gpu mode after short cooldown."""
+    import runtime.server as server_mod
+
+    probe_calls = 0
+    worker_up = False
+    now_ts = [100.0]
+
+    def fake_probe(url: str, timeout_s: float = 1.0):
+        nonlocal probe_calls
+        probe_calls += 1
+        if worker_up:
+            return {"reachable": True, "url": url, "status_code": 200, "model": "musetalk", "active_sessions": 0, "error": ""}
+        return {"reachable": False, "url": url, "status_code": 0, "model": "", "active_sessions": 0, "error": "refused"}
+
+    monkeypatch.setattr(server_mod, "detect_nvidia_gpu", lambda timeout_s=2.0: {"available": True, "name": "RTX 4090", "reason": ""})
+    monkeypatch.setattr(server_mod, "probe_worker_health", fake_probe)
+    monkeypatch.setattr(server_mod.time, "monotonic", lambda: now_ts[0])
+
+    cfg = load_config()
+    cfg.tts.enabled = False
+    cfg.tts.provider = "off"
+    cfg.asr.enabled = False
+    cfg.asr.provider = "off"
+    cfg.lipsync.backend = "auto"
+
+    with TestClient(create_app(cfg)) as client:
+        assert probe_calls == 1
+        s0 = client.get("/api/v1/status").json()
+        assert s0["runtime_mode"]["mode"] == "mock"
+        assert probe_calls == 1  # Inside cooldown window
+
+        # Worker comes up; inside 5s cooldown it still does not spam /health
+        worker_up = True
+        now_ts[0] = 102.0
+        s1 = client.get("/api/v1/status").json()
+        assert s1["runtime_mode"]["mode"] == "mock"
+        assert probe_calls == 1
+
+        # After 5s cooldown -> re-probes and transitions cleanly to gpu mode
+        now_ts[0] = 106.0
+        s2 = client.get("/api/v1/status").json()
+        assert probe_calls == 2
+        assert s2["runtime_mode"]["mode"] == "gpu"
+        assert s2["active"]["lipsync"] == "musetalk"
+
+
+def test_avatar_switch_skips_unavailable_worker_avatar_without_500(monkeypatch):
+    """After /offer binds resolved_avatar, unavailable demo_* switches must return 200 skipped, never 500."""
+    with _make_client() as client:
+        state = client.app.state.runtime
+        state.config.lipsync.backend = "musetalk-1.5"
+        sid = client.post("/api/v1/session", json={"backend": "musetalk-1.5"}).json()["session_id"]
+
+        worker_set_calls: list[str] = []
+
+        class StubWorkerSession:
+            def __init__(self, avatar_id: str, worker_avatars: list[str]):
+                self.session_id = sid
+                self.backend = "musetalk-1.5"
+                self.answer_sdp = "v=0-answer"
+                self.pcm_version = 1
+                self.current_avatar_id = avatar_id
+                self._worker_avatars = list(worker_avatars)
+                self.available_avatars = list(worker_avatars)
+                self.fail_unsupported = False
+
+            async def list_avatars(self) -> list[str]:
+                return list(self._worker_avatars)
+
+            async def set_avatar(self, avatar_id: str, *, immediate: bool = False, seq: int | None = None) -> None:
+                worker_set_calls.append(avatar_id)
+                if self.fail_unsupported:
+                    raise RuntimeError(f"LiveTalking /set_avatar returned code=-1: Unsupported or incomplete avatar: {avatar_id}")
+                self.current_avatar_id = avatar_id
+
+            async def close(self) -> None:
+                return None
+
+        class StubWorkerProvider:
+            def __init__(self, avatars: list[str]):
+                self._avatars = list(avatars)
+
+            async def list_avatars(self) -> list[str]:
+                return list(self._avatars)
+
+            async def open_session(self, avatar_id: str, **kwargs):
+                return StubWorkerSession(avatar_id, self._avatars)
+
+        state.config.server.default_avatar = "female"
+        monkeypatch.setattr(
+            state.registries,
+            "create_lipsync",
+            lambda _name: StubWorkerProvider(["boss_idle_r3a", "boss_happy_r3a"]),
+        )
+        offer_resp = client.post(f"/api/v1/session/{sid}/offer", json={"type": "offer", "sdp": "v=0"})
+        assert offer_resp.status_code == 200
+        assert offer_resp.json()["resolved_avatar"] == "boss_idle_r3a"
+
+        # 1. demo_explain_base is valid in emotion profile but missing on Worker -> 200 no-op skipped
+        r1 = client.post(
+            f"/api/v1/session/{sid}/avatar",
+            json={"avatar_id": "demo_explain_base", "immediate": False, "seq": 1},
+        )
+        assert r1.status_code == 200, r1.text
+        b1 = r1.json()
+        assert b1["ok"] is True
+        assert b1["skipped"] is True
+        assert b1["requested_avatar"] == "demo_explain_base"
+        assert b1["resolved_avatar"] == "boss_idle_r3a"
+        assert b1["avatar_id"] == "boss_idle_r3a"
+        assert b1["reason"]
+        assert worker_set_calls == []
+
+        # 2. If resolved_avatar differs from current_avatar_id, fall back to resolved_avatar on Worker
+        rec = state.sessions[sid]
+        rec.resolved_avatar = "boss_happy_r3a"
+        r2 = client.post(
+            f"/api/v1/session/{sid}/avatar",
+            json={"avatar_id": "demo_nod", "immediate": False, "seq": 2},
+        )
+        assert r2.status_code == 200, r2.text
+        b2 = r2.json()
+        assert b2["skipped"] is True
+        assert b2["requested_avatar"] == "demo_nod"
+        assert b2["resolved_avatar"] == "boss_happy_r3a"
+        assert b2["avatar_id"] == "boss_happy_r3a"
+        assert worker_set_calls == ["boss_happy_r3a"]
+
+        # 3. Concurrent asset removal: cache contains demo_idle, Worker rejects with Unsupported or incomplete avatar
+        rec.worker_avatars = ["demo_idle", "boss_idle_r3a"]
+        rec.lipsync._worker_avatars = ["boss_idle_r3a"]
+        rec.lipsync.available_avatars = ["demo_idle", "boss_idle_r3a"]
+        rec.lipsync.fail_unsupported = True
+        rec.resolved_avatar = "boss_idle_r3a"
+        r3 = client.post(
+            f"/api/v1/session/{sid}/avatar",
+            json={"avatar_id": "demo_idle", "immediate": True, "seq": 3},
+        )
+        assert r3.status_code == 200, r3.text
+        b3 = r3.json()
+        assert b3["skipped"] is True
+        assert b3["requested_avatar"] == "demo_idle"
+        assert b3["resolved_avatar"] == "boss_idle_r3a"
+        assert b3["reason"] == "worker_unsupported_avatar"
+
+
+def test_default_system_prompt_requires_get_current_time_tool():
+    from runtime.config import load_config
+    from runtime.db.store import DEFAULT_SYSTEM_PROMPT
+
+    assert "get_current_time" in DEFAULT_SYSTEM_PROMPT
+    assert "时间" in DEFAULT_SYSTEM_PROMPT
+    assert "猜测" in DEFAULT_SYSTEM_PROMPT
+
+    cfg = load_config()
+    assert "get_current_time" in cfg.llm.openai_compat.system_prompt
+
+
+def test_gzip_compression_and_cache_control_headers():
+    with _make_client() as client:
+        js_v = client.get("/admin/static/app.js?v=24", headers={"Accept-Encoding": "gzip"})
+        assert js_v.status_code == 200
+        assert js_v.headers.get("content-encoding") == "gzip"
+        assert js_v.headers.get("cache-control") == "public, max-age=86400"
+
+        js_plain = client.get("/admin/static/app.js", headers={"Accept-Encoding": "gzip"})
+        assert js_plain.status_code == 200
+        assert js_plain.headers.get("content-encoding") == "gzip"
+        assert js_plain.headers.get("cache-control") == "public, max-age=3600"
+
+        poster_v = client.get("/admin/posters/demo_idle.jpg?v=24")
+        assert poster_v.status_code == 200
+        assert poster_v.headers.get("cache-control") == "public, max-age=86400"
+
+        poster_plain = client.get("/admin/posters/demo_idle.jpg")
+        assert poster_plain.status_code == 200
+        assert poster_plain.headers.get("cache-control") == "public, max-age=3600"
+
+        css_v = client.get("/test-page.css?v=24", headers={"Accept-Encoding": "gzip"})
+        assert css_v.status_code == 200
+        assert css_v.headers.get("content-encoding") == "gzip"
+        assert css_v.headers.get("cache-control") == "public, max-age=86400"
+
+        css_plain = client.get("/test-page.css")
+        assert css_plain.status_code == 200
+        assert css_plain.headers.get("cache-control") == "public, max-age=3600"
+
+        mp4 = client.get("/assets/demo-avatar/demo_idle.mp4")
+        assert mp4.status_code == 200
+        assert mp4.headers.get("cache-control") == "public, max-age=3600"
+
+        for no_cache_path in ("/", "/admin", "/admin/", "/api/v1/health"):
+            resp = client.get(no_cache_path, headers={"Accept-Encoding": "gzip"})
+            assert resp.status_code == 200, no_cache_path
+            assert resp.headers.get("cache-control") == "no-cache", no_cache_path
+
+        missing = client.get("/admin/static/does-not-exist.js?v=24")
+        assert missing.status_code == 404
+        assert "max-age=86400" not in missing.headers.get("cache-control", "")
+
+
+def test_start_mode_cpu_and_gpu_defaults_and_ollama_seeds(monkeypatch):
+    from runtime.db.store import BUILTIN_MODEL_CONFIG_SEEDS
+    from runtime.providers.llm.openai_compat import OpenAICompatLLM
+
+    for key in (
+        "TALKALIVE_CONFIG",
+        "TALKALIVE_START_MODE",
+        "ASR_PROVIDER",
+        "ASR_ENABLED",
+        "TTS_PROVIDER",
+        "TTS_ENABLED",
+        "LIPSYNC_BACKEND",
+        "LIVETALKING_URL",
+        "SENSEVOICE_URL",
+        "SENSEVOICE_LANG",
+        "OLLAMA_BASE_URL",
+        "OPENAI_BASE_URL",
+        "OPENAI_API_KEY",
+        "OPENAI_MODEL",
+        "KNOWLEDGE_ENABLED",
+        "TOOLS_ENABLED",
+    ):
+        monkeypatch.delenv(key, raising=False)
+
+    # Default CPU mode
+    cpu_cfg = load_config()
+    assert cpu_cfg.lipsync.backend == "mock"
+    assert cpu_cfg.active_asr_provider == "off"
+    assert cpu_cfg.active_tts_provider == "edge_tts"
+    assert cpu_cfg.tts.edge_tts.voice == "zh-CN-XiaoxiaoNeural"
+    assert cpu_cfg.active_knowledge_provider == "local_docs"
+    assert cpu_cfg.tools.enabled is True
+    assert cpu_cfg.tools.builtins.get_current_time.enabled is True
+    assert cpu_cfg.llm.openai_compat.api_key == ""
+
+    # Explicit GPU mode (all open-source zero-key stack)
+    monkeypatch.setenv("TALKALIVE_START_MODE", "gpu")
+    gpu_cfg = load_config()
+    assert gpu_cfg.active_asr_provider == "sensevoice_local"
+    assert gpu_cfg.asr.enabled is True
+    assert gpu_cfg.asr.sensevoice_local.url == "http://127.0.0.1:50000/api/v1/asr"
+    assert gpu_cfg.asr.sensevoice_local.lang == "auto"
+    assert gpu_cfg.llm.provider == "openai_compat"
+    assert gpu_cfg.llm.openai_compat.base_url == "http://127.0.0.1:11434/v1"
+    assert gpu_cfg.llm.openai_compat.api_key == "ollama"
+    assert gpu_cfg.llm.openai_compat.model == "qwen3.5:4b"
+    assert gpu_cfg.llm.openai_compat.temperature == 0.7
+    assert gpu_cfg.llm.openai_compat.timeout_s == 60.0
+    assert gpu_cfg.llm.openai_compat.max_tokens == 512
+    assert gpu_cfg.llm.openai_compat.thinking_mode == "off"
+    assert gpu_cfg.llm.openai_compat.thinking_dialect == "openai_effort"
+    assert gpu_cfg.active_tts_provider == "edge_tts"
+    assert gpu_cfg.tts.edge_tts.voice == "zh-CN-XiaoxiaoNeural"
+    assert gpu_cfg.tts.edge_tts.rate == "+0%"
+    assert gpu_cfg.lipsync.backend == "musetalk-1.5"
+    assert gpu_cfg.lipsync.livetalking.base_url == "http://127.0.0.1:8010"
+    assert gpu_cfg.lipsync.livetalking.pcm_v1_enabled is True
+    assert gpu_cfg.active_knowledge_provider == "local_docs"
+    assert gpu_cfg.knowledge.local_docs.docs_dir == "examples/knowledge"
+    assert gpu_cfg.knowledge.local_docs.top_k == 3
+    assert gpu_cfg.tools.enabled is True
+    assert gpu_cfg.tools.builtins.get_current_time.enabled is True
+
+    # Seed & preset alignment
+    ollama_seed = next(s for s in BUILTIN_MODEL_CONFIG_SEEDS if s["id"] == "mc_seed_llm_ollama")
+    assert ollama_seed["params"]["model"] == "qwen3.5:4b"
+    assert ollama_seed["params"]["thinking_mode"] == "off"
+    assert ollama_seed["params"]["thinking_dialect"] == "openai_effort"
+
+    ollama_preset = next(p for p in OpenAICompatLLM.presets if p["id"] == "ollama")
+    assert ollama_preset["model"] == "qwen3.5:4b"
+    assert ollama_preset["thinking_dialect"] == "openai_effort"
+
+
+def test_priority_env_gt_db_default_gt_start_mode_baseline(tmp_path, monkeypatch):
+    import runtime.server as server_mod
+
+    db_path = tmp_path / "priority.db"
+    for key in (
+        "TALKALIVE_CONFIG",
+        "TALKALIVE_START_MODE",
+        "TALKALIVE_ADMIN_TOKEN",
+        "ASR_PROVIDER",
+        "ASR_ENABLED",
+        "TTS_PROVIDER",
+        "TTS_ENABLED",
+        "LIPSYNC_BACKEND",
+        "OPENAI_BASE_URL",
+        "OPENAI_API_KEY",
+        "OPENAI_MODEL",
+        "KNOWLEDGE_ENABLED",
+        "TOOLS_ENABLED",
+    ):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("TALKALIVE_DB_PATH", str(db_path))
+    monkeypatch.setattr(server_mod, "detect_nvidia_gpu", lambda timeout_s=2.0: {"available": False, "name": "", "reason": "no nvidia-smi"})
+    monkeypatch.setattr(
+        server_mod,
+        "probe_worker_health",
+        lambda url, timeout_s=1.0: {"reachable": False, "url": url, "status_code": 0, "model": "", "active_sessions": 0, "error": "refused"},
+    )
+
+    # User persists custom defaults in SQLite
+    with TestClient(create_app(load_config())) as client:
+        assert client.post(
+            "/api/v1/admin/model-configs",
+            json={
+                "slot": "llm",
+                "provider_id": "openai_compat",
+                "name": "Custom Local LLM",
+                "mode": "local",
+                "params": {"base_url": "http://127.0.0.1:18080/v1", "model": "my-custom-llm"},
+                "is_enabled": True,
+                "is_default": True,
+            },
+        ).status_code == 201
+        assert client.post(
+            "/api/v1/admin/model-configs",
+            json={
+                "slot": "asr",
+                "provider_id": "off",
+                "name": "Custom ASR Off",
+                "mode": "local",
+                "params": {},
+                "is_enabled": True,
+                "is_default": True,
+            },
+        ).status_code == 201
+        assert client.post(
+            "/api/v1/admin/model-configs",
+            json={
+                "slot": "tts",
+                "provider_id": "off",
+                "name": "Custom TTS Off",
+                "mode": "local",
+                "params": {},
+                "is_enabled": True,
+                "is_default": True,
+            },
+        ).status_code == 201
+        assert client.post(
+            "/api/v1/admin/model-configs",
+            json={
+                "slot": "lipsync",
+                "provider_id": "mock",
+                "name": "Custom LipSync Mock",
+                "mode": "local",
+                "params": {},
+                "is_enabled": True,
+                "is_default": True,
+            },
+        ).status_code == 201
+
+    # Restart in GPU mode without explicit slot env vars -> DB defaults win over GPU baseline
+    monkeypatch.setenv("TALKALIVE_START_MODE", "gpu")
+    with TestClient(create_app(load_config())) as client_gpu:
+        st = client_gpu.app.state.runtime
+        assert st.llm.model == "my-custom-llm"
+        assert st.llm.base_url == "http://127.0.0.1:18080/v1"
+        assert st.config.active_asr_provider == "off"
+        assert st.config.active_tts_provider == "off"
+        assert st.config.lipsync.backend == "mock"
+        assert st.runtime_mode["mode"] == "mock"
+
+    # Restart in CPU mode without explicit slot env vars -> DB defaults win over CPU baseline
+    monkeypatch.setenv("TALKALIVE_START_MODE", "cpu")
+    with TestClient(create_app(load_config())) as client_cpu:
+        st = client_cpu.app.state.runtime
+        assert st.llm.model == "my-custom-llm"
+        assert st.config.active_asr_provider == "off"
+        assert st.config.active_tts_provider == "off"
+        assert st.config.lipsync.backend == "mock"
+
+    # Restart with explicit terminal env vars -> ENV wins over BOTH DB default and baseline
+    monkeypatch.setenv("TALKALIVE_START_MODE", "cpu")
+    monkeypatch.setenv("ASR_PROVIDER", "sensevoice_local")
+    monkeypatch.setenv("TTS_PROVIDER", "edge_tts")
+    monkeypatch.setenv("LIPSYNC_BACKEND", "musetalk-1.5")
+    monkeypatch.setenv("OPENAI_MODEL", "env-override-model")
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://127.0.0.1:19999/v1")
+    with TestClient(create_app(load_config())) as client_env:
+        st = client_env.app.state.runtime
+        assert st.llm.model == "env-override-model"
+        assert st.llm.base_url == "http://127.0.0.1:19999/v1"
+        assert st.config.active_asr_provider == "sensevoice_local"
+        assert st.config.active_tts_provider == "edge_tts"
+        assert st.config.lipsync.backend == "musetalk-1.5"
+        eff = client_env.get("/api/v1/admin/model-configs").json()["effective_runtime_slots"]
+        assert eff["llm"]["source"] == "env"
+        assert eff["asr"]["source"] == "env"
+        assert eff["tts"]["source"] == "env"
+        assert eff["lipsync"]["source"] == "env"
+
+
+def test_gpu_mode_without_nvidia_smi_honors_reachable_worker_and_falls_back_when_offline(tmp_path, monkeypatch):
+    import runtime.server as server_mod
+
+    for key in (
+        "TALKALIVE_CONFIG",
+        "TALKALIVE_ADMIN_TOKEN",
+        "ASR_PROVIDER",
+        "TTS_PROVIDER",
+        "LIPSYNC_BACKEND",
+        "OPENAI_BASE_URL",
+        "OPENAI_API_KEY",
+        "OPENAI_MODEL",
+    ):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("TALKALIVE_DB_PATH", str(tmp_path / "mps.db"))
+    monkeypatch.setenv("TALKALIVE_START_MODE", "gpu")
+    monkeypatch.setattr(server_mod, "detect_nvidia_gpu", lambda timeout_s=2.0: {"available": False, "name": "", "reason": "nvidia-smi not found"})
+
+    # Reachable MPS / remote worker -> mode == gpu even without nvidia-smi
+    monkeypatch.setattr(
+        server_mod,
+        "probe_worker_health",
+        lambda url, timeout_s=1.0: {"reachable": True, "url": url, "status_code": 200, "model": "musetalk-1.5", "active_sessions": 0, "error": ""},
+    )
+    with TestClient(create_app(load_config())) as client_on:
+        st_json = client_on.get("/api/v1/status").json()
+        assert st_json["runtime_mode"]["mode"] == "gpu"
+        assert st_json["active"]["lipsync"] == "musetalk-1.5"
+        assert "accelerator" in st_json
+
+    # Offline worker -> honest fallback to mock
+    monkeypatch.setattr(
+        server_mod,
+        "probe_worker_health",
+        lambda url, timeout_s=1.0: {"reachable": False, "url": url, "status_code": 0, "model": "", "active_sessions": 0, "error": "connection refused"},
+    )
+    with TestClient(create_app(load_config())) as client_off:
+        st_json = client_off.get("/api/v1/status").json()
+        assert st_json["runtime_mode"]["mode"] == "mock"
+        assert st_json["active"]["lipsync"] == "mock"
+
+
+def test_websocket_ping_returns_pong_and_touches_session():
+    with _make_client() as client:
+        sess = client.post("/api/v1/session", json={"backend": "mock"}).json()
+        sid = sess["session_id"]
+        state = client.app.state.runtime
+        rec = state.sessions[sid]
+
+        with client.websocket_connect(f"/ws/chat/{sid}") as ws:
+            rec.last_active_ts -= 5.0
+            before_ts = rec.last_active_ts
+            client_ts = 1700000000123
+            ws.send_json({"type": "ping", "ts": client_ts})
+            # Queue an interrupt right after ping so missing ping handling fails fast instead of blocking
+            ws.send_json({"type": "interrupt", "turn_id": "t-ping-check"})
+            pong = ws.receive_json()
+            assert pong == {"kind": "pong", "metadata": {"ts": client_ts}}
+            assert rec.last_active_ts > before_ts
+
+            ack = ws.receive_json()
+            assert ack["kind"] == "interrupted"

@@ -29,6 +29,25 @@ const HERO_AVATARS = {
     welcomeEn: './assets/demo-avatar-3d/showcase/zh_rehearsal_1_welcome.mp4',
     specZh: '3D 卡通 · GF-3D-D v3 · 720p 原片',
     specEn: '3D · GF-3D-D v3 · Native 720p',
+    studioParams: { model: 'gflow', scene: '3d', avatar: '3d' },
+  },
+  flagship_female: {
+    idle: './assets/demo-avatar-showroom-female/showroom_female_v4_idle.mp4',
+    poster: './previews/aliyun/showroom/showroom_female_v4/welcome.webp',
+    welcome: './assets/demo-avatar-showroom-female/showcase/zh_rehearsal_1_welcome.mp4',
+    welcomeEn: './assets/demo-avatar-showroom-female/showcase/zh_rehearsal_1_welcome.mp4',
+    specZh: '旗舰展厅 · SR-F v4 · 1080p 原生',
+    specEn: 'Flagship Showroom · SR-F v4 · Native 1080p',
+    studioParams: { model: 'aliyun', scene: 'showroom', avatar: 'flagship_female' },
+  },
+  greenscreen_female: {
+    idle: './assets/demo-avatar-greenscreen-female/greenscreen_female_v4_idle.mp4',
+    poster: './previews/aliyun/greenscreen/greenscreen_female_v4/idle.webp',
+    welcome: './assets/demo-avatar-greenscreen-female/showcase/zh_rehearsal_1_welcome.mp4',
+    welcomeEn: './assets/demo-avatar-greenscreen-female/showcase/zh_rehearsal_1_welcome.mp4',
+    specZh: '绿幕换景 · GS-F v4 · 1080p 原生',
+    specEn: 'Green Screen · GS-F v4 · Native 1080p',
+    studioParams: { model: 'aliyun', scene: 'greenscreen', avatar: 'female' },
   },
 };
 
@@ -49,10 +68,12 @@ const I18N = {
     heroSendTitle: '发送并打开体验台',
     pillFemale: '展厅女主',
     pillMale: '展厅男主',
+    pillFlagshipFemale: '旗舰展厅女',
+    pillGreenscreenFemale: '绿幕换景女',
     pill3d: '3D 卡通',
-    galleryEyebrow: '6 Live Characters',
-    galleryTitle: '双引擎 6 套角色，全部在线可对话',
-    gallerySub: 'Google Flow（720p 原片）与千问 / 万相（1080p 原生）覆盖展厅讲解、带货直播与风格化 3D 卡通。',
+    galleryEyebrow: '10 Open-Source Characters',
+    galleryTitle: '10 套全开源免费角色，全部在线可对话',
+    gallerySub: '覆盖原生 1080p 新版旗舰展厅、纯绿幕 WebGL2 实时换景、带货直播与风格化 3D 卡通，全部开源内置可立即体验。',
     cardShowroomTitle: '展厅写实 · 女 / 男',
     cardShowroomDesc: '9 态无缝动作与 24 条有声片段，支持自然迎宾、讲解切换与实时对话打断。',
     cardLiveTitle: '带货直播 · 动作演绎',
@@ -102,10 +123,12 @@ const I18N = {
     heroSendTitle: 'Send & open Studio',
     pillFemale: 'Showroom Female',
     pillMale: 'Showroom Male',
+    pillFlagshipFemale: 'Flagship Female',
+    pillGreenscreenFemale: 'Green Screen',
     pill3d: 'Stylized 3D',
-    galleryEyebrow: '6 Live Characters',
-    galleryTitle: '6 live characters across 2 engines',
-    gallerySub: 'Google Flow (Native 720p) and Qwen / Wan (Native 1080p) spanning showroom, livestream, and stylized 3D.',
+    galleryEyebrow: '10 Open-Source Characters',
+    galleryTitle: '10 open-source characters ready to talk live',
+    gallerySub: 'Native 1080p flagship presenters, pure green-screen WebGL2 live background swapping, livestream hosts, and stylized 3D — all free and open source.',
     cardShowroomTitle: 'Showroom · Female / Male',
     cardShowroomDesc: '9-state seamless motion with 24 spoken demo clips, welcoming intros, and instant interruption.',
     cardLiveTitle: 'Livestream · Gestures',
@@ -179,7 +202,14 @@ const heroCliCode = document.getElementById('homeCliCode');
 
 function buildStudioUrl(extra = {}) {
   const params = new URLSearchParams();
-  params.set('avatar', currentAvatar);
+  const preset = HERO_AVATARS[currentAvatar] || HERO_AVATARS.female;
+  if (preset.studioParams) {
+    for (const [k, v] of Object.entries(preset.studioParams)) {
+      if (v) params.set(k, v);
+    }
+  } else {
+    params.set('avatar', currentAvatar);
+  }
   params.set('lang', currentLang);
   for (const [k, v] of Object.entries(extra)) {
     if (v) params.set(k, v);

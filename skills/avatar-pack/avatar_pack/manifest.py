@@ -174,6 +174,9 @@ def build_manifest(
     scene_preset: str = DEFAULT_SCENE_PRESET,
     states_order: list[str] | None = None,
     emotion_routing: dict[str, list[str]] | None = None,
+    background_preset: str | None = None,
+    display_name: str | None = None,
+    talkalive_import_zip: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     pack_dir = Path(pack_dir).expanduser().resolve()
     anchor = pack_dir / "anchors" / "common_anchor.png"
@@ -253,6 +256,15 @@ def build_manifest(
         "adapter": adapter_report,
         "adapter_verify": adapter_verify,
     }
+    if background_preset:
+        manifest["background_preset"] = background_preset
+    if background_preset == "green_screen":
+        manifest["chroma_key_recommended"] = True
+        manifest["default_key_color"] = "#00FF00"
+    if display_name:
+        manifest["display_name"] = str(display_name).strip()[:120]
+    if talkalive_import_zip is not None:
+        manifest["talkalive_import_zip"] = talkalive_import_zip
     (pack_dir / "manifest.json").write_text(
         json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8"
     )

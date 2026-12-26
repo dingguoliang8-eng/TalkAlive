@@ -128,6 +128,7 @@ class GoogleGFlowProvider:
         image_model: str = "nano2",
         video_model: str = "omni-1.2-flash",
         aspect: str = "9:16",
+        resolution: str = "720p",
         duration: int = 4,
         width: int = 1080,
         height: int = 1920,
@@ -148,6 +149,7 @@ class GoogleGFlowProvider:
         self.image_model = image_model or "nano2"
         self.video_model = video_model or "omni-1.2-flash"
         self.aspect = aspect or "9:16"
+        self.resolution = (resolution or "720p").strip().lower()
         self.duration = int(duration)
         self.width = int(width)
         self.height = int(height)
@@ -180,7 +182,8 @@ class GoogleGFlowProvider:
         if not prompt.strip():
             raise InputError("google_gflow image prompt cannot be empty")
         model = str(kwargs.get("model") or self.image_model)
-        cmd: list[str] = [self.gflow_bin, "image", "i2i"]
+        subcmd = "i2i" if refs else "t2i"
+        cmd: list[str] = [self.gflow_bin, "image", subcmd]
         profile = self._resolved_profile()
         project = self._resolved_project()
         if profile:
@@ -225,6 +228,7 @@ class GoogleGFlowProvider:
             raise InputError("google_gflow video prompt cannot be empty")
         model = str(kwargs.get("model") or self.video_model)
         duration = int(kwargs.get("duration", self.duration))
+        resolution = str(kwargs.get("resolution") or self.resolution or "720p").strip().lower()
         cmd: list[str] = [self.gflow_bin, "video", "i2v"]
         profile = self._resolved_profile()
         project = self._resolved_project()
@@ -249,6 +253,8 @@ class GoogleGFlowProvider:
             [
                 "--duration",
                 str(duration),
+                "--resolution",
+                resolution,
                 "--aspect",
                 str(kwargs.get("aspect", self.aspect)),
                 "--out-file",
@@ -423,6 +429,7 @@ class GoogleGFlowProvider:
             "gflow_bin_resolved": resolved_bin,
             "image_model": self.image_model,
             "video_model": self.video_model,
+            "resolution": self.resolution,
             "duration": self.duration,
             "profile_configured": bool(self._resolved_profile()),
             "project_configured": bool(self._resolved_project()),

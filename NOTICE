@@ -71,3 +71,18 @@ Summary of incremental modifications relative to upstream `c726943`:
 All retained upstream source files keep their original Apache-2.0 copyright
 headers and carry prominent modification notices per Apache-2.0 Section 4(b).
 Model weights are never bundled in this repository; see `THIRD_PARTY_LICENSES.md`.
+
+========================================================================
+Upstream Protocol Reference: xiaozhi-esp32-server
+========================================================================
+
+Selected provider protocol field mappings and framing specifications in
+TalkAlive's `runtime/providers/` are referenced from (and/or adapted from)
+`xinnan-tech/xiaozhi-esp32-server`:
+  - Upstream Repository: https://github.com/xinnan-tech/xiaozhi-esp32-server
+  - Upstream Reference Commit: 7db100bf0223836a3b00b8021cad7b8191ce0a0c
+  - Upstream Copyright: Copyright (c) 2025 xinnan-tech
+  - Upstream License: MIT License
+
+No third-party API keys, private service addresses, or model weights are
+bundled in TalkAlive.

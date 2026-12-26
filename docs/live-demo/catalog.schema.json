@@ -23,6 +23,21 @@
     "scenes": {"type": "array", "items": {"$ref": "#/$defs/scene"}},
     "characters": {"type": "array", "items": {"$ref": "#/$defs/character"}},
     "cli_templates": {"type": "object", "additionalProperties": {"$ref": "#/$defs/cliTemplate"}},
+    "greenscreen_backgrounds": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "label_zh", "url"],
+        "properties": {
+          "id": {"type": "string"},
+          "label_zh": {"type": "string"},
+          "label_en": {"type": "string"},
+          "url": {"type": "string"},
+          "width": {"type": "integer"},
+          "height": {"type": "integer"}
+        }
+      }
+    },
     "combos": {"type": "array", "items": {"$ref": "#/$defs/combo"}}
   },
   "$defs": {
@@ -68,7 +83,7 @@
         "native": {"type": "boolean"},
         "host": {"enum": ["github_release", "object_storage", "repo"]},
         "voiced": {"type": "boolean"},
-        "url": {"type": ["string", "null"], "pattern": "^https://github\\.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v1/[A-Za-z0-9._-]+\\.mp4$"},
+        "url": {"type": ["string", "null"], "pattern": "^https://github\\.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v[12]/[A-Za-z0-9._-]+\\.mp4$"},
         "bytes": {"type": ["integer", "null"]},
         "sha256": {"type": ["string", "null"]}
       }
@@ -96,6 +111,7 @@
         "spec_label": {"type": "string"},
         "poster": {"type": "string"},
         "preview": {"type": "string"},
+        "greenscreen": {"type": "boolean"},
         "showcase_hd": {"$ref": "#/$defs/mediaRef"},
         "lipsync": {"type": "object", "required": ["backend", "label_zh"], "properties": {"backend": {"enum": ["musetalk-1.5", "stylized_3d", "none"]}, "label_zh": {"type": "string"}, "label_en": {"type": "string"}}},
         "stage": {"type": "object", "required": ["mode"], "properties": {"mode": {"enum": ["interactive", "preview"]}, "manifest_url": {"type": ["string", "null"]}}},

@@ -32,7 +32,9 @@ import hashlib
 import json
 import os
 import pickle
+import secrets
 import shutil
+import signal
 import sys
 import time
 from pathlib import Path
@@ -221,7 +223,11 @@ def _resolve_device(device: str) -> str:
         try:
             import torch
 
-            return "cuda:0" if torch.cuda.is_available() else "cpu"
+            if torch.cuda.is_available():
+                return "cuda:0"
+            if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+                return "mps"
+            return "cpu"
         except ImportError:
             return "cpu"
     return device
@@ -233,8 +239,143 @@ def _empty_cuda_cache() -> None:
 
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
+        elif hasattr(torch, "mps") and hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+            torch.mps.empty_cache()
     except ImportError:
         pass
+
+
+def cleanup_staging_dirs(output_dir: Path) -> int:
+    """Remove leftover `.staging/` directories from interrupted/crashed bake runs."""
+    staging_root = output_dir / ".staging"
+    if not staging_root.is_dir():
+        return 0
+    removed = 0
+    for child in list(staging_root.iterdir()):
+        try:
+            if child.is_dir() and not child.is_symlink():
+                shutil.rmtree(child, ignore_errors=True)
+            else:
+                child.unlink(missing_ok=True)
+            removed += 1
+        except OSError:
+            pass
+    try:
+        staging_root.rmdir()
+    except OSError:
+        pass
+    return removed
+
+
+def kill_process_group(proc, *, grace_s: float = 3.0) -> None:
+    """Terminate an entire subprocess group cleanly (SIGTERM -> SIGKILL)."""
+    if proc is None or proc.returncode is not None:
+        return
+    try:
+        pgid = os.getpgid(proc.pid)
+        os.killpg(pgid, signal.SIGTERM)
+    except (ProcessLookupError, OSError):
+        try:
+            proc.terminate()
+        except OSError:
+            return
+    deadline = time.monotonic() + max(0.2, grace_s)
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            return
+        time.sleep(0.05)
+    try:
+        pgid = os.getpgid(proc.pid)
+        os.killpg(pgid, signal.SIGKILL)
+    except (ProcessLookupError, OSError):
+        try:
+            proc.kill()
+        except OSError:
+            pass
+
+
+class BakeError(RuntimeError):
+    """Structured baking error carrying machine-readable error_code."""
+
+    def __init__(self, error_code: str, message: str) -> None:
+        super().__init__(message)
+        self.error_code = error_code
+        self.message = message
+
+
+def precheck_face_frames(
+    frames: list[np.ndarray],
+    *,
+    face_boxes_per_frame: list[list[tuple[int, int, int, int]]] | None = None,
+    sample_count: int = 5,
+    min_warn_face_width_1080p: int = 280,
+) -> dict[str, Any]:
+    """Validate sampled frames for missing faces, multiple ambiguous faces, and small face width (D3).
+
+    - Zero faces in any sampled frame -> raises BakeError("FACE_NOT_DETECTED", ...)
+    - Consecutive multi-face frames -> raises BakeError("MULTIPLE_FACES_DETECTED", ...)
+    - Face width < 280px (scaled to 1080p frame width) -> non-blocking warning (D3)
+    """
+    if not frames:
+        raise BakeError("FACE_NOT_DETECTED", "未检测到视频帧")
+    total = len(frames)
+    if face_boxes_per_frame is None:
+        return {"ok": True, "warnings": [], "sampled_indices": []}
+
+    count = max(1, min(sample_count, total))
+    if count == 1:
+        indices = [0]
+    else:
+        indices = sorted({int(round(i * (total - 1) / (count - 1))) for i in range(count)})
+
+    warnings: list[str] = []
+    consecutive_multi = 0
+    min_norm_width: float | None = None
+    for idx in indices:
+        boxes = face_boxes_per_frame[idx] if idx < len(face_boxes_per_frame) else []
+        valid_boxes = [b for b in boxes if b[2] > b[0] and b[3] > b[1]]
+        if len(valid_boxes) == 0:
+            raise BakeError("FACE_NOT_DETECTED", f"第 {idx} 帧未检测到清晰正面人脸，请重拍或调整光线")
+        if len(valid_boxes) > 1:
+            consecutive_multi += 1
+            if consecutive_multi >= 2:
+                raise BakeError("MULTIPLE_FACES_DETECTED", "连续帧检测到多人入画，请确保画面中仅有单人主讲")
+        else:
+            consecutive_multi = 0
+        primary = max(valid_boxes, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
+        fw = primary[2] - primary[0]
+        frame_w = max(1, frames[idx].shape[1])
+        norm_fw = fw * (1080.0 / float(frame_w))
+        if min_norm_width is None or norm_fw < min_norm_width:
+            min_norm_width = norm_fw
+
+    if min_norm_width is not None and min_norm_width < float(min_warn_face_width_1080p):
+        warnings.append(
+            f"脸部占比较小（等效 1080p 脸宽约 {int(round(min_norm_width))}px < {min_warn_face_width_1080p}px），嘴部细节可能偏软"
+        )
+    return {
+        "ok": True,
+        "sampled_indices": indices,
+        "min_norm_face_width_1080p": round(min_norm_width, 1) if min_norm_width is not None else None,
+        "warnings": warnings,
+    }
+
+
+def _atomic_replace_dir(staging_dir: Path, target_dir: Path) -> None:
+    """Atomically promote a QC-passed staging directory into target_dir, preserving old on failure."""
+    backup_dir: Path | None = None
+    target_dir.parent.mkdir(parents=True, exist_ok=True)
+    if target_dir.exists():
+        backup_dir = target_dir.parent / f".backup_{target_dir.name}_{secrets.token_hex(4)}"
+        os.replace(target_dir, backup_dir)
+    try:
+        os.replace(staging_dir, target_dir)
+    except Exception:
+        if backup_dir is not None and backup_dir.exists() and not target_dir.exists():
+            os.replace(backup_dir, target_dir)
+        raise
+    if backup_dir is not None and backup_dir.exists():
+        shutil.rmtree(backup_dir, ignore_errors=True)
 
 
 def bake_musetalk(
@@ -254,158 +395,184 @@ def bake_musetalk(
     vae_model=None,
     face_parser=None,
     landmark_fn: Callable | None = None,
+    job_id: str | None = None,
+    skip_dlib: bool = True,
+    multi_face_boxes: list[list[tuple[int, int, int, int]]] | None = None,
 ) -> dict[str, Any]:
-    """Bake a video/frame sequence into MuseTalk 1.5 assets loadable by musetalk_avatar.py."""
+    """Bake a video/frame sequence into MuseTalk 1.5 assets atomically via `.staging/{job_id}/`."""
     import torch
 
     print(MUSETALK_COMPLIANCE_NOTICE, flush=True)
     t0 = time.perf_counter()
     resolved_device = _resolve_device(device)
 
+    safe_job_id = (job_id or secrets.token_hex(6)).strip()
+    staging_root = output_dir / ".staging"
+    staging_dir = staging_root / safe_job_id / avatar_id
+    if staging_dir.exists():
+        shutil.rmtree(staging_dir, ignore_errors=True)
     avatar_path = output_dir / avatar_id
-    if avatar_path.is_dir():
-        shutil.rmtree(avatar_path)
-    full_imgs_path = avatar_path / "full_imgs"
-    mask_path = avatar_path / "mask"
+    full_imgs_path = staging_dir / "full_imgs"
+    mask_path = staging_dir / "mask"
     full_imgs_path.mkdir(parents=True, exist_ok=True)
     mask_path.mkdir(parents=True, exist_ok=True)
 
-    n_frames, fps = extract_frames_to_dir(
-        video_path,
-        full_imgs_path,
-        expected_frames=expected_frames,
-    )
-    img_paths = sorted(glob.glob(str(full_imgs_path / "*.png")))
-
-    if landmark_fn is not None:
-        coords, frames = landmark_fn(img_paths, bbox_shift)
-    else:
-        from avatars.musetalk.utils.preprocessing import get_landmark_and_bbox
-
-        coords, frames = get_landmark_and_bbox(
-            img_paths,
-            upperbondrange=bbox_shift,
-            models_dir=models_dir,
-            device=resolved_device,
+    vae = None
+    fp = None
+    try:
+        n_frames, fps = extract_frames_to_dir(
+            video_path,
+            full_imgs_path,
+            expected_frames=expected_frames,
         )
+        img_paths = sorted(glob.glob(str(full_imgs_path / "*.png")))
 
-    if len(coords) != n_frames or len(frames) != n_frames:
-        raise RuntimeError(
-            f"{avatar_id}: landmark count mismatch coords={len(coords)} frames={len(frames)}"
-        )
-
-    height, width = frames[0].shape[:2]
-    fixed_coords: list[list[int]] = []
-    missing: list[int] = []
-    for idx, coord in enumerate(coords):
-        x1, y1, x2, y2 = [int(v) for v in coord]
-        if x2 <= x1 or y2 <= y1:
-            missing.append(idx)
-            continue
-        if version == "v15":
-            y2 = min(y2 + extra_margin, height)
-        x1 = max(0, x1)
-        y1 = max(0, y1)
-        x2 = min(width, x2)
-        y2 = min(height, y2)
-        fixed_coords.append([x1, y1, x2, y2])
-    if missing:
-        raise RuntimeError(
-            f"{avatar_id}: face detection missed frames: {missing[:20]} (total {len(missing)})"
-        )
-
-    # Load only VAE + FaceParsing (never UNet) to keep VRAM footprint low.
-    if vae_model is None:
-        from avatars.musetalk.models.vae import VAE
-
-        sd_vae_dir = models_dir / "sd-vae"
-        if not sd_vae_dir.is_dir():
-            raise FileNotFoundError(
-                f"MuseTalk sd-vae weights directory not found: {sd_vae_dir}. "
-                "Download via: python scripts/download_weights.py --engine musetalk-1.5"
-            )
-        vae = VAE(model_path=str(sd_vae_dir))
-        if resolved_device.startswith("cuda"):
-            vae.vae = vae.vae.half().to(resolved_device)
+        if landmark_fn is not None:
+            coords, frames = landmark_fn(img_paths, bbox_shift)
         else:
-            vae.vae = vae.vae.to(resolved_device)
-    else:
-        vae = vae_model
+            from avatars.musetalk.utils.preprocessing import get_landmark_and_bbox
 
-    if face_parser is None:
-        from avatars.musetalk.utils.face_parsing import FaceParsing
+            coords, frames = get_landmark_and_bbox(
+                img_paths,
+                upperbondrange=bbox_shift,
+                models_dir=models_dir,
+                device=resolved_device,
+                skip_dlib=skip_dlib,
+            )
 
-        fp = FaceParsing(
-            left_cheek_width=left_cheek_width if version == "v15" else 80,
-            right_cheek_width=right_cheek_width if version == "v15" else 80,
-            models_dir=models_dir,
-            device=resolved_device,
+        # Ensure S3FD memory is released before loading VAE + FaceParsing
+        gc.collect()
+        _empty_cuda_cache()
+
+        if len(coords) != n_frames or len(frames) != n_frames:
+            raise BakeError(
+                "FACE_DET_MISMATCH",
+                f"{avatar_id}: landmark count mismatch coords={len(coords)} frames={len(frames)}",
+            )
+
+        boxes_for_check = (
+            multi_face_boxes
+            if multi_face_boxes is not None
+            else [([tuple(int(v) for v in c)] if (int(c[2]) > int(c[0]) and int(c[3]) > int(c[1])) else []) for c in coords]
         )
-    else:
-        fp = face_parser
+        precheck = precheck_face_frames(frames, face_boxes_per_frame=boxes_for_check)
+        warnings: list[str] = list(precheck.get("warnings") or [])
 
-    from avatars.musetalk.utils.blending import get_image_prepare_material
+        height, width = frames[0].shape[:2]
+        fixed_coords: list[list[int]] = []
+        missing: list[int] = []
+        for idx, coord in enumerate(coords):
+            x1, y1, x2, y2 = [int(v) for v in coord]
+            if x2 <= x1 or y2 <= y1:
+                missing.append(idx)
+                continue
+            if version == "v15":
+                y2 = min(y2 + extra_margin, height)
+            x1 = max(0, x1)
+            y1 = max(0, y1)
+            x2 = min(width, x2)
+            y2 = min(height, y2)
+            fixed_coords.append([x1, y1, x2, y2])
+        if missing:
+            raise BakeError(
+                "FACE_NOT_DETECTED",
+                f"{avatar_id}: face detection missed frames: {missing[:20]} (total {len(missing)})",
+            )
 
-    latents: list[torch.Tensor] = []
-    for idx, (bbox, frame) in enumerate(zip(fixed_coords, frames)):
-        x1, y1, x2, y2 = bbox
-        crop = frame[y1:y2, x1:x2]
-        if crop.size == 0:
-            raise RuntimeError(f"{avatar_id}: empty face crop at frame {idx}")
-        resized = cv2.resize(crop, (256, 256), interpolation=cv2.INTER_LANCZOS4)
-        latent = vae.get_latents_for_unet(resized)
-        latents.append(latent.detach().to("cpu", dtype=torch.float16))
-    torch.save(latents, avatar_path / "latents.pt")
+        # Load only VAE + FaceParsing (never UNet) to keep VRAM footprint low.
+        if vae_model is None:
+            from avatars.musetalk.models.vae import VAE
 
-    mask_coords: list[list[int]] = []
-    mask_coverages: list[float] = []
-    mode = parsing_mode if version == "v15" else "raw"
-    for idx, (bbox, frame) in enumerate(zip(fixed_coords, frames)):
-        mask, crop_box = get_image_prepare_material(frame, bbox, fp=fp, mode=mode)
-        cv2.imwrite(str(mask_path / f"{idx:08d}.png"), mask)
-        mask_coords.append([int(v) for v in crop_box])
-        mask_coverages.append(float((mask > 127).mean()))
-        cv2.imwrite(str(full_imgs_path / f"{idx:08d}.png"), frame)
+            sd_vae_dir = models_dir / "sd-vae"
+            if not sd_vae_dir.is_dir():
+                raise BakeError(
+                    "WEIGHTS_MISSING",
+                    f"MuseTalk sd-vae weights directory not found: {sd_vae_dir}. "
+                    "Download via: python scripts/download_weights.py --engine musetalk-1.5",
+                )
+            vae = VAE(model_path=str(sd_vae_dir))
+            if resolved_device.startswith("cuda") or resolved_device.startswith("mps"):
+                vae.vae = vae.vae.half().to(resolved_device)
+            else:
+                vae.vae = vae.vae.to(resolved_device)
+        else:
+            vae = vae_model
 
-    with open(avatar_path / "coords.pkl", "wb") as fh:
-        pickle.dump(fixed_coords, fh)
-    with open(avatar_path / "mask_coords.pkl", "wb") as fh:
-        pickle.dump(mask_coords, fh)
+        if face_parser is None:
+            from avatars.musetalk.utils.face_parsing import FaceParsing
 
-    source_sha = sha256_file(video_path) if video_path.is_file() else ""
-    info = {
-        "avatar_id": avatar_id,
-        "model": "musetalk",
-        "model_variant": f"musetalk_{version}",
-        "video_path": str(video_path.resolve()),
-        "source_sha256": source_sha,
-        "frame_count": len(frames),
-        "resolution": [int(width), int(height)],
-        "fps": round(fps, 3),
-        "bbox_shift": bbox_shift,
-        "extra_margin": extra_margin,
-        "parsing_mode": mode,
-        "version": version,
-        "latent_shape": list(latents[0].shape),
-        "latent_dtype": "float16",
-        "coords_format": "x1_y1_x2_y2",
-    }
-    (avatar_path / "avator_info.json").write_text(
-        json.dumps(info, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
+            fp = FaceParsing(
+                left_cheek_width=left_cheek_width if version == "v15" else 80,
+                right_cheek_width=right_cheek_width if version == "v15" else 80,
+                models_dir=models_dir,
+                device=resolved_device,
+            )
+        else:
+            fp = face_parser
 
-    loaded_latents = torch.load(avatar_path / "latents.pt", map_location="cpu", weights_only=True)
-    full_cnt = len(glob.glob(str(full_imgs_path / "*.png")))
-    mask_cnt = len(glob.glob(str(mask_path / "*.png")))
-    latent_ok = all(list(t.shape) == [1, 8, 32, 32] for t in loaded_latents)
-    crop_in_bounds = all(
-        c[0] >= 0 and c[1] >= 0 and c[2] <= width and c[3] <= height
-        for c in mask_coords
-    )
-    qc = {
-        "status": "PASS"
-        if (
+        from avatars.musetalk.utils.blending import get_image_prepare_material
+
+        latents: list[torch.Tensor] = []
+        for idx, (bbox, frame) in enumerate(zip(fixed_coords, frames)):
+            x1, y1, x2, y2 = bbox
+            crop = frame[y1:y2, x1:x2]
+            if crop.size == 0:
+                raise BakeError("QC_FAILED", f"{avatar_id}: empty face crop at frame {idx}")
+            resized = cv2.resize(crop, (256, 256), interpolation=cv2.INTER_LANCZOS4)
+            latent = vae.get_latents_for_unet(resized)
+            latents.append(latent.detach().to("cpu", dtype=torch.float16))
+        torch.save(latents, staging_dir / "latents.pt")
+
+        mask_coords: list[list[int]] = []
+        mask_coverages: list[float] = []
+        mode = parsing_mode if version == "v15" else "raw"
+        for idx, (bbox, frame) in enumerate(zip(fixed_coords, frames)):
+            mask, crop_box = get_image_prepare_material(frame, bbox, fp=fp, mode=mode)
+            cv2.imwrite(str(mask_path / f"{idx:08d}.png"), mask)
+            mask_coords.append([int(v) for v in crop_box])
+            mask_coverages.append(float((mask > 127).mean()))
+            full_img_file = full_imgs_path / f"{idx:08d}.png"
+            if not full_img_file.is_file():
+                cv2.imwrite(str(full_img_file), frame)
+
+        with open(staging_dir / "coords.pkl", "wb") as fh:
+            pickle.dump(fixed_coords, fh)
+        with open(staging_dir / "mask_coords.pkl", "wb") as fh:
+            pickle.dump(mask_coords, fh)
+
+        source_sha = sha256_file(video_path) if video_path.is_file() else ""
+        info = {
+            "avatar_id": avatar_id,
+            "model": "musetalk",
+            "model_variant": f"musetalk_{version}",
+            "video_path": str(video_path.resolve()),
+            "source_sha256": source_sha,
+            "frame_count": len(frames),
+            "resolution": [int(width), int(height)],
+            "fps": round(fps, 3),
+            "bbox_shift": bbox_shift,
+            "extra_margin": extra_margin,
+            "parsing_mode": mode,
+            "version": version,
+            "latent_shape": list(latents[0].shape),
+            "latent_dtype": "float16",
+            "coords_format": "x1_y1_x2_y2",
+            "warnings": warnings,
+        }
+        (staging_dir / "avator_info.json").write_text(
+            json.dumps(info, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+
+        loaded_latents = torch.load(staging_dir / "latents.pt", map_location="cpu", weights_only=True)
+        full_cnt = len(glob.glob(str(full_imgs_path / "*.png")))
+        mask_cnt = len(glob.glob(str(mask_path / "*.png")))
+        latent_ok = all(list(t.shape) == [1, 8, 32, 32] for t in loaded_latents)
+        crop_in_bounds = all(
+            c[0] >= 0 and c[1] >= 0 and c[2] <= width and c[3] <= height
+            for c in mask_coords
+        )
+        passed = (
             full_cnt == n_frames
             and mask_cnt == n_frames
             and len(fixed_coords) == n_frames
@@ -414,31 +581,43 @@ def bake_musetalk(
             and latent_ok
             and crop_in_bounds
         )
-        else "FAIL",
-        "avatar_id": avatar_id,
-        "engine": "musetalk",
-        "output_dir": str(avatar_path),
-        "full_imgs": full_cnt,
-        "mask": mask_cnt,
-        "coords": len(fixed_coords),
-        "mask_coords": len(mask_coords),
-        "latents": len(loaded_latents),
-        "latent_shapes_ok": latent_ok,
-        "crop_in_bounds": crop_in_bounds,
-        "mask_coverage_median": round(float(np.median(mask_coverages)), 5),
-        "source_sha256": source_sha,
-        "seconds": round(time.perf_counter() - t0, 2),
-    }
-    if vae_model is None:
-        del vae
-    if face_parser is None:
-        del fp
-    gc.collect()
-    if torch.cuda.is_available():
-        torch.cuda.empty_cache()
-    if qc["status"] != "PASS":
-        raise RuntimeError(f"{avatar_id}: MuseTalk post-bake QC failed: {qc}")
-    return qc
+        if not passed:
+            raise BakeError("QC_FAILED", f"{avatar_id}: MuseTalk post-bake QC failed")
+
+        # Promote staging dir atomically ONLY after QC PASS
+        _atomic_replace_dir(staging_dir, avatar_path)
+        qc = {
+            "status": "PASS",
+            "avatar_id": avatar_id,
+            "engine": "musetalk",
+            "output_dir": str(avatar_path),
+            "full_imgs": full_cnt,
+            "mask": mask_cnt,
+            "coords": len(fixed_coords),
+            "mask_coords": len(mask_coords),
+            "latents": len(loaded_latents),
+            "latent_shapes_ok": latent_ok,
+            "crop_in_bounds": crop_in_bounds,
+            "mask_coverage_median": round(float(np.median(mask_coverages)), 5),
+            "source_sha256": source_sha,
+            "warnings": warnings,
+            "seconds": round(time.perf_counter() - t0, 2),
+        }
+        return qc
+    finally:
+        if vae_model is None and vae is not None:
+            del vae
+        if face_parser is None and fp is not None:
+            del fp
+        gc.collect()
+        _empty_cuda_cache()
+        job_staging_parent = staging_root / safe_job_id
+        if job_staging_parent.is_dir():
+            shutil.rmtree(job_staging_parent, ignore_errors=True)
+        try:
+            staging_root.rmdir()
+        except OSError:
+            pass
 
 
 def bake_wav2lip(
@@ -667,6 +846,116 @@ class _PureAlignRestore:
         return warped, affine
 
 
+class _PureAlignRestore5Pt:
+    """5-point similarity alignment using exact QuickTalk 256x256 crop template and tight EMA."""
+
+    _BASE_TEMPLATE_256 = np.array(
+        [
+            [70.0, 72.0],
+            [182.0, 72.0],
+            [126.0, 125.0],
+            [76.0, 172.0],
+            [176.0, 172.0],
+        ],
+        dtype=np.float32,
+    )
+
+    def __init__(
+        self,
+        resolution: int = 256,
+        upscale_factor: float = 1.0,
+        smooth_alpha: float = 0.90,
+    ) -> None:
+        self.resolution = int(resolution)
+        self.upscale_factor = float(upscale_factor)
+        self.smooth_alpha = float(min(max(smooth_alpha, 0.05), 1.0))
+        scale = self.resolution / 256.0
+        self.template = self._BASE_TEMPLATE_256 * scale
+        self.p_bias: np.ndarray | None = None
+
+    def align_warp_face(
+        self,
+        rgb: np.ndarray,
+        landmarks5: np.ndarray,
+        *,
+        smooth: bool = True,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        pts = np.asarray(landmarks5, dtype=np.float32).reshape(5, 2)
+        if smooth:
+            if self.p_bias is None:
+                self.p_bias = pts.copy()
+            else:
+                a = self.smooth_alpha
+                self.p_bias = a * pts + (1.0 - a) * self.p_bias
+            pts = self.p_bias
+
+        affine, _ = cv2.estimateAffinePartial2D(
+            pts,
+            self.template,
+            method=cv2.LMEDS,
+        )
+        if affine is None:
+            affine, _ = cv2.estimateAffinePartial2D(pts, self.template)
+        if affine is None:
+            affine = cv2.getAffineTransform(pts[:3], self.template[:3])
+        affine = affine.astype(np.float32)
+        warped = cv2.warpAffine(
+            rgb,
+            affine,
+            (self.resolution, self.resolution),
+            flags=cv2.INTER_LANCZOS4,
+            borderMode=cv2.BORDER_CONSTANT,
+            borderValue=(0, 0, 0),
+        )
+        return warped, affine
+
+
+def _default_insightface_landmarks5(models_dir: Path, device: str) -> Callable[[np.ndarray], np.ndarray | None]:
+    """Create a 5-point SCRFD (det_10g kps) landmark extractor backed by InsightFace."""
+    try:
+        from insightface.app import FaceAnalysis  # type: ignore[import-not-found]
+    except ImportError as exc:
+        raise RuntimeError(
+            "QuickTalk offline baking requires the non-commercial 'insightface' package "
+            "(pip install insightface onnxruntime-gpu). "
+            + QUICKTALK_COMPLIANCE_NOTICE
+        ) from exc
+
+    providers = (
+        ["CUDAExecutionProvider", "CPUExecutionProvider"]
+        if device.startswith("cuda")
+        else ["CPUExecutionProvider"]
+    )
+    aux_root = models_dir / "quicktalk" / "checkpoints" / "auxiliary"
+    kwargs: dict[str, Any] = {"name": "buffalo_l", "providers": providers}
+    if aux_root.is_dir():
+        kwargs["root"] = str(aux_root)
+    app = FaceAnalysis(**kwargs)
+    ctx_id = 0 if device.startswith("cuda") else -1
+    app.prepare(ctx_id=ctx_id, det_size=(640, 640))
+
+    def _detect(rgb: np.ndarray) -> np.ndarray | None:
+        bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+        faces = app.get(bgr)
+        if not faces:
+            return None
+        face = max(faces, key=lambda f: float((f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1])))
+        kps = getattr(face, "kps", None)
+        if kps is not None and len(kps) >= 5:
+            return np.asarray(kps[:5], dtype=np.float32)
+        lm106 = getattr(face, "landmark_2d_106", None)
+        if lm106 is not None and len(lm106) >= 106:
+            pt_left_eye = np.mean(lm106[[43, 48, 49, 51, 50]], axis=0)
+            pt_right_eye = np.mean(lm106[101:106], axis=0)
+            pt_nose = np.mean(lm106[[74, 77, 83, 86]], axis=0)
+            pt_mouth_l = lm106[52]
+            pt_mouth_r = lm106[61]
+            return np.asarray([pt_left_eye, pt_right_eye, pt_nose, pt_mouth_l, pt_mouth_r], dtype=np.float32)
+        return None
+
+    return _detect
+
+
 def _default_insightface_landmarks3(models_dir: Path, device: str) -> Callable[[np.ndarray], np.ndarray | None]:
     """Create a 3-point (left_eye, right_eye, nose) landmark extractor backed by InsightFace."""
     try:
@@ -724,6 +1013,8 @@ def bake_quicktalk(
     scale_w: float = 3.6,
     neck_fade_start: float | None = None,
     neck_fade_end: float | None = None,
+    smooth_alpha: float = 0.90,
+    landmark5_fn: Callable[[np.ndarray], np.ndarray | None] | None = None,
     landmark3_fn: Callable[[np.ndarray], np.ndarray | None] | None = None,
 ) -> dict[str, Any]:
     """Bake a 25fps video into QuickTalk assets loadable by quicktalk_avatar.py.
@@ -760,8 +1051,17 @@ def bake_quicktalk(
     frames = [cv2.imread(p) for p in img_paths]
     h, w = frames[0].shape[:2]
 
-    detect_lm3 = landmark3_fn or _default_insightface_landmarks3(models_dir, resolved_device)
-    restorer = _PureAlignRestore(resolution=resolution)
+    use_3pt_legacy = landmark3_fn is not None and landmark5_fn is None
+    if use_3pt_legacy:
+        detect_lm = landmark3_fn
+        restorer: _PureAlignRestore | _PureAlignRestore5Pt = _PureAlignRestore(resolution=resolution)
+        alignment_mode = "3pt_legacy"
+        effective_alpha = 0.85
+    else:
+        detect_lm = landmark5_fn or _default_insightface_landmarks5(models_dir, resolved_device)
+        restorer = _PureAlignRestore5Pt(resolution=resolution, smooth_alpha=smooth_alpha)
+        alignment_mode = "5pt_scrfd"
+        effective_alpha = restorer.smooth_alpha
     unit_mask = torch.ones((1, 1, resolution, resolution), device=torch_device, dtype=torch.float32)
     zero_fill = torch.zeros((1,), device=torch_device, dtype=torch.float32)
 
@@ -774,11 +1074,14 @@ def bake_quicktalk(
 
     for idx, frame_bgr in enumerate(frames):
         rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
-        landmarks3 = detect_lm3(rgb)
-        if landmarks3 is None:
+        landmarks = detect_lm(rgb)
+        if landmarks is None:
             raise RuntimeError(f"{avatar_id}: face landmarks not detected at frame {idx}")
 
-        face_rgb_crop, affine = restorer.align_warp_face(rgb, landmarks3=landmarks3, smooth=True)
+        if isinstance(restorer, _PureAlignRestore5Pt):
+            face_rgb_crop, affine = restorer.align_warp_face(rgb, landmarks5=landmarks, smooth=True)
+        else:
+            face_rgb_crop, affine = restorer.align_warp_face(rgb, landmarks3=landmarks, smooth=True)
         coords = [0, 0, int(face_rgb_crop.shape[1]), int(face_rgb_crop.shape[0])]
         face_rgb_256 = (
             face_rgb_crop
@@ -874,6 +1177,8 @@ def bake_quicktalk(
         "scale_h": scale_h,
         "scale_w": scale_w,
         "patch_resolution": resolution,
+        "alignment_mode": alignment_mode,
+        "smooth_alpha": round(effective_alpha, 4),
     }
     (avatar_path / "avator_info.json").write_text(
         json.dumps(info, indent=2, ensure_ascii=False) + "\n",
@@ -899,6 +1204,8 @@ def bake_quicktalk(
         "bundle_frames": bundle_frames,
         "bundle_path": str(bundle_path),
         "source_sha256": source_sha,
+        "alignment_mode": alignment_mode,
+        "smooth_alpha": round(effective_alpha, 4),
         "seconds": round(time.perf_counter() - t0, 2),
     }
     if not passed:
@@ -945,6 +1252,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", default="v15", choices=["v1", "v15"], help="[musetalk] Version.")
     parser.add_argument("--left-cheek-width", type=int, default=90, help="[musetalk] Left cheek width.")
     parser.add_argument("--right-cheek-width", type=int, default=90, help="[musetalk] Right cheek width.")
+    parser.add_argument("--job-id", default=None, help="Optional staging job ID for atomic replace.")
+    parser.add_argument("--use-dlib", action="store_true", help="Enable slow dlib 68-pt landmark path.")
 
     # Wav2Lip options
     parser.add_argument(
@@ -970,6 +1279,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--scale-w", type=float, default=3.6, help="[quicktalk] Soft-mask horizontal erosion scale.")
     parser.add_argument("--neck-fade-start", type=float, default=None, help="[quicktalk] Optional neck fade start ratio.")
     parser.add_argument("--neck-fade-end", type=float, default=None, help="[quicktalk] Optional neck fade end ratio.")
+    parser.add_argument("--smooth-alpha", type=float, default=0.90, help="[quicktalk] 5-point SCRFD EMA smoothing weight (default: 0.90).")
     return parser
 
 
@@ -999,20 +1309,26 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     if args.engine == "musetalk":
-        qc = bake_musetalk(
-            video_path=video_path,
-            avatar_id=args.avatar_id,
-            output_dir=output_dir,
-            models_dir=models_dir,
-            device=args.device,
-            expected_frames=args.expected_frames,
-            bbox_shift=args.bbox_shift,
-            extra_margin=args.extra_margin,
-            parsing_mode=args.parsing_mode,
-            version=args.version,
-            left_cheek_width=args.left_cheek_width,
-            right_cheek_width=args.right_cheek_width,
-        )
+        try:
+            qc = bake_musetalk(
+                video_path=video_path,
+                avatar_id=args.avatar_id,
+                output_dir=output_dir,
+                models_dir=models_dir,
+                device=args.device,
+                expected_frames=args.expected_frames,
+                bbox_shift=args.bbox_shift,
+                extra_margin=args.extra_margin,
+                parsing_mode=args.parsing_mode,
+                version=args.version,
+                left_cheek_width=args.left_cheek_width,
+                right_cheek_width=args.right_cheek_width,
+                job_id=args.job_id,
+                skip_dlib=not args.use_dlib,
+            )
+        except BakeError as exc:
+            print(json.dumps({"status": "FAIL", "error_code": exc.error_code, "error_message": exc.message}, ensure_ascii=False), file=sys.stderr)
+            return 3
     elif args.engine in ("wav2lip", "wav2lip-256", "wav2lip-384"):
         if args.img_size is not None:
             img_size = args.img_size
@@ -1047,6 +1363,7 @@ def main(argv: list[str] | None = None) -> int:
             scale_w=args.scale_w,
             neck_fade_start=args.neck_fade_start,
             neck_fade_end=args.neck_fade_end,
+            smooth_alpha=args.smooth_alpha,
         )
     else:
         print(f"Unsupported engine: {args.engine}", file=sys.stderr)

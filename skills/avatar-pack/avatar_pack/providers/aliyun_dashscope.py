@@ -228,7 +228,12 @@ class AliyunDashScopeProvider:
         width = int(kwargs.get("width", self.width))
         height = int(kwargs.get("height", self.height))
         if guided or is_wan27_image:
-            parameters = generation_parameters(model)
+            parameters = generation_parameters(
+                model,
+                width=width,
+                height=height,
+                zero_ref=bool(kwargs.get("zero_ref")) and not guided and len(refs) == 0,
+            )
         else:
             parameters = {
                 "size": f"{width}*{height}",

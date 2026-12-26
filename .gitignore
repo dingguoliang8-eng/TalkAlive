@@ -29,8 +29,8 @@ config/talkalive.local.yaml
 /weights/
 /models/
 /checkpoints/
-backends/livetalking/models/
-backends/livetalking/data/avatars/
+backends/livetalking/models
+backends/livetalking/data/
 *.pth
 *.pt
 *.ckpt
@@ -53,6 +53,14 @@ backends/livetalking/data/avatars/
 !assets/demo-avatar-qwen-showroom/showcase/*.mp4
 !assets/demo-avatar-qwen-livestream/*.mp4
 !assets/demo-avatar-qwen-livestream/showcase/*.mp4
+!assets/demo-avatar-showroom-female/*.mp4
+!assets/demo-avatar-showroom-female/showcase/*.mp4
+!assets/demo-avatar-showroom-male/*.mp4
+!assets/demo-avatar-showroom-male/showcase/*.mp4
+!assets/demo-avatar-greenscreen-female/*.mp4
+!assets/demo-avatar-greenscreen-female/showcase/*.mp4
+!assets/demo-avatar-greenscreen-male/*.mp4
+!assets/demo-avatar-greenscreen-male/showcase/*.mp4
 !assets/demo/*.mp4
 !docs/live-demo/previews/**/*.mp4
 *.mov
@@ -66,6 +74,7 @@ Thumbs.db
 *.tmp
 .vscode/
 .idea/
+uv.lock
 
 # Internal progress notes (not distributed in public repo)
 PROGRESS.md

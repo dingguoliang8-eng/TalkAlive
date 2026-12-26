@@ -1,0 +1,259 @@
+{
+  "schema": "scene-pack/v1",
+  "schema_version": "1.1",
+  "id": "showroom_explain",
+  "name_zh": "展厅主讲（无 thinking · 3 讲解变体）",
+  "name_en": "Showroom Presenter (No Thinking · 3 Explain Variants)",
+  "description_zh": "面向展厅讲解与厂商内置数字人的 9:16 竖幅 9 态场景预设：移除 thinking 槽位，拆分为 explain_base_a/b/c 三组自然讲解变体并保留画面坐标原生左右引导、水平锁头欢迎与 1cm 超轻平视点头。",
+  "description_en": "9-state 9:16 vertical showroom presenter scene preset without a thinking slot: expands explain_base into explain_base_a/b/c variants with screen-side arm gestures, level-head welcome, and 1cm upright micro-nod.",
+  "standard_template": "standard_template.jpg",
+  "templates": {
+    "full_body": "standard_template.jpg",
+    "three_quarter": "standard_template.jpg",
+    "half_body": "standard_template.jpg"
+  },
+  "default_framing": "full_body",
+  "default_background": "hologram_pure_black",
+  "supported_backgrounds": [
+    "hologram_pure_black",
+    "hologram_dark",
+    "studio_light",
+    "studio_white",
+    "custom_background",
+    "green_screen"
+  ],
+  "default_pose": "natural_hands",
+  "negative_prompt": "混入图2五官，混入图2性别，混入图2发型，混入图2衣服，换脸，串脸，串衣；闭眼，眯眼，长时间闭眼，张嘴，露齿，低头，鞠躬，转头，转手腕，画圈，搓手，手挡嘴脸，手表，手链，戒指，水印，背景变色，背景闪变",
+  "negative_prompt_light_bg": "混入图2五官，混入图2性别，混入图2发型，混入图2衣服，换脸，串脸，串衣；闭眼，眯眼，长时间闭眼，张嘴，露齿，低头，鞠躬，转头，转手腕，画圈，搓手，手挡嘴脸，手表，手链，戒指，水印，背景变色，背景闪变",
+  "poses": {
+    "natural_hands": {
+      "id": "natural_hands",
+      "label_zh": "自然垂手（默认）",
+      "label_en": "Natural Hands (Default)",
+      "prompt_2ref": "双图严格角色隔离参考重拍一张9:16竖幅商业展厅全身数字人定妆照：【图1】提供唯一的人物身份、容貌骨相、发型与全套穿搭，禁止混入图2五官或服装；保持双眼明亮直视镜头、自然闭唇微笑零露齿、裸露手腕无饰物。【图2】仅作85mm平视居中站姿与3:1立体棚拍布光参考（头顶留白4%，全身占高92%，脚底留白4%）。",
+      "prompt_3ref": "三图分工参考重拍一张9:16竖幅商业展厅全身数字人定妆照：【图1仅定人物与衣着】100%保留原身份与服装；【图2仅定站姿比例与商用细腻肤质】（头顶4%、人物92%、脚底4%）；【图3仅定背景与立体光场】。双眼明亮直视镜头，闭唇零露齿，裸手腕无饰物。"
+    },
+    "folded_hands": {
+      "id": "folded_hands",
+      "label_zh": "礼仪叠手",
+      "label_en": "Concierge Folded Hands",
+      "prompt_2ref": "双图严格角色隔离参考重拍一张9:16竖幅商业展厅全身礼仪数字人定妆照：【图1】提供唯一的人物身份、容貌骨相与全套穿搭，禁止混入图2五官或服装；双手于腹部前方自然轻叠，保持双眼明亮直视镜头、闭唇零露齿、裸露手腕无饰物。【图2】仅作85mm平视居中站姿与3:1立体棚拍布光参考。",
+      "prompt_3ref": "三图分工参考重拍一张9:16竖幅商业展厅全身礼仪数字人定妆照：【图1仅定人物与衣着】；【图2仅定礼仪叠手站姿与商用细腻肤质】；【图3仅定背景与立体光场】。双眼明亮直视镜头，闭唇零露齿，裸手腕无饰物。"
+    }
+  },
+  "background_directives": {
+    "hologram_pure_black": {
+      "2ref": "【背景】绝对均匀纯黑虚空 #000000（零灰雾、零地板线、零阴影、零白边），5600K 立体侧光配克制轮廓边缘光。",
+      "3ref": "【图3仅定背景】完全切入绝对纯黑虚空 #000000，保持5600K 立体侧光光场。"
+    },
+    "hologram_dark": {
+      "2ref": "【背景】深海军蓝径向暗角无接缝暗棚（边缘渐隐近纯黑），5600K 立体侧光配克制边缘光。",
+      "3ref": "【图3仅定背景】完全切入深海军蓝暗棚，保持5600K 立体光场。"
+    },
+    "studio_light": {
+      "2ref": "【背景】浅灰蓝至中性灰无缝柔光摄影棚渐变背景，保留脚下柔和接触阴影。",
+      "3ref": "【背景】浅灰蓝至中性灰无缝柔光摄影棚渐变背景，保留脚下柔和接触阴影。"
+    },
+    "studio_white": {
+      "2ref": "【背景】干净均匀纯白无缝商业影棚背景，保留脚下极轻柔和接触阴影。",
+      "3ref": "【背景】干净均匀纯白无缝商业影棚背景，保留脚下极轻柔和接触阴影。"
+    },
+    "custom_background": {
+      "2ref": "【自定义背景融合】按指定背景光向与色温统一重打光，自然融入无白边。",
+      "3ref": "【图3仅定自定义背景】自然无缝融入图3背景场景中，统一光向与色温，无贴纸感。"
+    },
+    "green_screen": {
+      "2ref": "【背景与纯绿幕抠像布光】优先半身构图且无脚底阴影；背景锁定为均匀柔光哑光纯绿幕 #00FF00（无褶皱、无暗角、无地平线、无反光、无脚底硬阴影），人物与绿幕保持虚拟景深分离，5600K中性冷白3:1立体主光配合微暖/中性极克制轮廓光隔绝绿色环境反光；强避绿清单：严禁荧光绿、草绿、薄荷绿、青绿、橄榄绿衣物、领带、发饰、绿框眼镜或高反光金属饰品。",
+      "3ref": "【图3仅定纯绿幕背景与防溢色光场】优先半身构图且无脚底阴影；彻底丢弃图1原背景，切入均匀柔光哑光纯绿幕 #00FF00（无褶皱、无暗角、无地平线、无反光、无脚底硬阴影），人物与绿幕保持景深分离，5600K中性冷白3:1主光加微暖/中性极克制轮廓光隔绝绿色反光；严禁荧光绿、草绿、薄荷绿、青绿、橄榄绿衣物及饰品。"
+    }
+  },
+  "states": [
+    {
+      "id": "idle",
+      "label_zh": "自然待机",
+      "label_en": "Breathing Idle",
+      "description_zh": "自然呼吸与快速轻眨眼，双眼清醒平视直视镜头",
+      "description_en": "Subtle chest breathing and one quick natural blink with steady awake eye contact.",
+      "required": true,
+      "silent": true,
+      "is_heavy": false,
+      "repeat_mode": "loop_idle",
+      "aliases": ["neutral", "calm"],
+      "image_prompt": "Same exact anchor identity, outfit, bare wrists, direct eye contact, lips gently closed.",
+      "video_prompt_5seg": {
+        "core_action": "Subtle soft chest and shoulder breathing, natural subtle head micro-motion, one quick natural blink opening immediately while looking straight into the lens with lips gently closed.",
+        "dashscope_core_action": "自然进行轻微的胸腔与双肩起伏呼吸，中间快速轻眨眼一次并立即自然睁开，眼神持续清醒平视镜头，双臂自然保持在初始位置"
+      },
+      "negative_prompt": "talking, open mouth, teeth, closed eyes held, sleepy eyes, looking away, camera motion"
+    },
+    {
+      "id": "welcome",
+      "label_zh": "水平锁头欢迎",
+      "label_en": "Steady-Head Welcome Wave",
+      "description_zh": "头部水平稳定不点头不鞠躬，仅画面左侧手臂抬手挥手致意",
+      "description_en": "Level steady head (zero nodding/bowing) while lifting only viewer's left arm in a polite wave.",
+      "required": true,
+      "silent": false,
+      "is_heavy": true,
+      "repeat_mode": "once_then_explain",
+      "aliases": ["greet", "greeting"],
+      "image_prompt": "Same exact anchor identity, outfit, bare wrists, direct eye contact, closed lips; viewer's left hand raised in a polite wave well away from face.",
+      "video_prompt_5seg": {
+        "core_action": "Head and neck stay completely level and still with zero nodding and zero bowing. Only the arm on the left side of the image lifts smoothly to chest-to-shoulder height in a polite open-palm greeting wave away from the face; the opposite arm stays resting calmly in its starting position.",
+        "dashscope_core_action": "头部与颈部保持水平稳定不点头不鞠躬，眼神柔和直视镜头，仅抬起画面左侧手臂至胸肩高度从容挥手致意，手掌远离面部，另一侧手臂保持在初始位置"
+      },
+      "negative_prompt": "open mouth, teeth, nodding, bowing, hand covering mouth, mirrored arm, camera motion"
+    },
+    {
+      "id": "explain_base_a",
+      "label_zh": "常规讲解 A（腰胸微抬）",
+      "label_en": "Explain Base A (Low Open-Palm)",
+      "description_zh": "双手在腰胸前方轻抬微开做克制常规讲解手势",
+      "description_en": "Keeps head straight forward and gently raises forearms near waist/lower-chest height with open palms.",
+      "required": true,
+      "silent": false,
+      "is_heavy": false,
+      "repeat_mode": "alternate_variants",
+      "aliases": ["explain_base"],
+      "image_prompt": "Same exact anchor identity, outfit, bare wrists, direct eye contact, closed lips; both open palms near waist height.",
+      "video_prompt_5seg": {
+        "core_action": "Keeps head straight forward and gently raises both lower arms slightly forward near waist height with open palms in a calm explaining gesture, elbows natural and wrists steady (no wrist spinning or palm-flipping).",
+        "dashscope_core_action": "头部保持端正平视，双臂前臂自然微抬至腰胸前方，双手掌心温和微开做克制常规讲解示意，禁止转手腕画圈搓手，手部远离下巴"
+      },
+      "negative_prompt": "open mouth, teeth, wrist spinning, circling, palm-flipping, hand near face, camera motion"
+    },
+    {
+      "id": "explain_base_b",
+      "label_zh": "常规讲解 B（近胸双掌）",
+      "label_en": "Explain Base B (Composed Chest Presenting)",
+      "description_zh": "双肘轻靠躯干，在胸下前方做沉稳双掌呈现手势",
+      "description_en": "Calm two-hand presenting gesture near lower chest height with elbows close to the torso.",
+      "required": true,
+      "silent": false,
+      "is_heavy": false,
+      "repeat_mode": "alternate_variants",
+      "aliases": [],
+      "image_prompt": "Same exact anchor identity, outfit, bare wrists, direct eye contact, closed lips; calm two-hand presenting gesture near lower chest.",
+      "video_prompt_5seg": {
+        "core_action": "Keeps head straight forward and makes a calm two-hand presenting gesture near lower chest height with elbows close to the torso and steady bare wrists (no wrist spinning or palm-flipping).",
+        "dashscope_core_action": "头部保持端正平视，双肘轻靠躯干，双手在胸下前方做沉稳克制的双掌呈现手势，禁止转手腕画圈搓手，手部低于下巴"
+      },
+      "negative_prompt": "open mouth, teeth, wrist spinning, circling, palm-flipping, hand near face, camera motion"
+    },
+    {
+      "id": "explain_base_c",
+      "label_zh": "常规讲解 C（单手轻举）",
+      "label_en": "Explain Base C (Single-Hand Poised)",
+      "description_zh": "单手轻举至胸中高度做从容示意，另一侧保持初始位置",
+      "description_en": "Gently lifts one open hand to mid-chest height in a composed presenting motion while the opposite arm rests calmly.",
+      "required": true,
+      "silent": false,
+      "is_heavy": false,
+      "repeat_mode": "alternate_variants",
+      "aliases": [],
+      "image_prompt": "Same exact anchor identity, outfit, bare wrists, direct eye contact, closed lips; one open hand at mid-chest height.",
+      "video_prompt_5seg": {
+        "core_action": "Keeps head straight forward and gently lifts one open hand to mid-chest height in a composed presenting motion below chin level while the opposite arm stays resting calmly in its starting position.",
+        "dashscope_core_action": "头部保持端正平视，单手掌心温和微开轻举至胸中高度做从容示意，另一侧手臂放松保持在初始位置，手部远离下巴面部"
+      },
+      "negative_prompt": "open mouth, teeth, wrist spinning, circling, palm-flipping, hand near face, camera motion"
+    },
+    {
+      "id": "explain_left",
+      "label_zh": "引导画面左侧",
+      "label_en": "Guide Viewer Left",
+      "description_zh": "不转头，仅抬起画面左侧手臂做原生单侧引导手势（严禁镜像）",
+      "description_en": "Only viewer's left arm lifts in an open palm gesture without turning the head.",
+      "required": true,
+      "silent": false,
+      "is_heavy": false,
+      "repeat_mode": "alternate_variants",
+      "aliases": [],
+      "image_prompt": "Same exact anchor identity, outfit, bare wrists, direct eye contact, closed lips; only viewer's left arm open palm below chin.",
+      "video_prompt_5seg": {
+        "core_action": "Keeps head, face, and eyes facing straight forward into the camera without turning the head. Only the arm on the left side of the image bends at the elbow and lifts smoothly to mid-chest height with an open palm gesture below chin level; the opposite arm stays resting calmly in its starting position.",
+        "dashscope_core_action": "头部与眼神保持正对镜头不转头，仅抬起画面左侧手臂弯肘轻抬至胸中高度做克制掌心引导示意，另一侧手臂保持在初始位置"
+      },
+      "negative_prompt": "mirrored direction, head turn, open mouth, teeth, hand covering mouth, camera motion"
+    },
+    {
+      "id": "explain_right",
+      "label_zh": "引导画面右侧",
+      "label_en": "Guide Viewer Right",
+      "description_zh": "不转头，仅抬起画面右侧手臂做原生单侧引导手势（严禁镜像）",
+      "description_en": "Only viewer's right arm lifts in an open palm gesture without turning the head.",
+      "required": true,
+      "silent": false,
+      "is_heavy": false,
+      "repeat_mode": "alternate_variants",
+      "aliases": [],
+      "image_prompt": "Same exact anchor identity, outfit, bare wrists, direct eye contact, closed lips; only viewer's right arm open palm below chin.",
+      "video_prompt_5seg": {
+        "core_action": "Keeps head, face, and eyes facing straight forward into the camera without turning the head. Only the arm on the right side of the image bends at the elbow and lifts smoothly to mid-chest height with an open palm gesture below chin level; the opposite arm stays resting calmly in its starting position.",
+        "dashscope_core_action": "头部与眼神保持正对镜头不转头，仅抬起画面右侧手臂弯肘轻抬至胸中高度做克制掌心引导示意，另一侧手臂保持在初始位置"
+      },
+      "negative_prompt": "mirrored direction, head turn, open mouth, teeth, hand covering mouth, camera motion"
+    },
+    {
+      "id": "nod",
+      "label_zh": "超轻平视点头",
+      "label_en": "Micro Upright Nod",
+      "description_zh": "零微笑、不低头的约 1cm 超轻微平视颔首，防止 2D 口型发软模糊",
+      "description_en": "Tiny ~1cm upright nod with zero smile, flat frontal face, and eyes never looking down.",
+      "required": true,
+      "silent": false,
+      "is_heavy": false,
+      "repeat_mode": "once_then_explain",
+      "aliases": ["agree"],
+      "image_prompt": "Same exact anchor identity, outfit, bare wrists, direct eye contact, calm neutral closed lips.",
+      "video_prompt_5seg": {
+        "core_action": "Performs a tiny, barely perceptible upright nod (chin moves down only about 1 centimeter and returns immediately), keeping the face flat and strictly frontal toward the lens with no bowing, no downward head tilt, and eyes never looking down. Neutral calm lips gently closed, zero smile. Arms stay resting calmly in their starting position.",
+        "dashscope_core_action": "执行一次极轻微的平视颔首点头（下巴仅轻落约1厘米后立即回正），保持面部正面平直朝向镜头，不低头不鞠躬、眼神始终平视直视镜头不向下看，双唇自然闭合不刻意微笑，双臂保持在初始位置稳定放松"
+      },
+      "negative_prompt": "open mouth, teeth, heavy head drop, bowing, looking down, camera motion"
+    },
+    {
+      "id": "happy",
+      "label_zh": "愉悦呼应",
+      "label_en": "Bright Closed-Lip Happy",
+      "description_zh": "眼神明亮愉悦、双眼清醒睁开、双肩轻盈微扬、全程闭唇零露齿",
+      "description_en": "Bright awake pleased eyes and a tiny gentle shoulder lift with lips gently closed and zero teeth.",
+      "required": true,
+      "silent": false,
+      "is_heavy": false,
+      "repeat_mode": "once_then_explain",
+      "aliases": ["cheer", "pleased"],
+      "image_prompt": "Same exact anchor identity, outfit, bare wrists, bright direct eye contact, closed lips, zero teeth.",
+      "video_prompt_5seg": {
+        "core_action": "Eyes brighten warmly with a subtle pleased closed-lip expression (no teeth, lips remain gently closed, eyes wide awake) and a tiny gentle shoulder lift.",
+        "dashscope_core_action": "眼神明亮愉悦、双眼清醒睁开并平视直视镜头，双肩极轻微舒展上扬传递愉悦亲和，双唇始终紧闭"
+      },
+      "negative_prompt": "toothy grin, open mouth, laughing jaw, closed eyes held, squinting, sleepy eyes, camera motion"
+    }
+  ],
+  "emotion_routing": {
+    "neutral": ["idle"],
+    "welcome": ["welcome"],
+    "explain": ["explain_base_a", "explain_base_b", "explain_base_c", "explain_left", "explain_right"],
+    "nod": ["nod"],
+    "happy": ["happy"]
+  },
+  "splice_sequence": [
+    "idle",
+    "welcome",
+    "explain_base_a",
+    "explain_base_b",
+    "explain_base_c",
+    "explain_left",
+    "explain_right",
+    "nod",
+    "happy",
+    "idle"
+  ],
+  "compliance": {
+    "template_source": "synthetic",
+    "template_license": "TalkAlive official built-in royalty-free showroom template reused from showroom_presenter; Apache-2.0 repository",
+    "contains_real_person": false,
+    "notes": "Built-in 9-state no-thinking showroom preset matching production multi-explain choreography."
+  }
+}

@@ -7,30 +7,39 @@ This guide defines the clean public image baseline for **TalkAlive Studio (Phase
 Before saving or publishing an AutoDL public image, verify that **none** of the following exist inside the container filesystem:
 
 - `data/talkalive.db` (or `data/*.db-wal`, `data/*.db-shm`)
-- Pre-created administrator accounts or active sessions
-- Any API keys (`OPENAI_API_KEY`, etc.) or `.env` files
+- Any API keys (`OPENAI_API_KEY`, etc.), `TALKALIVE_ADMIN_TOKEN`, or `.env` files
 - Non-commercial model weights (`quicktalk`, `wav2lip-256`, `wav2lip-384`) or unauthorized datasets
 - Private/internal logs or uploaded user documents under `data/knowledge/` or `data/avatars/`
 
 Only open-source TalkAlive code, Python runtime dependencies, and public Apache-2.0 demo avatar assets may be included in the base image.
 
-## 2. Public Port Exposure & Mandatory Authentication
+## 2. Accessing `/admin` (Enabled by Default · SSH Tunnel First, or Single Admin Token)
 
-When exposing TalkAlive through an AutoDL public proxy URL (or any non-loopback address):
+TalkAlive Studio has **no user accounts, passwords, or `/setup` flow**. The `/admin` console is **enabled by default** and includes the **Devices & Status** (`#devices` / `#navDevices`) sidebar entry for GPU auto-detection, worker health, and `tad_*` Bearer device token lifecycle management.
 
-1. **Always keep `TALKALIVE_ADMIN_AUTH=on`** (this is the default).
-2. Never pass `--no-auth` with `TALKALIVE_HOST=0.0.0.0`; the server and `scripts/quickstart.sh` will refuse to start.
-3. On first startup, open `/admin`:
-   - You are automatically redirected to `/setup`.
-   - Create your own administrator account (passwords are hashed with Python stdlib `hashlib.scrypt`).
-   - Once created, `/setup` is permanently closed (`409 Conflict`).
-4. API keys entered in Studio Settings are kept **in backend memory only** (never persisted to SQLite or disk). Inject keys via environment variables when deploying repeatable containers.
+1. **Recommended (Zero Login via SSH Tunnel)**:
+   - Keep the server bound to `127.0.0.1:8000` (default).
+   - Forward the port locally: `ssh -N -L 8000:127.0.0.1:8000 root@<autodl-host> -p <ssh-port>`.
+   - Open `http://127.0.0.1:8000/admin` directly with zero login or configuration.
+2. **Non-loopback / Public Proxy Exposure (`0.0.0.0`)**:
+   - Binding to a non-loopback host without `TALKALIVE_ADMIN_TOKEN` is **refused at startup** (unless `TALKALIVE_ALLOW_UNAUTHENTICATED_PUBLIC=1` is explicitly set, which is not recommended).
+   - Set a strong random token: `export TALKALIVE_ADMIN_TOKEN="$(openssl rand -hex 24)"`.
+   - Open `/admin?token=<token>` once to store an `HttpOnly` cookie, enter the token in the in-page prompt inside `/admin`, or pass `Authorization: Bearer <token>` / `X-Admin-Token: <token>`.
+3. API keys entered in Studio Settings are kept **in backend memory only** (never persisted to SQLite or disk). Inject keys via environment variables when deploying repeatable containers.
 
 ## 3. Startup & GPU Auto-Detection
 
 ```bash
-# Default startup (AUTH=on, auto-detects NVIDIA GPU)
+# Recommended local/tunnel startup (127.0.0.1, zero login)
 ./scripts/quickstart.sh
+
+# Public/non-loopback startup with single-token guard
+TALKALIVE_HOST=0.0.0.0 TALKALIVE_ADMIN_TOKEN="<random-token>" ./scripts/quickstart.sh
+
+# Equivalent explicit Python entrypoint (recommended for non-loopback daemons)
+export TALKALIVE_ADMIN_TOKEN="$(openssl rand -hex 24)"
+export TALKALIVE_MAX_SESSIONS=16
+python -m runtime.server --host 0.0.0.0 --port 8000
 
 # Connect a running GPU Worker
 export LIVETALKING_URL="http://127.0.0.1:8010"

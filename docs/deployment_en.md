@@ -150,6 +150,8 @@ ENABLE_QUICKTALK=1 python backends/livetalking/tools/bake_avatar.py \
 
 `docker-compose.yml` mounts `./weights` -> `/app/models:ro` and `./data/avatars` -> `/app/data/avatars`.
 
+> **Persistence Note (`data/`)**: The repository `docker-compose.yml` bind-mounts `.:/app`, storing `data/talkalive.db`, uploaded knowledge docs, and imported avatars under host `./data/`. If running from a built image without `.:/app`, explicitly mount `- ./data:/app/data` (or a named volume) so state survives container rebuilds. Never bake `./data/` into public images.
+
 ```bash
 export OPENAI_BASE_URL="https://api.openai.com/v1"
 export OPENAI_API_KEY="sk-your-key"
@@ -186,15 +188,27 @@ docker compose --profile gpu down
      --listenport 8010
    ```
 
-2. **Start the TalkAlive Runtime (default port `8000`)**:
+2. **Start the TalkAlive Runtime (default port `8000`, `/admin` enabled by default)**:
    ```bash
    source .venv/bin/activate
+
+   # Recommended A: loopback only (zero login, pair with SSH tunnel or reverse proxy)
    LIPSYNC_BACKEND=musetalk-1.5 \
    LIVETALKING_URL="http://127.0.0.1:8010" \
    TTS_PROVIDER=edge_tts \
    EDGE_TTS_VOICE="zh-CN-XiaoxiaoNeural" \
    OPENAI_API_KEY="sk-your-key" \
-   uvicorn runtime.server:app --host 0.0.0.0 --port 8000
+   python -m runtime.server --host 127.0.0.1 --port 8000
+
+   # Option B: non-loopback (0.0.0.0) — TALKALIVE_ADMIN_TOKEN is mandatory
+   export TALKALIVE_ADMIN_TOKEN="$(openssl rand -hex 24)"
+   LIPSYNC_BACKEND=musetalk-1.5 \
+   LIVETALKING_URL="http://127.0.0.1:8010" \
+   python -m runtime.server --host 0.0.0.0 --port 8000
+
+   # If invoking uvicorn directly, pass TALKALIVE_HOST and TALKALIVE_ADMIN_TOKEN explicitly:
+   # TALKALIVE_HOST=0.0.0.0 TALKALIVE_ADMIN_TOKEN="$TALKALIVE_ADMIN_TOKEN" \
+   #   uvicorn runtime.server:app --host 0.0.0.0 --port 8000
    ```
 
 ---
@@ -227,9 +241,19 @@ curl -fsS -X POST "http://127.0.0.1:8000/api/v1/demo/rehearsal?lang=en"
 | `ASR_PROVIDER` / `ASR_ENABLED` | `off` / `false` | `off`, `openai_whisper`, or `sensevoice_local` |
 | `TTS_PROVIDER` / `TTS_ENABLED` | `edge_tts` / `true` | `edge_tts`, `openai_tts`, or `off` |
 | `EDGE_TTS_VOICE` | `zh-CN-XiaoxiaoNeural` | Primary Chinese voice; set `en-US-AriaNeural` or `en-US-GuyNeural` for English |
-| `OPENAI_BASE_URL` / `OPENAI_API_KEY` / `OPENAI_MODEL` | `https://api.openai.com/v1` / empty / `gpt-4o-mini` | Shared credentials for OpenAI-compatible LLM, Whisper ASR, and OpenAI TTS |
+| `OPENAI_BASE_URL` / `OPENAI_API_KEY` / `OPENAI_MODEL` | `https://api.openai.com/v1` / empty / `gpt-4o-mini` | Shared credentials for OpenAI-compatible LLM, Whisper ASR, and OpenAI TTS (`docker-compose.yml` no longer forwards `OPENAI_BASE_URL` globally to avoid overriding all three slots) |
 | `ENABLE_MUSETALK` / `ENABLE_QUICKTALK` | `1` / `0` | GPU worker engine gates (`quicktalk` disabled by default) |
 | `PCM_ALLOWED_MODELS` | `wav2lip,musetalk,quicktalk` | Allowlist of worker models permitted to accept PCM v1 streams |
+| `TALKALIVE_HOST` / `TALKALIVE_PORT` | `127.0.0.1` / `8000` | Bind host/port; non-loopback requires `TALKALIVE_ADMIN_TOKEN` |
+| `TALKALIVE_ADMIN_TOKEN` | empty | Single-token guard for non-loopback `/admin` and hot-config APIs |
+| `TALKALIVE_ALLOW_UNAUTHENTICATED_PUBLIC` | `false` | Not recommended; allows unauthenticated non-loopback only for isolated LAN tests |
+| `TALKALIVE_DB_PATH` / `DATABASE_URL` | `data/talkalive.db` | SQLite path (`DATABASE_URL` currently supports `sqlite:///` only) |
+| `TALKALIVE_COOKIE_SECURE` | `false` | Recommended `true` behind HTTPS reverse proxies |
+| `TALKALIVE_DEVICE_OFFLINE_S` | `90` | Device heartbeat offline threshold in seconds (min `15`) |
+| `TALKALIVE_MAX_SESSIONS` | `16` | Max concurrent sessions per process (`429` / WS `1013` beyond limit) |
+| `TALKALIVE_SESSION_IDLE_TTL_S` | `600` | Idle session reap TTL in seconds (min `30`) |
+| `KNOWLEDGE_TIMEOUT_S` | `2.0` | Per-turn knowledge retrieval timeout budget (seconds) |
+| `F5_TTS_ALLOW_PRIVATE_HOSTS` / `QWEN3_TTS_ALLOW_PRIVATE_HOSTS` | `false` | Local/LAN cloning endpoints require `true` or explicit `allowed_hosts` |
 
 ---
 

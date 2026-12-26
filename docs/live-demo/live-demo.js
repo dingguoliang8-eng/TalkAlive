@@ -10,6 +10,13 @@
 
 import { EmotionController, EmotionTextFilter } from './web/emotion-controller.js';
 import { TalkAliveMediaClient } from './web/webrtc-client.js';
+import { ChromaKeyCompositor } from './web/chroma-key.js';
+import {
+  BackgroundCarouselController,
+  DEFAULT_BG_CAROUSEL_INTERVAL_MS,
+  DEFAULT_CHROMA_PARAMS,
+  ORIGINAL_BG_ID,
+} from './web/bg-carousel.js';
 import {
   buildQueryString,
   getCharactersForScene,
@@ -230,6 +237,13 @@ const I18N = {
     nonInteractiveBannerPartial: '当前组合展示原生高清动作片段预览。',
     mobileSheetTitle: '选择组合',
     mobileSheetDone: '应用',
+    gsBgTitle: '绿幕实时换景（WebGL2）',
+    gsBgRaw: '原纯绿',
+    gsBgAutoStart: '自动轮播',
+    gsBgAutoStop: '轮播中 · 停止',
+    gsBgEngineOn: 'WebGL2 实时抠像',
+    gsBgEngineRaw: '原画面',
+    gsBgFallback: '当前浏览器不支持 WebGL2，已平滑回退原绿幕视频。',
   },
   en: {
     htmlLang: 'en',
@@ -314,6 +328,13 @@ const I18N = {
     nonInteractiveBannerPartial: 'Native HD motion clip preview.',
     mobileSheetTitle: 'Select Combo',
     mobileSheetDone: 'Done',
+    gsBgTitle: 'Live Chroma-Key (WebGL2)',
+    gsBgRaw: 'Raw Green',
+    gsBgAutoStart: 'Auto-Cycle',
+    gsBgAutoStop: 'Cycling · Stop',
+    gsBgEngineOn: 'WebGL2 Live Keying',
+    gsBgEngineRaw: 'Original Feed',
+    gsBgFallback: 'WebGL2 unavailable — fell back to native green-screen video.',
   },
 };
 
@@ -381,8 +402,19 @@ const els = {
   consoleToggleBtn: document.getElementById('consoleToggleBtn'),
   consoleBtnText: document.getElementById('consoleBtnText'),
   linkRepo: document.getElementById('linkRepo'),
+  stageCinemaFrame: document.getElementById('stageCinemaFrame'),
+  stageBgLayer: document.getElementById('stageBgLayer'),
+  stageBgSlotA: document.querySelector('[data-stage-bg-slot="a"]'),
+  stageBgSlotB: document.querySelector('[data-stage-bg-slot="b"]'),
   avatarVideo: document.getElementById('avatarVideo'),
   avatarCanvas: document.getElementById('avatarCanvas'),
+  chromaCanvas: document.getElementById('chromaCanvas'),
+  gsBgBar: document.getElementById('gsBgBar'),
+  gsBgBarTitle: document.getElementById('gsBgBarTitle'),
+  gsBgAutoBtn: document.getElementById('gsBgAutoBtn'),
+  gsBgThumbs: document.getElementById('gsBgThumbs'),
+  gsBgActiveLabel: document.getElementById('gsBgActiveLabel'),
+  gsBgEngineLabel: document.getElementById('gsBgEngineLabel'),
   previewPosterImg: document.getElementById('previewPosterImg'),
   previewClipVideo: document.getElementById('previewClipVideo'),
   stageBadges: document.getElementById('stageBadges'),
@@ -511,6 +543,258 @@ let activeConsoleTab = 'byok';
 const lastExplainVariantByScope = new Map();
 let lastExplainVariant = '';
 let lastFallbackReplyIdx = -1;
+
+// Real-time WebGL2 green-screen chroma-key + 5-background carousel state
+let chromaCompositor = null;
+let chromaLoopId = null;
+let bgCarousel = null;
+let selectedGsBgId = ORIGINAL_BG_ID;
+let activeBgSlot = 'a';
+let lastAppliedBgUrl = '';
+let chromaFallbackWarned = false;
+
+function getCatalogGreenScreenBgs() {
+  const list = Array.isArray(catalog?.greenscreen_backgrounds) ? catalog.greenscreen_backgrounds : [];
+  return list.filter((b) => b && b.id && b.url);
+}
+
+function isCurrentComboGreenScreen(targetManifest = manifest, combo = activeCombo) {
+  return Boolean(
+    combo?.greenscreen
+    || targetManifest?.background_preset === 'green_screen'
+    || targetManifest?.chroma_key_recommended === true,
+  );
+}
+
+function clearStageBgSlots() {
+  lastAppliedBgUrl = '';
+  if (els.stageBgSlotA) {
+    els.stageBgSlotA.classList.remove('is-active');
+    els.stageBgSlotA.style.backgroundImage = '';
+  }
+  if (els.stageBgSlotB) {
+    els.stageBgSlotB.classList.remove('is-active');
+    els.stageBgSlotB.style.backgroundImage = '';
+  }
+  if (els.stageBgLayer) {
+    els.stageBgLayer.style.backgroundImage = '';
+    els.stageBgLayer.classList.add('hidden');
+  }
+}
+
+function stopChromaLoop() {
+  if (chromaLoopId !== null) {
+    cancelAnimationFrame(chromaLoopId);
+    chromaLoopId = null;
+  }
+}
+
+function ensureChromaCompositor() {
+  if (chromaCompositor) return chromaCompositor;
+  if (!els.chromaCanvas) return null;
+  chromaCompositor = new ChromaKeyCompositor(els.chromaCanvas, {
+    onFallback: () => {
+      bgCarousel?.stop();
+      selectedGsBgId = ORIGINAL_BG_ID;
+      stopChromaLoop();
+      clearStageBgSlots();
+      els.stageCinemaFrame?.classList.remove('is-chroma-active');
+      els.chromaCanvas?.classList.add('hidden');
+      renderGsBgBar();
+      if (!chromaFallbackWarned) {
+        chromaFallbackWarned = true;
+        showToast(t('gsBgFallback'), 4000);
+      }
+    },
+  });
+  return chromaCompositor;
+}
+
+function applyGsBackgroundVisual() {
+  const isGs = isCurrentComboGreenScreen();
+  const bgs = getCatalogGreenScreenBgs();
+  const bgObj = selectedGsBgId && selectedGsBgId !== ORIGINAL_BG_ID
+    ? bgs.find((b) => b.id === selectedGsBgId)
+    : null;
+
+  if (!isGs || !bgObj) {
+    stopChromaLoop();
+    clearStageBgSlots();
+    els.stageCinemaFrame?.classList.remove('is-chroma-active');
+    els.chromaCanvas?.classList.add('hidden');
+    updateGsBgLabels();
+    return;
+  }
+
+  const comp = ensureChromaCompositor();
+  if (!comp || !comp.supported) {
+    bgCarousel?.stop();
+    selectedGsBgId = ORIGINAL_BG_ID;
+    stopChromaLoop();
+    clearStageBgSlots();
+    els.stageCinemaFrame?.classList.remove('is-chroma-active');
+    els.chromaCanvas?.classList.add('hidden');
+    updateGsBgLabels();
+    if (!chromaFallbackWarned) {
+      chromaFallbackWarned = true;
+      showToast(t('gsBgFallback'), 4000);
+    }
+    return;
+  }
+
+  const bgUrl = bgObj.url.startsWith('./') || bgObj.url.startsWith('http') ? bgObj.url : `./${bgObj.url}`;
+  if (els.stageBgLayer) {
+    els.stageBgLayer.classList.remove('hidden');
+    if (els.stageBgSlotA && els.stageBgSlotB) {
+      if (bgUrl !== lastAppliedBgUrl) {
+        const safeUrl = `url("${bgUrl.replaceAll('"', '%22')}")`;
+        const nextSlot = activeBgSlot === 'a' ? 'b' : 'a';
+        const nextEl = nextSlot === 'a' ? els.stageBgSlotA : els.stageBgSlotB;
+        const prevEl = activeBgSlot === 'a' ? els.stageBgSlotA : els.stageBgSlotB;
+        nextEl.style.backgroundImage = safeUrl;
+        nextEl.classList.add('is-active');
+        prevEl.classList.remove('is-active');
+        activeBgSlot = nextSlot;
+        lastAppliedBgUrl = bgUrl;
+      }
+    } else {
+      els.stageBgLayer.style.backgroundImage = `url("${bgUrl}")`;
+      lastAppliedBgUrl = bgUrl;
+    }
+  }
+
+  const keyColor = manifest?.default_key_color || DEFAULT_CHROMA_PARAMS.key_color;
+  comp.setParams({
+    enabled: true,
+    key_color: keyColor,
+    similarity: DEFAULT_CHROMA_PARAMS.similarity,
+    smoothness: DEFAULT_CHROMA_PARAMS.smoothness,
+    spill: DEFAULT_CHROMA_PARAMS.spill,
+  });
+
+  if (chromaLoopId === null) {
+    const tick = () => {
+      if (!isCurrentComboGreenScreen() || !selectedGsBgId || selectedGsBgId === ORIGINAL_BG_ID) {
+        chromaLoopId = null;
+        return;
+      }
+      chromaLoopId = requestAnimationFrame(tick);
+      const trans = media?.getActiveVideoTransition
+        ? media.getActiveVideoTransition()
+        : { texA: media?.activeVideoEl || els.avatarVideo, texB: null, fadeAlpha: 0 };
+      const drew = comp.renderFrame(trans.texA, trans.texB, trans.fadeAlpha);
+      if (drew) {
+        els.stageCinemaFrame?.classList.add('is-chroma-active');
+        els.chromaCanvas?.classList.remove('hidden');
+      }
+    };
+    chromaLoopId = requestAnimationFrame(tick);
+  }
+  updateGsBgLabels();
+}
+
+function updateGsBgLabels() {
+  const bgs = getCatalogGreenScreenBgs();
+  const activeBg = selectedGsBgId && selectedGsBgId !== ORIGINAL_BG_ID
+    ? bgs.find((b) => b.id === selectedGsBgId)
+    : null;
+  if (els.gsBgBarTitle) els.gsBgBarTitle.textContent = t('gsBgTitle');
+  if (els.gsBgActiveLabel) {
+    els.gsBgActiveLabel.textContent = activeBg
+      ? (currentLang === 'en' ? (activeBg.label_en || activeBg.label_zh) : activeBg.label_zh)
+      : t('gsBgRaw');
+  }
+  if (els.gsBgEngineLabel) {
+    els.gsBgEngineLabel.textContent = activeBg ? t('gsBgEngineOn') : t('gsBgEngineRaw');
+  }
+  const running = Boolean(bgCarousel?.isRunning());
+  if (els.gsBgAutoBtn) {
+    els.gsBgAutoBtn.classList.toggle('active', running);
+    els.gsBgAutoBtn.setAttribute('aria-pressed', String(running));
+    els.gsBgAutoBtn.textContent = running ? t('gsBgAutoStop') : t('gsBgAutoStart');
+  }
+  for (const btn of els.gsBgThumbs?.querySelectorAll('[data-gs-bg-id]') || []) {
+    btn.classList.toggle('active', btn.dataset.gsBgId === selectedGsBgId);
+  }
+}
+
+function ensureBgCarousel() {
+  if (!bgCarousel) {
+    bgCarousel = new BackgroundCarouselController({
+      intervalMs: DEFAULT_BG_CAROUSEL_INTERVAL_MS,
+      limit: 5,
+      onSelect: (item) => {
+        selectedGsBgId = item?.id || ORIGINAL_BG_ID;
+        applyGsBackgroundVisual();
+      },
+      onStateChange: () => {
+        updateGsBgLabels();
+      },
+    });
+  }
+  bgCarousel.setBackgrounds(getCatalogGreenScreenBgs());
+  return bgCarousel;
+}
+
+function renderGsBgBar() {
+  if (!els.gsBgBar || !els.gsBgThumbs) return;
+  const isGs = isCurrentComboGreenScreen();
+  const bgs = getCatalogGreenScreenBgs();
+  if (!isGs || bgs.length === 0) {
+    els.gsBgBar.classList.add('hidden');
+    bgCarousel?.stop();
+    selectedGsBgId = ORIGINAL_BG_ID;
+    applyGsBackgroundVisual();
+    return;
+  }
+  els.gsBgBar.classList.remove('hidden');
+  ensureBgCarousel();
+  els.gsBgThumbs.innerHTML = '';
+
+  const rawBtn = document.createElement('button');
+  rawBtn.type = 'button';
+  rawBtn.className = 'gs-bg-thumb is-raw-green';
+  rawBtn.dataset.gsBgId = ORIGINAL_BG_ID;
+  rawBtn.textContent = t('gsBgRaw');
+  rawBtn.title = t('gsBgRaw');
+  rawBtn.onclick = () => {
+    ensureBgCarousel().selectManual(ORIGINAL_BG_ID);
+  };
+  els.gsBgThumbs.appendChild(rawBtn);
+
+  for (const bg of bgs) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'gs-bg-thumb';
+    btn.dataset.gsBgId = bg.id;
+    const label = currentLang === 'en' ? (bg.label_en || bg.label_zh) : bg.label_zh;
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
+    btn.style.backgroundImage = `url("${bg.url}")`;
+    btn.onclick = () => {
+      ensureBgCarousel().selectManual(bg.id);
+    };
+    els.gsBgThumbs.appendChild(btn);
+  }
+  updateGsBgLabels();
+}
+
+function syncGreenScreenForCurrentCombo() {
+  const isGs = isCurrentComboGreenScreen();
+  const bgs = getCatalogGreenScreenBgs();
+  if (!isGs || bgs.length === 0) {
+    bgCarousel?.stop();
+    selectedGsBgId = ORIGINAL_BG_ID;
+    renderGsBgBar();
+    return;
+  }
+  const carousel = ensureBgCarousel();
+  carousel.stop();
+  selectedGsBgId = bgs[0].id;
+  carousel.syncSelected(selectedGsBgId);
+  renderGsBgBar();
+  applyGsBackgroundVisual();
+}
 
 function setStageLayerTransition(ms = 0) {
   if (typeof media?.setTransitionDuration === 'function') {
@@ -1310,6 +1594,7 @@ function applyLanguage(lang) {
   if (els.emoBadge) els.emoBadge.textContent = emoStatusLabel(currentDisplayEmo);
   if (!activeTurnId && isInteractiveCombo && els.latencyBadge) els.latencyBadge.textContent = getStageTrackLabel();
   if (catalog) renderCascadeBar();
+  if (isCurrentComboGreenScreen()) renderGsBgBar();
   if (!isInteractiveCombo && previewPlayingFallback && els.latencyBadge) {
     els.latencyBadge.textContent = d.previewFallbackBadge;
   }
@@ -1977,6 +2262,7 @@ async function switchCombo(combo, { initialState = '', persist = true } = {}) {
     if (combo.poster) updateStagePoster(combo.poster);
     setStageLayerTransition(STAGE_CROSSFADE_MS);
     media.setMockAvatar(startAvatarId, { immediate: true });
+    syncGreenScreenForCurrentCombo();
     setStatusDisplay(startEmo, startAvatarId);
     if (els.latencyBadge) els.latencyBadge.textContent = getStageTrackLabel();
     if (els.fsmInspector) els.fsmInspector.textContent = `cur=${startAvatarId} · next=none`;
@@ -2102,6 +2388,8 @@ async function bootstrap() {
     switchAvatar: (key) => switchAvatar(key),
     openConsole: (tab) => openConsoleModal(tab),
     closeConsole: () => closeConsoleModal(),
+    selectGreenScreenBg: (bgId) => ensureBgCarousel().selectManual(bgId),
+    toggleGreenScreenAuto: () => ensureBgCarousel().toggle(),
     getVoiceState: () => ({ mode: 'text', state: 'idle' }),
     getState: () => {
       const activeVid = media?.activeVideoEl || els.avatarVideo;
@@ -2127,6 +2415,10 @@ async function bootstrap() {
         previewSrc: els.previewClipVideo?.getAttribute('src') || '',
         previewPlayingFallback,
         previewCurrentHd,
+        isGreenScreen: isCurrentComboGreenScreen(),
+        chromaActive: Boolean(els.stageCinemaFrame?.classList.contains('is-chroma-active')),
+        selectedBgId: selectedGsBgId,
+        bgCarouselRunning: Boolean(bgCarousel?.isRunning()),
         consoleOpen: !els.consoleModal?.classList.contains('hidden'),
         consoleTab: activeConsoleTab,
         byokEnabled: byokState.enabled,
@@ -2180,6 +2472,10 @@ for (const btn of document.querySelectorAll('.btn-preset')) {
   btn.onclick = () => applyByokPreset(btn.dataset.preset);
 }
 if (els.inlineRehearsalBtn) els.inlineRehearsalBtn.onclick = triggerRehearsal;
+if (els.gsBgAutoBtn) els.gsBgAutoBtn.onclick = () => {
+  if (!isCurrentComboGreenScreen()) return;
+  ensureBgCarousel().toggle();
+};
 if (els.sendBtn) els.sendBtn.onclick = () => triggerSend(els.chatInput.value);
 if (els.interruptBtn) els.interruptBtn.onclick = triggerInterrupt;
 if (els.copyCmdBtn) els.copyCmdBtn.onclick = copyDeployCmd;

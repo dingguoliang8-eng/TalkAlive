@@ -41,6 +41,8 @@ export class TalkAliveMediaClient {
     assetBaseUrl = '/assets/demo-avatar',
     onAvatarApplied = null,
     onSpeakingEnded = null,
+    onWebRTCStateChange = null,
+    disconnectedGraceMs = 4000,
   }) {
     this.videoEl = videoEl;
     this.canvasEl = canvasEl;
@@ -51,6 +53,10 @@ export class TalkAliveMediaClient {
     this.assetBaseUrl = String(assetBaseUrl || this.manifest?.asset_base_url || '/assets/demo-avatar').replace(/\/+$/, '');
     this.onAvatarApplied = typeof onAvatarApplied === 'function' ? onAvatarApplied : null;
     this.onSpeakingEnded = typeof onSpeakingEnded === 'function' ? onSpeakingEnded : null;
+    this.onWebRTCStateChange = typeof onWebRTCStateChange === 'function' ? onWebRTCStateChange : null;
+    this.disconnectedGraceMs = Number.isFinite(disconnectedGraceMs) && disconnectedGraceMs >= 0
+      ? disconnectedGraceMs
+      : 4000;
 
     this.mode = 'mock';
     this.currentAvatarId = this.getIdleAvatarId();
@@ -61,6 +67,12 @@ export class TalkAliveMediaClient {
     this._spokenEndedHandler = null;
     this._spokenEndedVideoEl = null;
     this._isPlayingSpokenClip = false;
+    this._liveOverlayActive = false;
+    this._pcCleanup = null;
+    this._disconnectGraceTimer = null;
+    this._closingWebRTC = false;
+    this._webrtcDropNotified = false;
+    this._webrtcConnectedNotified = false;
     this.soundEnabled = true;
     this._switchToken = 0;
     this._ttsToken = 0;
@@ -74,6 +86,7 @@ export class TalkAliveMediaClient {
     // Double-buffered <video> pair for zero-flash mock clip transitions
     this.activeVideoEl = videoEl;
     this.standbyVideoEl = this._createStandbyVideo(videoEl);
+    this._overlayVideoEl = this.standbyVideoEl;
 
     this.speaking = false;
     this.frame = 0;
@@ -137,6 +150,7 @@ export class TalkAliveMediaClient {
     if (!primaryEl || !primaryEl.parentElement) return null;
     const fit = window.getComputedStyle?.(primaryEl)?.objectFit || 'cover';
     const applyLayerStyle = (el, visible, zIndex) => {
+      el.crossOrigin = 'anonymous';
       el.style.position = 'absolute';
       el.style.inset = '0';
       el.style.width = '100%';
@@ -152,6 +166,7 @@ export class TalkAliveMediaClient {
     const standby = document.createElement('video');
     standby.className = primaryEl.className;
     standby.classList.add('hidden');
+    standby.crossOrigin = 'anonymous';
     standby.autoplay = false;
     standby.playsInline = true;
     standby.muted = true;
@@ -159,6 +174,7 @@ export class TalkAliveMediaClient {
     standby.preload = 'auto';
     standby.setAttribute('playsinline', '');
     standby.setAttribute('muted', '');
+    standby.setAttribute('crossorigin', 'anonymous');
     applyLayerStyle(standby, false, 2);
     primaryEl.insertAdjacentElement('afterend', standby);
     return standby;
@@ -468,8 +484,39 @@ export class TalkAliveMediaClient {
     }
   }
 
+  _getLiveOverlayVideoEl({ createIfMissing = true } = {}) {
+    if (this._overlayVideoEl && this._overlayVideoEl !== this.videoEl) {
+      return this._overlayVideoEl;
+    }
+    if (this.standbyVideoEl && this.standbyVideoEl !== this.videoEl) {
+      this._overlayVideoEl = this.standbyVideoEl;
+      return this.standbyVideoEl;
+    }
+    if (this.activeVideoEl && this.activeVideoEl !== this.videoEl) {
+      this._overlayVideoEl = this.activeVideoEl;
+      return this.activeVideoEl;
+    }
+    if (createIfMissing && this.videoEl?.parentElement) {
+      const created = this._createStandbyVideo(this.videoEl);
+      this._overlayVideoEl = created;
+      this.standbyVideoEl = created;
+      return created;
+    }
+    return null;
+  }
+
   setSoundEnabled(enabled) {
     this.soundEnabled = Boolean(enabled);
+    if (this.mode === 'livetalking') {
+      if (this._liveOverlayActive) {
+        const overlay = this._getLiveOverlayVideoEl({ createIfMissing: false });
+        if (overlay) overlay.muted = !this.soundEnabled;
+        if (this.videoEl) this.videoEl.muted = true;
+      } else if (this.videoEl) {
+        this.videoEl.muted = !this.soundEnabled;
+      }
+      return;
+    }
     if (this._isPlayingSpokenClip && this.activeVideoEl) {
       this.activeVideoEl.muted = !this.soundEnabled;
     }
@@ -482,8 +529,183 @@ export class TalkAliveMediaClient {
     }
   }
 
-  playSpokenClip(clipUrl, { avatarId = null, onEnded = null, onError = null } = {}) {
-    if (this.mode !== 'mock' || !clipUrl) {
+  stopSpokenClip({ snapToIdle = false, restoreLive } = {}) {
+    this._clearPendingMockSwitch();
+    this._isPlayingSpokenClip = false;
+    this._switchToken += 1;
+    if (this.mode === 'livetalking') {
+      const wasOverlayActive = this._liveOverlayActive;
+      this._liveOverlayActive = false;
+      const shouldRestoreLive = restoreLive === undefined ? wasOverlayActive : Boolean(restoreLive);
+      const overlay = this._getLiveOverlayVideoEl({ createIfMissing: false });
+      if (overlay) {
+        overlay.onerror = null;
+        overlay.pause();
+        overlay.muted = true;
+        overlay.style.transition = 'none';
+        overlay.style.opacity = '0';
+        overlay.style.zIndex = '1';
+        overlay.classList.add('hidden');
+        this.standbyVideoEl = overlay;
+      }
+      this.activeVideoEl = this.videoEl;
+      if (shouldRestoreLive && this.videoEl) {
+        this.videoEl.classList.remove('hidden');
+        this.videoEl.style.transition = 'none';
+        this.videoEl.style.zIndex = '2';
+        this.videoEl.style.opacity = '1';
+        this.videoEl.muted = !this.soundEnabled;
+        if (this.videoEl.paused) {
+          this.videoEl.play?.().catch?.(() => {});
+        }
+        this.canvasEl?.classList.add('hidden');
+      }
+      return;
+    }
+    if (this.activeVideoEl) {
+      this.activeVideoEl.muted = true;
+    }
+    if (this.standbyVideoEl) {
+      this.standbyVideoEl.muted = true;
+    }
+    if (snapToIdle && this.mode === 'mock') {
+      this._applyMockAvatarNow(this.getIdleAvatarId());
+    }
+  }
+
+  _playLiveOverlaySpokenClip(clipUrl, { avatarId = null, onEnded = null, onError = null, onMutedFallback = null } = {}) {
+    const overlay = this._getLiveOverlayVideoEl({ createIfMissing: true });
+    if (!overlay || !this.videoEl) {
+      onError?.();
+      return;
+    }
+    this._clearPendingMockSwitch();
+    this._finalizeActiveFade({ cancelToBottom: false });
+
+    if (avatarId) this.currentAvatarId = avatarId;
+    this._isPlayingSpokenClip = true;
+    this._liveOverlayActive = true;
+    const token = ++this._switchToken;
+
+    // Keep live WebRTC <video> running underneath (srcObject intact) and muted to avoid audio bleed
+    this.videoEl.muted = true;
+    this.videoEl.classList.remove('hidden');
+    this.videoEl.style.transition = 'none';
+    this.videoEl.style.zIndex = '1';
+    this.videoEl.style.opacity = '1';
+
+    // Stage local showcase MP4 on top overlay <video> without swapping standby onto videoEl
+    this.standbyVideoEl = overlay;
+    overlay.classList.remove('hidden');
+    overlay.style.transition = 'none';
+    overlay.style.zIndex = '2';
+    overlay.style.opacity = '0';
+    overlay.loop = false;
+    overlay.muted = !this.soundEnabled;
+
+    const startOverlay = async () => {
+      const src = await this._resolveReadySrc(clipUrl, token);
+      if (!src || token !== this._switchToken || this.mode !== 'livetalking') return;
+
+      overlay.onerror = () => {
+        if (token === this._switchToken) {
+          this._isPlayingSpokenClip = false;
+          overlay.pause();
+          overlay.muted = true;
+          overlay.style.opacity = '0';
+          this.activeVideoEl = this.videoEl;
+          onError?.();
+        }
+      };
+
+      const isSameLoaded = overlay.dataset.rawSrc === clipUrl && overlay.src === src && overlay.readyState >= 2;
+      if (isSameLoaded) {
+        try {
+          overlay.currentTime = 0;
+        } catch {
+          // ignore seek errors
+        }
+      } else {
+        overlay.dataset.rawSrc = clipUrl;
+        overlay.dataset.src = clipUrl;
+        overlay.src = src;
+      }
+
+      try {
+        await overlay.play();
+      } catch {
+        const hadSoundWanted = this.soundEnabled && !overlay.muted;
+        overlay.muted = true;
+        try {
+          await overlay.play();
+          if (hadSoundWanted && token === this._switchToken) {
+            onMutedFallback?.();
+          }
+        } catch {
+          overlay.pause();
+          overlay.muted = true;
+          overlay.style.opacity = '0';
+          if (token === this._switchToken) {
+            this._isPlayingSpokenClip = false;
+            this.activeVideoEl = this.videoEl;
+            onError?.();
+          }
+          return;
+        }
+      }
+
+      if (token !== this._switchToken || this.mode !== 'livetalking') {
+        overlay.pause();
+        overlay.muted = true;
+        overlay.style.opacity = '0';
+        return;
+      }
+
+      const ok = await this._waitFirstFramePainted(overlay, token);
+      if (!ok || token !== this._switchToken || this.mode !== 'livetalking') {
+        overlay.pause();
+        overlay.muted = true;
+        overlay.style.opacity = '0';
+        if (token === this._switchToken) {
+          this._isPlayingSpokenClip = false;
+          this.activeVideoEl = this.videoEl;
+          onError?.();
+        }
+        return;
+      }
+
+      overlay.style.transition = 'none';
+      overlay.style.zIndex = '2';
+      overlay.style.opacity = '1';
+      overlay.classList.remove('hidden');
+      this.canvasEl?.classList.add('hidden');
+      this.activeVideoEl = overlay;
+
+      this._spokenEndedVideoEl = overlay;
+      this._spokenEndedHandler = () => {
+        if (token !== this._switchToken) return;
+        this._spokenEndedHandler = null;
+        this._spokenEndedVideoEl = null;
+        this._isPlayingSpokenClip = false;
+        onEnded?.();
+      };
+      overlay.addEventListener('ended', this._spokenEndedHandler, { once: true });
+      if (avatarId) this.onAvatarApplied?.(avatarId);
+    };
+
+    void startOverlay();
+  }
+
+  playSpokenClip(clipUrl, { avatarId = null, onEnded = null, onError = null, onMutedFallback = null } = {}) {
+    if (!clipUrl) {
+      onError?.();
+      return;
+    }
+    if (this.mode === 'livetalking') {
+      this._playLiveOverlaySpokenClip(clipUrl, { avatarId, onEnded, onError, onMutedFallback });
+      return;
+    }
+    if (this.mode !== 'mock') {
       onError?.();
       return;
     }
@@ -542,9 +764,13 @@ export class TalkAliveMediaClient {
         await standby.play();
       } catch {
         // Autoplay with audio blocked: retry muted so lip-sync video still plays
+        const hadSoundWanted = this.soundEnabled && !standby.muted;
         standby.muted = true;
         try {
           await standby.play();
+          if (hadSoundWanted && token === this._switchToken) {
+            onMutedFallback?.();
+          }
         } catch {
           if (token === this._switchToken) {
             this._isPlayingSpokenClip = false;
@@ -810,7 +1036,7 @@ export class TalkAliveMediaClient {
     if (notify) this.onSpeakingEnded?.();
   }
 
-  async playTTSPreview(text, enabled = true) {
+  async playTTSPreview(text, enabled = true, opts = {}) {
     if (!enabled || !text?.trim()) {
       if (!this.isAudioActive()) {
         this._snapAnimatedTalkToIdleIfNeeded({ notify: true });
@@ -818,11 +1044,18 @@ export class TalkAliveMediaClient {
       return false;
     }
     const token = ++this._ttsToken;
+    const payload = { text };
+    if (opts && typeof opts === 'object') {
+      if (opts.roleId) payload.role_id = String(opts.roleId);
+      if (opts.voiceId) payload.voice_id = String(opts.voiceId);
+      if (opts.provider) payload.provider = String(opts.provider);
+      if (opts.voice) payload.voice = String(opts.voice);
+    }
     try {
       const resp = await fetch('/api/v1/tts/preview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify(payload),
       });
       if (token !== this._ttsToken) return false;
       if (!resp.ok || resp.status === 204) {
@@ -890,78 +1123,300 @@ export class TalkAliveMediaClient {
     this._snapAnimatedTalkToIdleIfNeeded({ notify: false });
   }
 
+  _clearDisconnectGraceTimer() {
+    if (this._disconnectGraceTimer !== null) {
+      clearTimeout(this._disconnectGraceTimer);
+      this._disconnectGraceTimer = null;
+    }
+  }
+
+  _resetVideoToMock({ snapToIdle = false } = {}) {
+    this._liveOverlayActive = false;
+    this._isPlayingSpokenClip = false;
+    this._clearPendingMockSwitch();
+    this._switchToken += 1;
+    const overlay = this._getLiveOverlayVideoEl({ createIfMissing: false });
+    if (overlay) {
+      overlay.onerror = null;
+      overlay.pause();
+      overlay.muted = true;
+      overlay.style.transition = 'none';
+      overlay.style.opacity = '0';
+      overlay.classList.add('hidden');
+      this.standbyVideoEl = overlay;
+    }
+    this.videoEl.srcObject = null;
+    delete this.videoEl.dataset.src;
+    delete this.videoEl.dataset.rawSrc;
+    this.activeVideoEl = this.videoEl;
+    this.mode = 'mock';
+    const targetAvatar = snapToIdle ? this.getIdleAvatarId() : this.currentAvatarId;
+    this.setMockAvatar(targetAvatar, { immediate: Boolean(snapToIdle) });
+  }
+
+  _handleUnexpectedWebRTCDrop(pc, info) {
+    if (this.pc !== pc || this._closingWebRTC || this._webrtcDropNotified) return;
+    this._webrtcDropNotified = true;
+    this._closingWebRTC = true;
+    try {
+      this._clearDisconnectGraceTimer();
+      const cleanup = this._pcCleanup;
+      this._pcCleanup = null;
+      if (cleanup) cleanup();
+      this.pc = null;
+      try {
+        pc.close();
+      } catch {
+        // ignore close error on already-failed peer connection
+      }
+      this._resetVideoToMock({ snapToIdle: true });
+    } finally {
+      this._closingWebRTC = false;
+    }
+    this.onWebRTCStateChange?.({ ...info, unexpected: true });
+  }
+
   async connectWebRTC(sessionId) {
-    this.disconnectWebRTC();
+    this.disconnectWebRTC({ reason: 'reconnect_reset', silent: true });
     this.mode = 'livetalking';
     const pc = new RTCPeerConnection({ iceServers: this.iceServers });
     this.pc = pc;
+    this._webrtcDropNotified = false;
+    this._webrtcConnectedNotified = false;
+
+    let inGraceWait = false;
+    const handlePeerStateChange = () => {
+      if (this.pc !== pc || this._closingWebRTC) return;
+      const connState = pc.connectionState || '';
+      const iceState = pc.iceConnectionState || '';
+
+      if (connState === 'failed' || connState === 'closed' || iceState === 'failed' || iceState === 'closed') {
+        inGraceWait = false;
+        this._clearDisconnectGraceTimer();
+        const dropState = (connState === 'closed' || iceState === 'closed') ? 'closed' : 'failed';
+        this._handleUnexpectedWebRTCDrop(pc, {
+          state: dropState,
+          connectionState: connState,
+          iceConnectionState: iceState,
+          reason: 'stream_lost',
+        });
+        return;
+      }
+
+      if (connState === 'connected' || iceState === 'connected' || iceState === 'completed') {
+        this._clearDisconnectGraceTimer();
+        if (!this._webrtcConnectedNotified || inGraceWait) {
+          const reason = inGraceWait ? 'recovered' : 'connected';
+          inGraceWait = false;
+          this._webrtcConnectedNotified = true;
+          this.onWebRTCStateChange?.({
+            state: 'connected',
+            connectionState: connState,
+            iceConnectionState: iceState,
+            reason,
+            unexpected: false,
+          });
+        }
+        return;
+      }
+
+      if (connState === 'disconnected' || iceState === 'disconnected') {
+        if (this._disconnectGraceTimer === null) {
+          inGraceWait = true;
+          this.onWebRTCStateChange?.({
+            state: 'disconnected',
+            connectionState: connState,
+            iceConnectionState: iceState,
+            reason: 'grace_wait',
+            unexpected: false,
+          });
+          this._disconnectGraceTimer = setTimeout(() => {
+            this._disconnectGraceTimer = null;
+            if (this.pc !== pc || this._closingWebRTC) return;
+            const curConn = pc.connectionState || '';
+            const curIce = pc.iceConnectionState || '';
+            if (curConn === 'connected' || curIce === 'connected' || curIce === 'completed') {
+              inGraceWait = false;
+              this._webrtcConnectedNotified = true;
+              this.onWebRTCStateChange?.({
+                state: 'connected',
+                connectionState: curConn,
+                iceConnectionState: curIce,
+                reason: 'recovered',
+                unexpected: false,
+              });
+              return;
+            }
+            inGraceWait = false;
+            this._handleUnexpectedWebRTCDrop(pc, {
+              state: 'disconnected_timeout',
+              connectionState: curConn,
+              iceConnectionState: curIce,
+              reason: 'disconnected_timeout',
+            });
+          }, this.disconnectedGraceMs);
+        }
+      }
+    };
+
+    pc.addEventListener?.('connectionstatechange', handlePeerStateChange);
+    pc.addEventListener?.('iceconnectionstatechange', handlePeerStateChange);
+    this._pcCleanup = () => {
+      pc.removeEventListener?.('connectionstatechange', handlePeerStateChange);
+      pc.removeEventListener?.('iceconnectionstatechange', handlePeerStateChange);
+      pc.ontrack = null;
+    };
+
     pc.addTransceiver('video', { direction: 'recvonly' });
     pc.addTransceiver('audio', { direction: 'recvonly' });
 
     pc.ontrack = (event) => {
+      if (this.pc !== pc || this._closingWebRTC) return;
       if (event.streams && event.streams[0]) {
         this._clearPendingMockSwitch();
         this._finalizeActiveFade({ cancelToBottom: false });
+        this._isPlayingSpokenClip = false;
+        this._liveOverlayActive = false;
         this._switchToken += 1;
-        if (this.standbyVideoEl) {
-          this.standbyVideoEl.pause();
-          this.standbyVideoEl.classList.add('hidden');
-          this.standbyVideoEl.style.transition = 'none';
-          this.standbyVideoEl.style.opacity = '0';
-          this.standbyVideoEl.style.zIndex = '2';
+        const overlay = this._getLiveOverlayVideoEl({ createIfMissing: false });
+        if (overlay) {
+          overlay.onerror = null;
+          overlay.pause();
+          overlay.muted = true;
+          overlay.classList.add('hidden');
+          overlay.style.transition = 'none';
+          overlay.style.opacity = '0';
+          overlay.style.zIndex = '1';
+          this.standbyVideoEl = overlay;
         }
         this.activeVideoEl = this.videoEl;
         delete this.videoEl.dataset.src;
         delete this.videoEl.dataset.rawSrc;
         this.videoEl.onerror = null;
         this.videoEl.loop = false;
-        this.videoEl.muted = false;
+        this.videoEl.muted = !this.soundEnabled;
         this.videoEl.style.transition = 'none';
-        this.videoEl.style.zIndex = '1';
+        this.videoEl.style.zIndex = '2';
         this.videoEl.style.opacity = '1';
         this.videoEl.srcObject = event.streams[0];
         this.videoEl.classList.remove('hidden');
         this.canvasEl.classList.add('hidden');
         this.videoEl.play().catch(() => {});
+        if (!this._webrtcConnectedNotified) {
+          this._webrtcConnectedNotified = true;
+          this.onWebRTCStateChange?.({
+            state: 'connected',
+            connectionState: pc.connectionState || 'connected',
+            iceConnectionState: pc.iceConnectionState || 'connected',
+            reason: 'track_attached',
+            unexpected: false,
+          });
+        }
       }
     };
 
-    const offer = await pc.createOffer();
-    await pc.setLocalDescription(offer);
-    await new Promise((resolve) => {
-      if (pc.iceGatheringState === 'complete') return resolve();
-      const timer = setTimeout(resolve, 2000);
-      pc.addEventListener('icegatheringstatechange', () => {
-        if (pc.iceGatheringState === 'complete') {
-          clearTimeout(timer);
-          resolve();
-        }
-      });
-    });
+    const abortIfStale = () => {
+      if (this.pc === pc) return;
+      try {
+        pc.removeEventListener?.('connectionstatechange', handlePeerStateChange);
+        pc.removeEventListener?.('iceconnectionstatechange', handlePeerStateChange);
+        pc.ontrack = null;
+        pc.close();
+      } catch {
+        // ignore cleanup error
+      }
+      const err = new Error('WebRTC connection superseded');
+      err.name = 'AbortError';
+      throw err;
+    };
 
-    const resp = await fetch(`/api/v1/session/${encodeURIComponent(sessionId)}/offer`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type: 'offer', sdp: pc.localDescription.sdp }),
-    });
-    if (!resp.ok) {
-      this.mode = 'mock';
-      throw new Error(`WebRTC /offer failed (${resp.status})`);
+    try {
+      const offer = await pc.createOffer();
+      abortIfStale();
+      await pc.setLocalDescription(offer);
+      abortIfStale();
+      await new Promise((resolve) => {
+        if (pc.iceGatheringState === 'complete') return resolve();
+        const timer = setTimeout(resolve, 2000);
+        const onGather = () => {
+          if (pc.iceGatheringState === 'complete') {
+            clearTimeout(timer);
+            pc.removeEventListener?.('icegatheringstatechange', onGather);
+            resolve();
+          }
+        };
+        pc.addEventListener('icegatheringstatechange', onGather);
+      });
+      abortIfStale();
+
+      const offerBody = { type: 'offer', sdp: pc.localDescription.sdp };
+      if (this.currentAvatarId) offerBody.avatar_id = this.currentAvatarId;
+      const resp = await fetch(`/api/v1/session/${encodeURIComponent(sessionId)}/offer`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(offerBody),
+      });
+      abortIfStale();
+      if (!resp.ok) {
+        const err = new Error(`WebRTC /offer failed (${resp.status})`);
+        err.status = resp.status;
+        throw err;
+      }
+      const answer = await resp.json();
+      abortIfStale();
+      await pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
+      abortIfStale();
+      return answer;
+    } catch (err) {
+      if (this.pc === pc) {
+        this.disconnectWebRTC({ reason: 'connect_failed', silent: true });
+      }
+      throw err;
     }
-    const answer = await resp.json();
-    await pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
-    return answer;
   }
 
-  disconnectWebRTC() {
-    if (this.pc) {
-      this.pc.close();
-      this.pc = null;
+  getActiveVideoTransition() {
+    const outgoing = this._pendingDeactivateEl;
+    const incoming = this._pendingPromoteEl;
+    if (incoming && outgoing && incoming !== outgoing) {
+      const op = parseFloat(window.getComputedStyle?.(incoming)?.opacity || '1');
+      if (Number.isFinite(op) && op < 0.999) {
+        return { texA: outgoing, texB: incoming, fadeAlpha: Math.max(0, Math.min(1, op)) };
+      }
     }
-    this.videoEl.srcObject = null;
-    delete this.videoEl.dataset.src;
-    this.mode = 'mock';
-    this.setMockAvatar(this.currentAvatarId);
+    return { texA: this.activeVideoEl || this.videoEl, texB: null, fadeAlpha: 0 };
+  }
+
+  disconnectWebRTC({ reason = 'manual', silent = false, snapToIdle = false } = {}) {
+    this._closingWebRTC = true;
+    try {
+      this._clearDisconnectGraceTimer();
+      const cleanup = this._pcCleanup;
+      this._pcCleanup = null;
+      if (cleanup) cleanup();
+
+      const oldPc = this.pc;
+      this.pc = null;
+      if (oldPc) {
+        try {
+          oldPc.close();
+        } catch {
+          // ignore close errors
+        }
+      }
+      this._resetVideoToMock({ snapToIdle });
+    } finally {
+      this._closingWebRTC = false;
+    }
+    if (!silent && reason !== 'reconnect_reset') {
+      this.onWebRTCStateChange?.({
+        state: 'disconnected',
+        connectionState: 'closed',
+        iceConnectionState: 'closed',
+        reason,
+        unexpected: false,
+      });
+    }
   }
 
   _startCanvasLoop() {
@@ -982,139 +1437,93 @@ export class TalkAliveMediaClient {
     const ctx = this.ctx;
     const w = this.canvasEl.width;
     const h = this.canvasEl.height;
-    const style = STATE_PALETTE[this.currentAvatarId] || STATE_PALETTE.demo_idle;
+    const id = this.currentAvatarId || 'demo_idle';
+    const isThinking = id.includes('thinking');
+    const isIdle = id.includes('idle') || id.includes('neutral');
+    const isSpeaking = this.speaking || (!isIdle && !isThinking);
 
-    // Background gradient
+    // Light frosted precision background (#FAFAFC -> #F2F2F5)
     const bg = ctx.createLinearGradient(0, 0, 0, h);
-    bg.addColorStop(0, '#0f172a');
-    bg.addColorStop(0.55, '#1e293b');
-    bg.addColorStop(1, '#020617');
+    bg.addColorStop(0, '#FAFAFC');
+    bg.addColorStop(1, '#F2F2F5');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
 
-    // Ambient halo
     const cx = w / 2;
-    const cy = h * 0.42;
-    const breath = Math.sin(t * 2.1) * 4;
-    const nod = this.currentAvatarId === 'demo_nod' ? Math.sin(t * 6.0) * 10 : 0;
-    const radial = ctx.createRadialGradient(cx, cy, 20, cx, cy, 190);
-    radial.addColorStop(0, style.glow);
-    radial.addColorStop(1, 'rgba(15,23,42,0)');
-    ctx.fillStyle = radial;
-    ctx.beginPath();
-    ctx.arc(cx, cy, 190, 0, Math.PI * 2);
-    ctx.fill();
+    const cy = h * 0.48;
+    const glow = ctx.createRadialGradient(cx, cy, 12, cx, cy, Math.max(w, h) * 0.42);
+    glow.addColorStop(0, 'rgba(255,255,255,0.65)');
+    glow.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, w, h);
 
-    // Subtle 25fps anchor ring
-    const progress = this.frame / 100;
-    ctx.strokeStyle = 'rgba(148,163,184,0.18)';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(cx, cy - 10, 118, 0, Math.PI * 2);
-    ctx.stroke();
+    // Plan B 5-bar rounded waveform (talkalive-mark.svg viewBox 64x64 proportions)
+    const targetMarkW = Math.min(128, Math.max(96, w * 0.22));
+    const scale = targetMarkW / 64;
+    const barW = 7.2 * scale;
+    const barRx = 2.4 * scale;
+    const barXs = [6, 17.2, 28.4, 39.6, 50.8];
+    const baseHeights = [19, 35, 52, 35, 19];
+    const originX = cx - (64 * scale) / 2;
 
-    ctx.strokeStyle = style.accent;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(cx, cy - 10, 118, -Math.PI / 2, -Math.PI / 2 + progress * Math.PI * 2);
-    ctx.stroke();
-
-    // Shoulders & torso
-    ctx.fillStyle = '#334155';
-    ctx.beginPath();
-    ctx.ellipse(cx, cy + 165 + breath * 0.5, 118, 86, 0, Math.PI, Math.PI * 2);
-    ctx.fill();
-
-    // Expressive hand indicators (left/right gesture motion)
-    const handWaveL = Math.sin(t * 4.2) * 12 * style.handL;
-    const handWaveR = Math.cos(t * 4.2) * 12 * style.handR;
-    if (style.handL > 0.15) {
-      ctx.fillStyle = style.accent;
-      ctx.globalAlpha = 0.8;
-      ctx.beginPath();
-      ctx.arc(cx - 95 - style.handL * 18, cy + 125 - style.handL * 45 + handWaveL, 14, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = 1;
-    }
-    if (style.handR > 0.15) {
-      ctx.fillStyle = style.accent;
-      ctx.globalAlpha = 0.8;
-      ctx.beginPath();
-      ctx.arc(cx + 95 + style.handR * 18, cy + 125 - style.handR * 45 + handWaveR, 14, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = 1;
-    }
-
-    // Head
-    ctx.save();
-    ctx.translate(cx, cy - 8 + breath + nod);
-    ctx.rotate(style.tilt + Math.sin(t * 1.4) * 0.02);
-
-    ctx.fillStyle = '#e2e8f0';
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 62, 74, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Eyes with natural blink
-    const blink = this.frame >= 94 && this.frame <= 97 ? 2 : 8;
-    ctx.fillStyle = '#0f172a';
-    ctx.beginPath();
-    ctx.ellipse(-22, -12, 7, blink, 0, 0, Math.PI * 2);
-    ctx.ellipse(22, -12, 7, blink, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Thinking orbit dots
-    if (this.currentAvatarId === 'demo_thinking') {
-      for (let i = 0; i < 3; i++) {
-        const pulse = (Math.sin(t * 5 - i * 1.1) + 1) * 0.5;
-        ctx.fillStyle = style.accent;
-        ctx.globalAlpha = 0.35 + pulse * 0.65;
-        ctx.beginPath();
-        ctx.arc(54 + i * 14, -62 - i * 8, 4 + pulse * 2, 0, Math.PI * 2);
-        ctx.fill();
+    const barColor = isSpeaking ? '#000000' : isThinking ? '#6E6E73' : '#1D1D1F';
+    ctx.fillStyle = barColor;
+    for (let idx = 0; idx < 5; idx += 1) {
+      let scaleY;
+      let alpha;
+      if (isSpeaking) {
+        scaleY = 0.55 + 0.45 * Math.abs(Math.sin(t * 8.5 - idx * 0.85));
+        alpha = 0.72 + 0.2 * Math.abs(Math.sin(t * 6.0 - idx * 0.7));
+      } else if (isThinking) {
+        scaleY = 0.70 + 0.25 * Math.sin(t * 3.6 - idx * 0.95);
+        alpha = 0.45 + 0.25 * (0.5 + 0.5 * Math.sin(t * 3.6 - idx * 0.95));
+      } else {
+        scaleY = 0.92 + 0.08 * Math.sin(t * 1.8 - idx * 0.55);
+        alpha = 0.18 + 0.14 * (0.5 + 0.5 * Math.sin(t * 1.8 - idx * 0.55));
       }
-      ctx.globalAlpha = 1;
-    }
-
-    // Mouth (animated lip-sync waveform when speaking or active state)
-    const talkAmp = this.speaking ? (Math.abs(Math.sin(t * 14)) * 0.65 + 0.2) : style.mouth;
-    ctx.strokeStyle = '#0f172a';
-    ctx.fillStyle = '#0f172a';
-    ctx.lineWidth = 3.5;
-    ctx.beginPath();
-    if (this.currentAvatarId === 'demo_happy' || this.currentAvatarId === 'demo_welcome') {
-      ctx.arc(0, 18, 18, 0.15 * Math.PI, 0.85 * Math.PI);
-      ctx.stroke();
-    } else if (talkAmp > 0.25) {
-      ctx.ellipse(0, 26, 15, Math.max(4, talkAmp * 14), 0, 0, Math.PI * 2);
+      const bh = baseHeights[idx] * scale * scaleY;
+      const bx = originX + barXs[idx] * scale;
+      const by = cy - bh / 2;
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      if (typeof ctx.roundRect === 'function') {
+        ctx.roundRect(bx, by, barW, bh, barRx);
+      } else {
+        ctx.rect(bx, by, barW, bh);
+      }
       ctx.fill();
-    } else {
-      ctx.moveTo(-14, 26);
-      ctx.quadraticCurveTo(0, 30, 14, 26);
-      ctx.stroke();
     }
-    ctx.restore();
+    ctx.globalAlpha = 1;
 
-    // Top-right frame counter (N-1 anchor visibility)
-    ctx.fillStyle = 'rgba(15,23,42,0.72)';
-    ctx.fillRect(w - 132, 14, 118, 28);
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = '12px ui-monospace, SFMono-Regular, monospace';
-    const displayFps = Math.round(this.fps || 25);
-    ctx.fillText(`f:${String(this.frame).padStart(2, '0')}/99 · ${displayFps}fps`, w - 124, 32);
-
-    // Subtle mock placeholder caption
-    ctx.fillStyle = 'rgba(226,232,240,0.78)';
-    ctx.font = '600 13px system-ui, -apple-system, sans-serif';
+    // Minimal state label beneath waveform
+    const stateLabel = isThinking
+      ? (this.lang === 'en' ? 'Thinking' : '思考中')
+      : isSpeaking
+        ? (this.lang === 'en' ? 'Speaking' : '讲解中')
+        : (this.lang === 'en' ? 'Idle' : '待机中');
+    ctx.fillStyle = '#6E6E73';
+    ctx.font = '500 13px -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(
-      this.lang === 'en' ? 'Mock 9-State Live Visualizer (CPU Only)' : 'Mock 9 态实时演示画布（纯 CPU）',
-      cx,
-      h - 78,
-    );
-    ctx.fillStyle = style.accent;
-    ctx.font = '12px ui-monospace, SFMono-Regular, monospace';
-    ctx.fillText(this.lang === 'en' ? style.labelEn : style.label, cx, h - 58);
-    ctx.textAlign = 'start';
+    ctx.fillText(stateLabel, cx, cy + 52 * scale);
+
+    // Frame debug badge only when ?debug=1 is present in URL
+    const showDebug = (() => {
+      try {
+        return new URLSearchParams(window.location?.search || '').get('debug') === '1';
+      } catch {
+        return false;
+      }
+    })();
+    if (showDebug) {
+      ctx.textAlign = 'start';
+      ctx.fillStyle = 'rgba(29,29,31,0.08)';
+      ctx.fillRect(w - 132, 14, 118, 28);
+      ctx.fillStyle = '#6E6E73';
+      ctx.font = '12px ui-monospace, SFMono-Regular, monospace';
+      const displayFps = Math.round(this.fps || 25);
+      ctx.fillText(`f:${String(this.frame).padStart(2, '0')}/99 · ${displayFps}fps`, w - 124, 32);
+    } else {
+      ctx.textAlign = 'start';
+    }
   }
 }

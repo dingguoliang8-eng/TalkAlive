@@ -1,14 +1,23 @@
-"""ASR provider Protocol."""
+"""ASR provider ABC superclass."""
 
 from __future__ import annotations
 
+from abc import abstractmethod
 from collections.abc import AsyncIterator
-from typing import Protocol
 
 from runtime.contracts import AudioChunk, Transcript
+from runtime.providers.base import BaseProvider
 
 
-class ASRProvider(Protocol):
+class BaseASRProvider(BaseProvider):
     """Per-turn speech recognition interface."""
 
-    def transcribe(self, stream: AsyncIterator[AudioChunk]) -> AsyncIterator[Transcript]: ...
+    slot = "asr"
+
+    @abstractmethod
+    def transcribe(self, stream: AsyncIterator[AudioChunk]) -> AsyncIterator[Transcript]:
+        """Consume PCM audio chunks and yield transcript fragments."""
+        ...
+
+
+ASRProvider = BaseASRProvider

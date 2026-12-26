@@ -1,0 +1,65 @@
+{
+  "schema_version": "1.0",
+  "backgrounds": [
+    {
+      "id": "bg_official_01",
+      "filename": "bg_01_modern_showroom.jpg",
+      "display_name": "明亮现代展厅",
+      "display_name_en": "Bright Modern Showroom",
+      "mime_type": "image/jpeg",
+      "width": 1080,
+      "height": 1920,
+      "size_bytes": 175544,
+      "sha256": "0ec9d175a5dbab531c91028c141b3b554ccb834330bc7184e0d71906b6d09d25",
+      "preview_webp": "previews/backgrounds/bg_01_modern_showroom.webp"
+    },
+    {
+      "id": "bg_official_02",
+      "filename": "bg_02_dark_tech_studio.jpg",
+      "display_name": "深色科技演播厅",
+      "display_name_en": "Dark Tech Studio",
+      "mime_type": "image/jpeg",
+      "width": 1080,
+      "height": 1920,
+      "size_bytes": 123665,
+      "sha256": "ce2e4a4591973fec00e80154633cb1ead3c29bf726cdaccd34285e15402b2805",
+      "preview_webp": "previews/backgrounds/bg_02_dark_tech_studio.webp"
+    },
+    {
+      "id": "bg_official_03",
+      "filename": "bg_03_open_office.jpg",
+      "display_name": "现代通透办公空间",
+      "display_name_en": "Modern Open Office",
+      "mime_type": "image/jpeg",
+      "width": 1080,
+      "height": 1920,
+      "size_bytes": 183896,
+      "sha256": "fb7f71516941caccf902e036f17b226f1c4b527535be176a6fd3e31652711fe8",
+      "preview_webp": "previews/backgrounds/bg_03_open_office.webp"
+    },
+    {
+      "id": "bg_official_04",
+      "filename": "bg_04_warm_study.jpg",
+      "display_name": "温暖知识书房",
+      "display_name_en": "Warm Knowledge Study",
+      "mime_type": "image/jpeg",
+      "width": 1080,
+      "height": 1920,
+      "size_bytes": 144841,
+      "sha256": "83092a299a38776b14bb5d143be285a6c652e2a12b43864b8f34e267d8ee13ab",
+      "preview_webp": "previews/backgrounds/bg_04_warm_study.webp"
+    },
+    {
+      "id": "bg_official_05",
+      "filename": "bg_05_warm_livestream.jpg",
+      "display_name": "暖调质感直播间",
+      "display_name_en": "Warm Livestream Studio",
+      "mime_type": "image/jpeg",
+      "width": 1080,
+      "height": 1920,
+      "size_bytes": 156686,
+      "sha256": "d249b58f3d654e130ffb3cd0f263bb92c009e7512e2f9e42f12dcb79c301f137",
+      "preview_webp": "previews/backgrounds/bg_05_warm_livestream.webp"
+    }
+  ]
+}

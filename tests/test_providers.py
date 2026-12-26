@@ -35,17 +35,32 @@ def test_bootstrap_registers_all_6_slots_and_placeholders():
     regs = build_registries(cfg)
     summary = regs.summary()
 
-    assert summary["asr"] == {"off": True, "openai_whisper": True, "sensevoice_local": True}
-    assert summary["llm"] == {"openai_compat": True}
+    assert summary["asr"] == {
+        "off": True,
+        "openai_whisper": True,
+        "sensevoice_local": True,
+        "doubao_stream_asr": True,
+        "dashscope_paraformer_ws": True,
+        "funasr_server": True,
+    }
+    assert summary["llm"] == {
+        "openai_compat": True,
+        "anthropic_messages": True,
+        "dify": True,
+    }
     assert summary["tts"] == {
         "off": True,
         "edge_tts": True,
+        "kokoro_local": True,
         "openai_tts": True,
         "f5_tts": True,
         "qwen3_tts": True,
+        "doubao_stream_tts": True,
+        "dashscope_cosyvoice_ws": True,
+        "minimax_http_tts": True,
     }
     assert summary["lipsync"] == {"mock": True, "livetalking": True}
-    assert summary["knowledge"] == {"off": True, "local_docs": True}
+    assert summary["knowledge"] == {"off": True, "local_docs": True, "ragflow": True}
     assert summary["tools"] == {"off": True, "default": True}
 
     assert regs.create_tts("f5_tts") is not None
@@ -428,6 +443,52 @@ async def test_livetalking_avatar_switch_allows_cold_preload():
     assert seen_timeouts[0].get("read") >= WORKER_AVATAR_TIMEOUT_SECONDS
 
 
+async def test_livetalking_session_skips_unavailable_avatar_and_classifies_unsupported():
+    from runtime.providers.lipsync.livetalking import LiveTalkingUnsupportedAvatar
+
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        if request.url.path == "/offer":
+            return httpx.Response(
+                200,
+                json={"code": 0, "sessionid": 99, "sdp": "v=0...", "pcm_stream_version": 1},
+            )
+        if request.url.path == "/api/avatars":
+            return httpx.Response(
+                200,
+                json={"code": 0, "data": {"avatars": [{"avatar_id": "boss_idle_r3a"}]}},
+            )
+        return httpx.Response(
+            500,
+            text="ValueError: Unsupported or incomplete avatar: demo_explain_base",
+        )
+
+    provider = LiveTalkingLipSyncProvider(
+        base_url="http://127.0.0.1:8010",
+        transport=httpx.MockTransport(handler),
+    )
+    session = await provider.open_session(
+        "boss_idle_r3a",
+        pcm_v1=True,
+        offer_sdp="v=0-offer",
+        available_avatars=["boss_idle_r3a"],
+    )
+    assert await session.list_avatars() == ["boss_idle_r3a"]
+
+    # Unavailable avatar on known Worker list is a safe no-op without calling /set_avatar
+    await session.set_avatar("demo_explain_base", immediate=False)
+    assert "/set_avatar" not in calls
+    assert session.current_avatar_id == "boss_idle_r3a"
+
+    # If available_avatars is stale and Worker returns HTTP 500 Unsupported or incomplete avatar -> typed error
+    session.available_avatars = None
+    with pytest.raises(LiveTalkingUnsupportedAvatar):
+        await session.set_avatar("demo_explain_base", immediate=False)
+
+
+
 async def test_livetalking_push_pcm_respects_sliding_window_and_unaligned_chunks():
     """Audio longer than the 32,000-sample PCM v1 window must pace against pcm.progress without drops."""
     from runtime.providers.lipsync.livetalking import PCM_V1_FRAME_BYTES, PCM_V1_MAX_WINDOW_SAMPLES
@@ -520,3 +581,30 @@ async def test_tools_registry_builtins_and_off():
     assert off_reg.schemas() == []
     off_res = await off_reg.execute("get_current_time", {})
     assert off_res.ok is False
+
+
+async def test_kokoro_local_default_path_and_missing_dep_hint(tmp_path: Path, monkeypatch):
+    import sys
+
+    from runtime.providers.tts.kokoro_local import DEFAULT_KOKORO_MODEL_DIR, KokoroLocalTTSProvider
+
+    cfg = load_config()
+    assert DEFAULT_KOKORO_MODEL_DIR == "weights/kokoro-onnx/kokoro-int8-multi-lang-v1_1"
+    assert cfg.tts.kokoro_local.model_dir == DEFAULT_KOKORO_MODEL_DIR
+    assert "已内置" not in KokoroLocalTTSProvider.description
+    assert ".[kokoro]" in KokoroLocalTTSProvider.description
+
+    missing_provider = KokoroLocalTTSProvider(model_dir=str(tmp_path / "missing"))
+    probe_missing = await missing_provider.probe()
+    assert probe_missing.ok is False
+
+    # Simulate valid model files present, but optional sherpa_onnx not installed
+    model_dir = tmp_path / "kokoro-int8-multi-lang-v1_1"
+    model_dir.mkdir(parents=True)
+    for fname in ("model.int8.onnx", "voices.bin", "tokens.txt"):
+        (model_dir / fname).write_bytes(b"stub")
+
+    monkeypatch.setitem(sys.modules, "sherpa_onnx", None)
+    provider = KokoroLocalTTSProvider(model_dir=str(model_dir))
+    with pytest.raises(ModuleNotFoundError, match=r"\.\[kokoro\]"):
+        provider._ensure_loaded()

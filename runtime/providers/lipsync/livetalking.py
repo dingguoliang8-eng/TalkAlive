@@ -6,10 +6,13 @@ Connects TalkAlive's runtime to `backends/livetalking/` covering
 
 from __future__ import annotations
 
+import logging
+
 import asyncio
 import json
 import secrets
 import struct
+import time
 from typing import Any
 from urllib.parse import urlencode, urlsplit, urlunsplit
 
@@ -17,7 +20,17 @@ import httpx
 from websockets.asyncio.client import ClientConnection, connect as ws_connect
 
 from runtime.contracts import AudioChunk
+from runtime.providers.base import (
+    ConfigField,
+    ProbeResult,
+    coerce_bool,
+    should_trust_env,
+    validate_http_url,
+)
+from runtime.providers.lipsync.base import BaseLipSyncProvider, BaseLipSyncSession
 
+
+logger = logging.getLogger(__name__)
 PCM_V1_VERSION = 1
 PCM_V1_FRAME_BYTES = 640  # 320 samples @ 16 kHz mono PCM16LE (20 ms)
 PCM_V1_MAX_WINDOW_SAMPLES = 32000
@@ -49,6 +62,42 @@ class LiveTalkingSessionGone(RuntimeError):
     """Worker no longer owns the session; the runtime can degrade or renegotiate."""
 
 
+class LiveTalkingUnsupportedAvatar(RuntimeError):
+    """Worker rejected an avatar_id as unsupported or incomplete."""
+
+
+_UNSUPPORTED_AVATAR_MARKER = "unsupported or incomplete avatar"
+
+
+def is_unsupported_avatar_error(exc: BaseException) -> bool:
+    """Return True when an exception indicates the Worker does not support the requested avatar."""
+    if isinstance(exc, LiveTalkingUnsupportedAvatar):
+        return True
+    if _UNSUPPORTED_AVATAR_MARKER in str(exc).lower():
+        return True
+    if isinstance(exc, httpx.HTTPStatusError) and exc.response is not None:
+        try:
+            return _UNSUPPORTED_AVATAR_MARKER in (exc.response.text or "").lower()
+        except Exception:
+            return False
+    return False
+
+
+async def _fetch_worker_avatar_ids(client: httpx.AsyncClient, base_url: str) -> list[str]:
+    resp = await client.get(f"{base_url.rstrip('/')}/api/avatars", timeout=3.0)
+    resp.raise_for_status()
+    payload = resp.json()
+    _require_worker_ok(payload, "/api/avatars")
+    data = payload.get("data") if isinstance(payload, dict) else {}
+    items = data.get("avatars") if isinstance(data, dict) else []
+    ids: list[str] = []
+    for item in items if isinstance(items, list) else []:
+        aid = str(item.get("avatar_id") if isinstance(item, dict) else item or "").strip()
+        if aid and aid not in ids:
+            ids.append(aid)
+    return ids
+
+
 def pack_pcm_v1_frame(seq: int, pcm_20ms: bytes) -> bytes:
     """Pack a PCM v1 binary WebSocket packet: big-endian uint32 seq + 20 ms PCM16LE frame."""
     if seq < 0 or seq > 0xFFFFFFFF:
@@ -64,7 +113,7 @@ def _require_worker_ok(payload: dict[str, Any], path: str) -> None:
         raise RuntimeError(f"LiveTalking {path} returned code={payload.get('code')}: {msg}")
 
 
-class LiveTalkingSession:
+class LiveTalkingSession(BaseLipSyncSession):
     """Client session bound to a single LiveTalking GPU worker lease."""
 
     def __init__(
@@ -80,11 +129,16 @@ class LiveTalkingSession:
         client: httpx.AsyncClient,
         connect_pcm=ws_connect,
         pcm_drain_timeout: float = DEFAULT_PCM_DRAIN_TIMEOUT_SECONDS,
+        available_avatars: list[str] | None = None,
     ) -> None:
         self.session_id = session_id
         self.worker_session_id = worker_session_id
         self.base_url = base_url.rstrip("/")
         self.current_avatar_id = avatar_id
+        self.resolved_avatar = avatar_id
+        self.available_avatars: list[str] | None = (
+            list(available_avatars) if available_avatars is not None else None
+        )
         self.backend = backend
         self.pcm_version = pcm_version
         self.answer_sdp = answer_sdp
@@ -136,8 +190,8 @@ class LiveTalkingSession:
             await ws.send(
                 json.dumps({"type": "pcm.cancel", "turn_id": turn_id, "stream_id": stream_id})
             )
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Ignored error during cleanup/optional op: %s", exc)
         self._pending_drain = None
 
     async def _wait_for_pcm_drain(self, ws: ClientConnection) -> None:
@@ -295,6 +349,10 @@ class LiveTalkingSession:
                 self._turn_submitted_samples = 0
                 self._turn_consumed_samples = 0
 
+    async def list_avatars(self) -> list[str]:
+        """Fetch available avatar IDs from Worker `/api/avatars`."""
+        return await _fetch_worker_avatar_ids(self._client, self.base_url)
+
     async def set_avatar(
         self,
         avatar_id: str,
@@ -309,6 +367,15 @@ class LiveTalkingSession:
                 if seq < self._avatar_seq:
                     return
                 self._avatar_seq = seq
+            if self.available_avatars is not None and avatar_id not in self.available_avatars:
+                fallback = (
+                    self.resolved_avatar
+                    if self.resolved_avatar in self.available_avatars
+                    else (self.available_avatars[0] if self.available_avatars else self.current_avatar_id)
+                )
+                if not self.available_avatars or fallback == self.current_avatar_id:
+                    return
+                avatar_id = fallback
             resp = await self._client.post(
                 f"{self.base_url}/set_avatar",
                 json={
@@ -318,12 +385,17 @@ class LiveTalkingSession:
                 },
                 timeout=WORKER_AVATAR_TIMEOUT_SECONDS,
             )
+            if resp.status_code >= 400 and _UNSUPPORTED_AVATAR_MARKER in (resp.text or "").lower():
+                raise LiveTalkingUnsupportedAvatar(resp.text[:240] or f"Unsupported avatar: {avatar_id}")
             resp.raise_for_status()
             try:
                 _require_worker_ok(resp.json(), "/set_avatar")
             except RuntimeError as exc:
-                if "session not found" in str(exc).lower():
+                msg_low = str(exc).lower()
+                if "session not found" in msg_low:
                     raise LiveTalkingSessionGone(str(exc)) from exc
+                if _UNSUPPORTED_AVATAR_MARKER in msg_low:
+                    raise LiveTalkingUnsupportedAvatar(str(exc)) from exc
                 raise
             self.current_avatar_id = avatar_id
 
@@ -347,8 +419,8 @@ class LiveTalkingSession:
                             }
                         )
                     )
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.debug("Ignored error during cleanup/optional op: %s", exc)
             self._active_turn_id = None
             self._active_stream_id = None
             self._pending_drain = None
@@ -375,8 +447,8 @@ class LiveTalkingSession:
         if self._pcm_ws is not None:
             try:
                 await self._pcm_ws.close()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Ignored error during cleanup/optional op: %s", exc)
             self._pcm_ws = None
         async with self._lock:
             try:
@@ -391,8 +463,49 @@ class LiveTalkingSession:
                 await self._client.aclose()
 
 
-class LiveTalkingLipSyncProvider:
+class LiveTalkingLipSyncProvider(BaseLipSyncProvider):
     """Creates WebRTC + PCM v1 sessions against a LiveTalking GPU worker."""
+
+    provider_id = "livetalking"
+    display_name = "LiveTalking GPU Worker"
+    display_name_en = "LiveTalking GPU Worker"
+    protocol = "webrtc-pcm-v1"
+    mode = "local"
+    badge = "GPU 推流"
+    badge_en = "GPU Stream"
+    description = "通过 LiveTalking Worker 驱动 MuseTalk 1.5 / QuickTalk / Wav2Lip 实时口型推流。"
+    description_en = "Drive MuseTalk 1.5 / QuickTalk / Wav2Lip real-time lip-sync via LiveTalking worker."
+    config_schema = (
+        ConfigField(
+            key="base_url",
+            label="Worker 服务地址",
+            label_en="Worker Base URL",
+            field_type="url",
+            default="http://127.0.0.1:8010",
+            required=True,
+            placeholder="http://127.0.0.1:8010",
+        ),
+        ConfigField(
+            key="backend",
+            label="渲染引擎",
+            label_en="Backend Model",
+            field_type="select",
+            default="musetalk-1.5",
+            options=(
+                {"value": "musetalk-1.5", "label": "MuseTalk 1.5（推荐 · 可商用）"},
+                {"value": "quicktalk", "label": "QuickTalk（非商用研究 · 需 ENABLE_QUICKTALK=1）"},
+                {"value": "wav2lip-256", "label": "Wav2Lip 256（LRS2 非商用研究）"},
+                {"value": "wav2lip-384", "label": "Wav2Lip 384（LRS2 非商用研究）"},
+            ),
+        ),
+        ConfigField(
+            key="pcm_v1_enabled",
+            label="启用 PCM v1 音频通道",
+            label_en="Enable PCM v1 Stream",
+            field_type="boolean",
+            default=True,
+        ),
+    )
 
     def __init__(
         self,
@@ -412,6 +525,53 @@ class LiveTalkingLipSyncProvider:
         self.connect_pcm = connect_pcm
         self.offer_timeout = offer_timeout
         self.pcm_drain_timeout = pcm_drain_timeout
+
+    @classmethod
+    def from_params(
+        cls,
+        params: dict[str, Any] | None,
+        *,
+        api_key: str = "",
+        api_key_env: str = "",
+        config: Any = None,
+    ) -> LiveTalkingLipSyncProvider:
+        p = params or {}
+        default_backend = config.lipsync.backend if config is not None else "musetalk-1.5"
+        return cls(
+            base_url=str(p.get("base_url") or "http://127.0.0.1:8010"),
+            backend=str(p.get("backend") or default_backend),
+            pcm_v1_enabled=coerce_bool(p.get("pcm_v1_enabled"), True),
+        )
+
+    async def probe(self) -> ProbeResult:
+        started = time.monotonic()
+        try:
+            url = validate_http_url(self.base_url)
+        except ValueError as exc:
+            return ProbeResult(ok=False, message=str(exc))
+        try:
+            async with httpx.AsyncClient(
+                timeout=3.0,
+                transport=self.transport,
+                trust_env=should_trust_env(url),
+            ) as client:
+                resp = await client.get(f"{url}/health")
+            latency = (time.monotonic() - started) * 1000.0
+            if resp.status_code < 400:
+                return ProbeResult(ok=True, message=f"Worker 在线 (HTTP {resp.status_code})", latency_ms=latency)
+            return ProbeResult(ok=False, message=f"Worker 返回 HTTP {resp.status_code}", latency_ms=latency)
+        except Exception as exc:
+            return ProbeResult(ok=False, message=f"Worker 不可达：{exc}", latency_ms=(time.monotonic() - started) * 1000.0)
+
+    async def list_avatars(self) -> list[str]:
+        """Fetch available avatar IDs from Worker `/api/avatars`."""
+        url = validate_http_url(self.base_url)
+        async with httpx.AsyncClient(
+            timeout=3.0,
+            transport=self.transport,
+            trust_env=should_trust_env(url),
+        ) as client:
+            return await _fetch_worker_avatar_ids(client, url)
 
     async def open_session(
         self,
@@ -469,6 +629,7 @@ class LiveTalkingLipSyncProvider:
                 client=client,
                 connect_pcm=self.connect_pcm,
                 pcm_drain_timeout=self.pcm_drain_timeout,
+                available_avatars=kwargs.get("available_avatars"),
             )
         except Exception as exc:
             await client.aclose()

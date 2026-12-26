@@ -130,7 +130,9 @@ async def list_avatars(request):
             continue
         try:
             model = detect_model(folder.name)
-        except ValueError:
+        except ValueError as exc:
+            if folder.is_symlink() or "escapes" in str(exc):
+                logger.warning("Skipping avatar '%s': %s", folder.name, exc)
             continue
         avatars.append(
             {
@@ -159,6 +161,7 @@ async def close_session(request):
 
 def setup_routes(app):
     """Register all minimal TalkAlive LiveTalking worker routes."""
+    from server.bake_routes import setup_bake_routes
     from server.pcm_stream import pcm_stream
 
     app.router.add_get("/health", health)
@@ -168,3 +171,4 @@ def setup_routes(app):
     app.router.add_post("/is_speaking", is_speaking)
     app.router.add_get("/api/avatars", list_avatars)
     app.router.add_post("/api/close_session", close_session)
+    setup_bake_routes(app)

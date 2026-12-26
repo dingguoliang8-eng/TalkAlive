@@ -36,12 +36,12 @@ Replace `<photo path>`, `<character_id>`, and `<chosen route>`, then send to you
 Please follow skills/avatar-pack/SKILL.md strictly to turn ./my_photo.png into a TalkAlive-ready 9-state avatar pack (character_id: my_avatar).
 
 Requirements:
-1. Run `avatar-pack doctor`, then execute Step 0.0 (Agent Visual Hard Intake Gate, optionally aided by `avatar-pack precheck ./my_photo.png --mode source`) and give an explicit `PASS_DIRECT` / `PASS_FOR_STEP0` / `REJECT` verdict; stop immediately with retake advice if any hard defect is present.
-   - Once cleared, confirm my 3 Step 0 choices (source `upload`/`generate`, framing `full_body` golden ratio / `half_body`, custom `background_image` / default gradient studio backdrop), run `avatar-pack anchor-prompt`, pass `precheck`, and show me the anchor for facial likeness confirmation before generating 9-state videos.
-2. Use [Verified Recommended Route: my local ./input_videos directory generated with Google Omni 1.2 Flash / or the Open Model-Agnostic Route via local_import or http_template with my chosen open-source or commercial video model] to generate or import all 9 states, including a real dynamic breathing `idle` clip (never fall back to `synth_idle_fallback`).
+1. Run `avatar-pack doctor`, then execute the Agent Visual Hard Intake Gate (optionally aided by `avatar-pack precheck ./my_photo.png --mode source`) and give an explicit `PASS_DIRECT` / `PASS_FOR_STEP0` / `REJECT` verdict; stop immediately with retake advice if any hard defect is present.
+   - Once cleared, confirm my 3 Step 0 choices (source `upload`/`generate`/`cast`, framing `full_body` 4%/92%/4% / `three_quarter` / `half_body`, background preset `hologram_pure_black` / `hologram_dark` / `studio_light` / `studio_white` / `green_screen` chroma-key or custom `background_image`), run `avatar-pack anchor-prompt`, pass `precheck` (plus green-screen corner uniformity check when applicable), and show me the anchor for facial likeness confirmation before generating multi-state videos.
+2. Use [Recommended Route 1: Google Flow / Gemini (`google_gflow` / `google_gemini`), or Recommended Route 2: Aliyun DashScope Wan2.7 suite (`aliyun_dashscope`), or the Open Model-Agnostic Route via `local_import` / `http_template`] to generate or import all states, including a real dynamic breathing `idle` clip (never fall back to static idle synthesis).
 3. Run `avatar-pack build` for BT.709 normalization, seamlock, deterministic ffprobe/splice verification, and 25fps adapter export.
 4. Visually review `anchors/common_anchor.png`, `qa/splice_verify.mp4`, and per-state clips (check identity sharpness, closed lips with zero teeth, bare wrists with zero watches/jewelry, and clean transitions). Re-roll any flagged state and run `avatar-pack rebuild --only-states <state>`.
-5. Once all 9 states pass, run `avatar-pack verify-adapter` and `avatar-pack bake --dry-run`, then summarize the output directory and the exact commands to mount it in TalkAlive.
+5. Once all states pass, run `avatar-pack verify-adapter` and `avatar-pack bake --dry-run`, then summarize the output directory and the exact commands to mount it in TalkAlive.
 ```
 
 ---
@@ -70,19 +70,22 @@ Before generating 9-state videos, lock one compliant **9:16 vertical portrait an
    - **Direct upload (`upload`)**: Supply an already-compliant 9:16 portrait via `provider.anchor_image` and run `avatar-pack precheck ./anchor.png --mode anchor`.
    - **Generate polished anchor from raw photo (`generate`)**: Fixed templates strictly enforce **Priority 1: Authentic Identity & Bone-Structure Fidelity** (zero face-swap, zero generic influencer face, zero plastic beauty-filter smoothing or age change) + **Priority 2: Commercial Studio On-Camera Polish** (softbox key light, subtle eye catchlights, gentle hair rim light, healthy natural radiance preserving real skin texture and pores, tamed flyaways, crisp collar/fabric, upright relaxed posture, warm closed-lip slight smile).
    - Default `auto`: routes to `upload` when `provider.anchor_image` is set, otherwise `generate`.
-2. **Framing Ratio (`framing: full_body | half_body`)**:
-   - **Full-Body (`full_body` · Official Female Host Golden Ratio)**: 9:16 `1080×1920`, standing figure fills **`91%–93%`** of frame height, **`~5%`** top headroom (no excess empty wall shrinking the subject), both shoes completely planted on the floor with **`~4%–5%`** footroom + natural ground-contact shadows and subtle floor-horizon transition, native face height **`~185–200 px`** (`>= 95 px` when scaled to `540×960`).
-   - **Half-Body (`half_body` · Waist / Mid-Chest Up)**: 9:16 `1080×1920`, centered upper-body framing with **`~10%–12%`** top headroom, full shoulders and upper-arm/hand gesture zone inside the frame, native face width **`>= 384 px`** (ideal `>= 512 px`).
-3. **Background Choice (`background_image` or default studio)**:
+2. **Framing Ratio (`framing: full_body | three_quarter | half_body`)**:
+   - **Full-Body (`full_body` · Default `4% / 92% / 4%` Ratio)**: 9:16 `1080×1920`, standing figure defaults to **`4% / 92% / 4%`** (top headroom `4%` / head-to-sole fill `92%` / bottom footroom `4%`; compact range `92%–94%` fill with `3%–5%` top/bottom margins; customizable via `framing_ratios` and aligned deterministically by `normalize_fullbody_framing()`), both shoes completely planted, native face height **`~190–210 px`** (`>= 95 px` when scaled to `540×960`).
+   - **Three-Quarter (`three_quarter` · Mid-Thigh / Above-Knee Up)**: 9:16 `1080×1920`, centered eye-level framing with **`~7%–9%`** top headroom, both shoulders, arms, and both hands fully inside the frame without cropping fingers at the bottom edge, and native face width **`>= 384 px`** (ideal `>= 512 px`) — balancing expressive hand gestures with crisp mouth pixels.
+   - **Half-Body (`half_body` · Waist / Mid-Chest Up)**: 9:16 `1080×1920`, centered upper-body framing with **`~7%–10%`** top headroom (~`10%` for DashScope chest-to-waist framing), full shoulders and gesture zone inside the frame, native face width **`>= 384 px`** (ideal `>= 512 px`).
+3. **Background Choice (`background_preset` or custom `background_image`)**:
+   - **Chroma-Key Green Screen (`green_screen`)**: Evenly lit uniform matte chroma-key green screen `#00FF00` backdrop (zero wrinkles, zero vignette, zero horizon line, zero glare or hard floor shadows), paired with restrained warm-neutral rim separation to prevent green spill (strictly avoid green/cyan garments and reflective accessories). Built-in non-blocking corner uniformity QC (`check_green_screen_corners`) checks all 4 corners (`G - max(R, B) >= 80`, spread `<= 25`, emitting `WARN` if uneven). Once imported into TalkAlive Studio, use the **WebGL2 Real-Time Chroma-Key Workbench** to swap backgrounds live.
+   - **Built-in Studio & Hologram Presets**: `hologram_pure_black` (`#000000` transparent hologram screens), `hologram_dark` (dark-studio radial backdrop), `studio_light` (soft blue-gray to neutral-gray gradient studio), and `studio_white` (clean pure-white commercial studio).
    - **Custom background (`background_image`, backward-compatible with `stage_background`)**: Reference order `[source_photo, background_image]` with `custom_background_prompt` — strictly preserves authentic facial identity and outfit with studio on-camera polish while naturally integrating into your background with locked camera perspective and cohesive ambient lighting (no harsh cutout or sticker look).
-   - **Skill default studio backdrop (omit background image)**: Uses `default_studio_prompt` — upscale static soft-lit light blue-gray to neutral-gray gradient studio backdrop with delicate bokeh depth (no flat ID-photo white wall).
 
 ```bash
 # 1. Emit deterministic Step 0 routing, framing_spec, reference order, and fixed prompts
 avatar-pack anchor-prompt --source-photo ./raw_photo.jpg --framing full_body
+avatar-pack anchor-prompt --source-photo ./raw_photo.jpg --framing three_quarter --background-preset green_screen --json
 avatar-pack anchor-prompt --source-photo ./raw_photo.jpg --framing half_body --background-image ./my_bg.png --json
 
-# 2. Precheck the generated (or uploaded) anchor and confirm facial likeness before 9-state video generation
+# 2. Precheck the generated (or uploaded) anchor and confirm facial likeness before video generation
 avatar-pack precheck ./anchor.png --mode anchor
 ```
 
@@ -122,37 +125,42 @@ avatar-pack precheck ./my_photo.png --mode photo
 
 ---
 
-### Step 3: Generate All 9 States (Must Include Real Dynamic `idle`)
+### Step 3: Generate Multi-State Clips (Dual Recommended Routes + Open Extension, Real Dynamic `idle` Required)
 
-The 9 standard states are:
+Both standard 9-state (showroom) and 8-state (livestream) packs center on a real animated breathing idle:
 - **Core idle**: `idle` (**must be a real animated breathing/blinking video**, do not omit)
-- **8 action states**: `welcome`, `thinking`, `explain_base`, `explain_left`, `explain_right`, `explain`, `happy`, `nod`
+- **Action states**: `welcome`, `thinking`, `explain_base`, `explain_left`, `explain_right`, `explain`, `happy`, `nod` (supports both `avatar_style: realistic` with `closed_lips` and `stylized_3d` with zero-GPU-bake `animated_talk`)
 
-Prompt constraints (closed lips, bare wrists, direct gaze, return-to-anchor) are built into `skills/avatar-pack/avatar_pack/resources/prompts_9states.json`. Choose one of the two routes below:
+Prompt constraints live in `skills/avatar-pack/avatar_pack/resources/prompts_9states.json` and `prompts.py` — including **deduplicated negatives**, **unified screen-coordinate single-arm gestures (`explain_left`/`explain_right`, never `hflip`)**, **DashScope awake-eyes lock**, **subjectless prompt skeletons** (to avoid prominent-people filter blocks), and **`welcome` head-lock + subtle 1 cm level `nod`**. Choose your generation route:
 
-#### Route 1 (Verified & Recommended): `Google Omni 1.2 Flash`
+#### Recommended Route 1 (Verified End-to-End): `Google Flow / Gemini` (`google_gflow` / `google_gemini`)
 
-TalkAlive's built-in official female 9-state Demo (`assets/demo-avatar/`) was produced and visually verified end to end with **Google Omni 1.2 Flash** — currently the **only verified recommended generation route**:
+Used to produce TalkAlive's built-in showroom female/male hosts (`demo-avatar`, `demo-avatar-male`), desk livestream host (`demo-avatar-gflow-livestream`), and 3D sample (`demo-avatar-3d`):
 
-1. In **Google Flow** (Frames start/end mode, or Vertex AI), set the **same compliant `anchor.png` as both Start Frame and End Frame**, choose **`4s` / `9:16`**, and disable audio generation;
-2. Generate all 9 silent clips (including real dynamic `idle`), save them as `demo_idle.mp4`, `demo_welcome.mp4`, `demo_thinking.mp4`, `demo_explain_base.mp4`, `demo_explain_left.mp4`, `demo_explain_right.mp4`, `demo_explain.mp4`, `demo_happy.mp4`, `demo_nod.mp4` (or `<state>.mp4` without prefix) alongside `anchor.png` in `./input_videos/`;
-3. Copy and edit [`skills/avatar-pack/examples/project.local_import.yaml`](../skills/avatar-pack/examples/project.local_import.yaml) (pre-configured for `1080×1920 / 96f @ 24fps` and `use_imported_idle: true`):
+1. Use `google_gflow` (`nano3` + `omni-1.2-flash`, personal subscription CLI adapter) or `google_gemini` (`gemini-nano-banana-3` + `gemini-omni-1.2-flash`, `GEMINI_API_KEY`), locking the **same compliant `anchor.png` as both Start Frame and End Frame** to generate `4s / 9:16` silent clips (including real dynamic `idle`);
+2. If exporting manually from Google Flow, save clips as `demo_<state>.mp4` (or `<state>.mp4`) alongside `anchor.png` in `./input_videos/` and pack via [`skills/avatar-pack/examples/project.local_import.yaml`](../skills/avatar-pack/examples/project.local_import.yaml) (`1080×1920 / 96f @ 24fps`, `use_imported_idle: true`):
 
 ```bash
 cp skills/avatar-pack/examples/project.local_import.yaml ./my_avatar.yaml
-# Edit character_id, source_photo, and provider.import_dir as needed
+# Or start from CLI presets: examples/project.google_gflow.yaml / examples/project.google_gemini.yaml
 ```
 
-#### Route 2 (Open Model-Agnostic Extension): Plug In Any Open-Source or Commercial Video Model
+#### Recommended Route 2 (Verified End-to-End): `Aliyun DashScope Wan2.7 Suite` (`aliyun_dashscope`)
 
-`skills/avatar-pack` is a **model-agnostic 9-state foundation pack** with zero model lock-in. Beyond the verified `Google Omni 1.2 Flash` route, you can freely benchmark any open-source or commercial video model while reusing the same 9-state prompts, seam locking, deterministic QA gates, and visual-Agent review loop:
-- **Zero-code `local_import`**: Generate 9 start/end-locked silent portrait clips on any platform, local GPU workflow, or ComfyUI and pack them with [`examples/project.local_import.yaml`](../skills/avatar-pack/examples/project.local_import.yaml);
+Direct API workflow (`DASHSCOPE_API_KEY`) behind TalkAlive's built-in white-suit showroom 9-state pack (`demo-avatar-qwen-showroom`) and beauty livestream 8-state pack (`demo-avatar-qwen-livestream`):
+
+1. **Step 0 Anchor**: Defaults to `wan2.7-image-pro` 2K async Plan B 2-Ref strict role isolation (switchable to `qwen-image-3.0-pro`), backed by `state/jobs.json` crash-safe resumption without double-billing;
+2. **Step 1 Start/End-Locked Video**: Defaults to `wan2.7-i2v` (`4s / 1080P`) with built-in **awake-eyes lock**, positive Chinese closed-lip templates, and automatic **`[3:-1]` start/end brightness-jump edge trimming** during `build` / `rebuild`;
+3. Copy [`skills/avatar-pack/examples/project.aliyun_dashscope.yaml`](../skills/avatar-pack/examples/project.aliyun_dashscope.yaml) (supports `full_body` / `three_quarter` / `half_body` and all background presets including `green_screen`) for dry-run and generation.
+
+#### Open Model-Agnostic Extension: Plug In Any Open-Source or Commercial Video Model
+
+`skills/avatar-pack` has zero model lock-in. Beyond the two verified routes above, you can freely benchmark any open-source or commercial video model while reusing the same prompts, seam locking, deterministic QA gates, and visual-Agent review loop:
+- **Zero-code `local_import`**: Generate start/end-locked silent portrait clips on any platform, local GPU workflow, or ComfyUI and pack them with [`examples/project.local_import.yaml`](../skills/avatar-pack/examples/project.local_import.yaml);
 - **Generic `http_template` gateway**: Point [`examples/project.http_template.yaml`](../skills/avatar-pack/examples/project.http_template.yaml) at any external HTTP JSON endpoint (`endpoint_url`, `api_key_env`, request payload);
-- **Custom Python Provider (`VideoGenProvider`)**: Implement the standard Protocol to reuse the entire build, verification, adapter, and bake pipeline.
+- **Custom Python Provider (`VideoGenProvider`)**: Implement the standard Protocol to reuse the entire build, verification, adapter, and bake pipeline (including experimental `Wan2.1-VACE-14B` and `MiniMax-H3` references).
 
-> See the experimental & community-extensible model matrix (pending final visual verification) and license boundaries in [`skills/avatar-pack/SKILL.md`](../skills/avatar-pack/SKILL.md) and [`skills/avatar-pack/README.md`](../skills/avatar-pack/README.md).
-
-> 🔜 **Coming Next Release**: Visually verified **stable open-source + commercial multi-model `avatar-pack` Skill presets** (covering both local open-source models and mainstream commercial cloud APIs for reliable 1-photo out-of-the-box generation; individual models will ship as verified presets only after final on-device visual sign-off).
+> See the full model matrix, preset options, and license boundaries in [`skills/avatar-pack/SKILL.md`](../skills/avatar-pack/SKILL.md) and [`skills/avatar-pack/README.md`](../skills/avatar-pack/README.md) (for non-commercial `QuickTalk` baking, prefer SCRFD `det_10g` 5-point landmarks to keep mouth alignment stable on nodding frames).
 
 ---
 
@@ -189,15 +197,20 @@ avatar-pack verify-adapter --pack-dir ./dist/my_avatar_v1 --avatar-id my_avatar 
 
 Pick the mounting path that matches your hardware:
 
-#### Option 5A: Zero-GPU Web Mock Preview (Instant Laptop Evaluation)
+#### Option 5A: Zero-GPU Web Mock Preview & Direct Studio Import (Instant Laptop Evaluation)
 
-> **Built-in Dual Official Sample Packs**: This repository now ships **two royalty-free 9-state official sample packs** — the default female anchor [`assets/demo-avatar/`](../assets/demo-avatar/manifest.json) and the male anchor [`assets/demo-avatar-male/`](../assets/demo-avatar-male/manifest.json) (2.01 MB, with real dynamic `idle`), reproduced end-to-end with this `avatar-pack` Skill for direct side-by-side comparison or drop-in replacement.
+> **6 Built-in Royalty-Free Official Sample Packs**: This repository ships **6 complete sample packs** (each with `manifest.json`, `SHA256SUMS`, and `5` narrated `showcase/*.mp4` clips):
+> 1. [`assets/demo-avatar/`](../assets/demo-avatar/manifest.json) (Showroom Hostess · `realistic` / `closed_lips` / 25fps / **9 states**)
+> 2. [`assets/demo-avatar-male/`](../assets/demo-avatar-male/manifest.json) (Showroom Host · `realistic` / `closed_lips` / 25fps / **9 states**)
+> 3. [`assets/demo-avatar-3d/`](../assets/demo-avatar-3d/manifest.json) (Stylized 3D Host · `stylized_3d` / `animated_talk` / 25fps / **9 states**, zero-GPU-bake)
+> 4. [`assets/demo-avatar-gflow-livestream/`](../assets/demo-avatar-gflow-livestream/manifest.json) (Warm Studio Livestream Host · `realistic` / `closed_lips` / 25fps / **8 states**)
+> 5. [`assets/demo-avatar-qwen-showroom/`](../assets/demo-avatar-qwen-showroom/manifest.json) (White-Suit Presenter · `realistic` / `closed_lips` / 25fps / **9 states**)
+> 6. [`assets/demo-avatar-qwen-livestream/`](../assets/demo-avatar-qwen-livestream/manifest.json) (Beauty Livestream Host · `realistic` / `closed_lips` / 25fps / **8 states**)
 
-To preview your 9-state avatar immediately with `LIPSYNC_BACKEND=mock`:
+To preview your custom avatar immediately with `LIPSYNC_BACKEND=mock`:
 
-1. Back up `assets/demo-avatar/` (optional);
-2. Copy the 9 `25fps` MP4 clips from `./dist/my_avatar_v1/adapters/livetalking/clips_25fps/` into `assets/demo-avatar/` (update `states.<state>.video` in `assets/demo-avatar/manifest.json` if your `character_id` is not `demo`, or name them `demo_<state>.mp4`);
-3. Launch `./scripts/quickstart.sh` (Windows: `.\scripts\quickstart.bat`), open `http://localhost:8000`, and click **Rehearsal** to see your custom 9-state avatar in action.
+1. **Recommended**: Launch `./scripts/quickstart.sh` (Windows: `.\scripts\quickstart.bat`), open `http://127.0.0.1:8000/admin#avatars`, and click **Import Pack** to upload your `.zip` pack directly (if generated with `green_screen`, open the **WebGL2 Real-Time Chroma-Key Workbench** to swap backgrounds live);
+2. **Or drop-in local swap**: Back up `assets/demo-avatar/` (optional), copy the `25fps` MP4 clips from `./dist/my_avatar_v1/adapters/livetalking/clips_25fps/` into `assets/demo-avatar/` (aligning `manifest.json`), and preview at `http://localhost:8000`.
 
 #### Option 5B: NVIDIA GPU Production Baking & Mounting (MuseTalk 1.5 25fps Live Lip-Sync)
 

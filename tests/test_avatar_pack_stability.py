@@ -391,8 +391,16 @@ def test_prompts_wrist_spin_and_3d_mouth_restraint_and_skill_rules():
         pos_en, neg_en = compile_video_prompt(prompts, state, provider_kind="google_gflow")
         combined_en = f"{pos_en}\n{neg_en}".lower()
         assert "wrist spinning" in combined_en and "palm-flipping" in combined_en
-        pos_zh, _ = compile_video_prompt(prompts, state, provider_kind="aliyun_dashscope")
-        assert "禁止转手腕" in pos_zh or "转手腕" in pos_zh
+        pos_zh, neg_zh = compile_video_prompt(prompts, state, provider_kind="aliyun_dashscope")
+        assert "禁止转手腕" not in pos_zh
+        assert "转手腕" in neg_zh
+        assert "面部下半区保持静止" not in pos_zh
+        assert "眼镜" not in pos_zh
+    idle_zh, idle_neg_zh = compile_video_prompt(prompts, "idle", provider_kind="aliyun_dashscope")
+    assert "呼吸" in idle_zh and "目光平和直视镜头" in idle_zh and "双眼清醒睁开" in idle_zh
+    assert "闭眼" in idle_neg_zh and "困倦眼" in idle_neg_zh and "closed eyes" in idle_neg_zh.lower()
+    assert "约2秒" not in idle_zh and "快速轻眨眼一次" not in idle_zh and "3.40s" not in idle_zh
+    assert "完全静止保持" not in idle_zh
 
     showroom = load_scene_preset("showroom_presenter")
     assert "转手腕" in showroom["negative_prompt"]
@@ -409,6 +417,55 @@ def test_prompts_wrist_spin_and_3d_mouth_restraint_and_skill_rules():
     )
     assert "o-mouth" in f"{pos_3d_en}\n{neg_3d_en}".lower()
     assert "hold completely still" not in pos_3d_en.lower()
+
+    # google_gflow battle-tested prompt invariants (subject-less, steady welcome, micro-nod, screen-side arms, standing/seated safe)
+    for st in ("idle", "welcome", "nod", "explain_left", "explain_right"):
+        p_g, _ = compile_video_prompt(prompts, st, provider_kind="google_gflow")
+        assert "The subject" not in p_g
+        assert "Stays wide awake" in p_g
+        assert "stays down" not in p_g.lower()
+        assert len(p_g) <= 800
+    p_welcome, neg_welcome = compile_video_prompt(prompts, "welcome", provider_kind="google_gflow")
+    assert "zero nodding and zero bowing" in p_welcome.lower()
+    assert "head nod" not in p_welcome.lower() and "character's right hand" not in p_welcome.lower()
+    assert "arm on the left side of the image" in p_welcome.lower()
+    assert "no talking" not in neg_welcome.lower()
+    p_nod, _ = compile_video_prompt(prompts, "nod", provider_kind="google_gflow")
+    assert "zero smile" in p_nod.lower() and "1 centimeter" in p_nod.lower() and "no downward head tilt" in p_nod.lower()
+    assert "starting position" in p_nod.lower()
+    p_left, neg_left = compile_video_prompt(prompts, "explain_left", provider_kind="google_gflow")
+    p_right, neg_right = compile_video_prompt(prompts, "explain_right", provider_kind="google_gflow")
+    assert "arm on the left side of the image" in p_left.lower() and "without turning the head" in p_left.lower()
+    assert "arm on the right side of the image" in p_right.lower() and "without turning the head" in p_right.lower()
+    assert "starting position" in p_left.lower() and "starting position" in p_right.lower()
+    assert "|yaw|" not in neg_left.lower() and "|yaw|" not in neg_right.lower()
+    assert "no wrist spinning" not in neg_en.lower()
+
+    # aliyun_dashscope parity for steady welcome, screen-side arms, upright micro-nod & clean deduped neg
+    p_welcome_zh, neg_welcome_zh = compile_video_prompt(prompts, "welcome", provider_kind="aliyun_dashscope")
+    assert "不点头不鞠躬" in p_welcome_zh and "画面左侧手臂" in p_welcome_zh and "人物右手" not in p_welcome_zh
+    p_left_zh, neg_left_zh = compile_video_prompt(prompts, "explain_left", provider_kind="aliyun_dashscope")
+    p_right_zh, neg_right_zh = compile_video_prompt(prompts, "explain_right", provider_kind="aliyun_dashscope")
+    assert "画面左侧手臂" in p_left_zh and "人物自身右臂" not in p_left_zh
+    assert "画面右侧手臂" in p_right_zh and "人物自身左臂" not in p_right_zh
+    assert "|yaw|" not in neg_left_zh.lower() and "|yaw|" not in neg_right_zh.lower()
+    assert neg_welcome_zh.lower().count("open mouth") == 1
+    p_nod_zh, _ = compile_video_prompt(prompts, "nod", provider_kind="aliyun_dashscope")
+    assert "约1厘米" in p_nod_zh and "不低头" in p_nod_zh
+
+    # three_quarter framing preset support across prompts, dashscope_anchor, and ProjectSpec
+    from avatar_pack.dashscope_anchor import portrait_recipe
+    from avatar_pack.prompts import anchor_framing_spec, anchor_prompt
+    from avatar_pack.spec import ProjectSpec
+
+    tq_spec = anchor_framing_spec(prompts, "three_quarter")
+    assert tq_spec["framing"] == "three_quarter"
+    tq_prompt = anchor_prompt(prompts, framing="three_quarter")
+    assert "three-quarter" in tq_prompt.lower() and "mid-thigh" in tq_prompt.lower()
+    tq_recipe = portrait_recipe("three_quarter", "hologram_pure_black", "showroom")
+    assert "七分身" in tq_recipe["positive_prompt"]
+    ps_tq = ProjectSpec(character_id="demo_tq", framing="three_quarter")
+    assert ps_tq.framing == "three_quarter"
 
     pos_3d_zh, neg_3d_zh = compile_video_prompt(
         prompts, "explain", provider_kind="aliyun_dashscope", avatar_style="stylized_3d", lip_mode="animated_talk"
@@ -561,3 +618,124 @@ def test_normalize_fullbody_framing_fallback_and_validation(tmp_path):
     # Ratios not summing to 1.0 are rejected.
     with pytest.raises(InputError):
         normalize_fullbody_framing(blank, out, headroom_ratio=0.1, target_fill_ratio=0.92, footroom_ratio=0.1)
+
+
+def test_cast_end_to_end_candidates_showroom_explain_and_seam_lock_frames(tmp_path, monkeypatch):
+    from click.testing import CliRunner
+
+    from avatar_pack.cli import main
+    from avatar_pack.dashscope_anchor import generation_parameters
+    from avatar_pack.pipeline import Pipeline
+    from avatar_pack.prompts import build_anchor_prompt_plan, demo_casting_prompt
+    from avatar_pack.scene_pack import validate_scene_pack
+    from avatar_pack.scenes import SCENES_ROOT, list_scene_presets, scene_state_order
+    from avatar_pack.spec import ProjectSpec
+
+    # 1. wan2.7-image-pro zero-ref 9:16 outputs 1152*2048 while guided default stays 2K
+    assert generation_parameters("wan2.7-image-pro")["size"] == "2K"
+    assert generation_parameters("wan2.7-image-pro", width=1080, height=1920, zero_ref=True)["size"] == "1152*2048"
+
+    # 2. High-appeal non-celebrity demo_casting_presets & studio_white decoupled background
+    prompts = load_prompts()
+    f_cast = demo_casting_prompt(prompts, "showroom_female", background_preset="studio_white").lower()
+    m_cast = demo_casting_prompt(prompts, "showroom_male", background_preset="studio_light").lower()
+    assert "ivory cream" in f_cast and "bun" in f_cast and "distinct from any known celebrity" in f_cast
+    assert "pure-white" in f_cast and "#000000" not in f_cast
+    assert "slate blue-grey" in m_cast and "no tie" in m_cast and "distinct from any known celebrity" in m_cast
+    assert "#000000" not in m_cast
+
+    # 3. showroom_explain built-in 9-state no-thinking preset passes strict scene-pack/v1 validation
+    se_dir = SCENES_ROOT / "showroom_explain"
+    val = validate_scene_pack(se_dir)
+    assert val["ok"] is True and val["legacy"] is False and val["errors"] == [] and val["warnings"] == []
+    expected_states = [
+        "idle", "welcome", "explain_base_a", "explain_base_b", "explain_base_c",
+        "explain_left", "explain_right", "nod", "happy",
+    ]
+    assert scene_state_order("showroom_explain") == expected_states
+    assert "thinking" not in expected_states
+    assert any(p["id"] == "showroom_explain" and p["source"] == "builtin" for p in list_scene_presets())
+    se_prompts = load_prompts(scene_preset="showroom_explain")
+    for st in expected_states:
+        pg, _ = compile_video_prompt(se_prompts, st, provider_kind="google_gflow")
+        pz, _ = compile_video_prompt(se_prompts, st, provider_kind="aliyun_dashscope")
+        assert "The subject" not in pg and len(pg) <= 800
+        assert len(pz) <= 800
+
+    # 4. anchor-prompt CLI accepts --anchor-mode cast & --framing three_quarter
+    res = CliRunner().invoke(
+        main,
+        [
+            "anchor-prompt",
+            "--anchor-mode", "cast",
+            "--casting-archetype", "showroom_male",
+            "--framing", "three_quarter",
+            "--background-preset", "studio_light",
+            "--json",
+        ],
+    )
+    assert res.exit_code == 0, res.output
+    cli_plan = json.loads(res.output)
+    assert cli_plan["anchor_mode"] == "cast"
+    assert cli_plan["framing"] == "three_quarter"
+    assert cli_plan["reference_order"] == []
+    assert "slate blue-grey" in cli_plan["positive_prompt"].lower()
+
+    # 5. ProjectSpec cast mode (no source_photo required) + candidates=4 grid + seam_lock_frames + gflow 720p default
+    gflow_spec = ProjectSpec(
+        character_id="cast_demo",
+        anchor_mode="cast",
+        scene_preset="showroom_explain",
+        framing="full_body",
+        background_preset="hologram_pure_black",
+        casting_archetype="showroom_female",
+        seam_lock_frames=10,
+        output_root=tmp_path / "dist",
+        provider={"kind": "google_gflow"},
+    )
+    assert gflow_spec.resolved_anchor_mode == "cast"
+    assert gflow_spec.effective_video_provider_config.resolution == "720p"
+    assert gflow_spec.seam_lock_frames == 10
+
+    seen_refs = []
+
+    class FakeCastProvider:
+        name = "google_gflow"
+
+        def generate_image(self, prompt, refs, out_file, **kwargs):
+            seen_refs.append(list(refs))
+            out_file.parent.mkdir(parents=True, exist_ok=True)
+            canvas = np.zeros((1920, 1080, 3), dtype=np.uint8)
+            cv2.rectangle(canvas, (340, 100), (740, 1820), (200, 195, 185), -1)
+            cv2.imwrite(str(out_file), canvas)
+            return {"ok": True, "provider": self.name, "path": str(out_file)}
+
+    monkeypatch.setattr("avatar_pack.pipeline.create_provider", lambda spec, **kw: FakeCastProvider())
+    pipe = Pipeline(gflow_spec)
+    dry = pipe.stage_images(dry_run=True, candidates=4)
+    assert dry["status"] == "DRY_RUN" and dry["planned_image_calls"] == 4 and dry["anchor_mode"] == "cast"
+
+    cand_rep = pipe.stage_images(candidates=4)
+    assert cand_rep["status"] == "AWAITING_ANCHOR_REVIEW"
+    assert len(cand_rep["anchor_step0"]["candidates"]) == 4
+    assert Path(cand_rep["anchor_step0"]["candidate_grid"]).is_file()
+    assert all(r == [] for r in seen_refs)
+
+    # Single-anchor DashScope cast dry-run exposes size=1152*2048
+    ds_plan = build_anchor_prompt_plan(
+        prompts,
+        anchor_mode="cast",
+        framing="full_body",
+        background_preset="hologram_pure_black",
+        provider_kind="aliyun_dashscope",
+        image_model="wan2.7-image-pro",
+        width=1080,
+        height=1920,
+    )
+    assert ds_plan["generation_parameters"]["size"] == "1152*2048"
+
+    # CLI build/rebuild expose --seam-lock-frames
+    help_build = CliRunner().invoke(main, ["build", "--help"])
+    help_rebuild = CliRunner().invoke(main, ["rebuild", "--help"])
+    assert "--seam-lock-frames" in help_build.output
+    assert "--seam-lock-frames" in help_rebuild.output

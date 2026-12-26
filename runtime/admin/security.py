@@ -1,27 +1,21 @@
-"""TalkAlive Studio authentication, session, CSRF, and host safety helpers."""
+"""TalkAlive Studio host safety, single-token guard, device token, and origin helpers."""
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import hmac
 import ipaddress
+import os
 import secrets
 import time
-from collections import defaultdict, deque
+from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlsplit
 
 from fastapi.responses import JSONResponse
 
-SESSION_COOKIE_NAME = "talkalive_session"
-CSRF_HEADER_NAME = "X-CSRF-Token"
-
-_SCRYPT_N = 16384
-_SCRYPT_R = 8
-_SCRYPT_P = 1
-_SCRYPT_DKLEN = 32
-_SCRYPT_SALT_LEN = 16
+ADMIN_TOKEN_COOKIE_NAME = "talkalive_admin_token"
+ADMIN_TOKEN_HEADER_NAME = "X-Admin-Token"
 
 _LOOPBACK_NAMES = {"localhost", "testclient"}
 
@@ -44,69 +38,24 @@ def generate_device_token() -> tuple[str, str, str]:
     return raw, sha256_hex(raw), raw[:6]
 
 
-def validate_password(password: str) -> None:
-    if not isinstance(password, str) or len(password) < 8:
-        raise ValueError("Password must be at least 8 characters long")
-    if len(password) > 256:
-        raise ValueError("Password must be at most 256 characters long")
-
-
-def hash_password(password: str) -> str:
-    """Hash a password with Python stdlib hashlib.scrypt (zero extra packages)."""
-    validate_password(password)
-    salt = secrets.token_bytes(_SCRYPT_SALT_LEN)
-    digest = hashlib.scrypt(
-        password.encode("utf-8"),
-        salt=salt,
-        n=_SCRYPT_N,
-        r=_SCRYPT_R,
-        p=_SCRYPT_P,
-        dklen=_SCRYPT_DKLEN,
-    )
-    salt_b64 = base64.b64encode(salt).decode("ascii")
-    hash_b64 = base64.b64encode(digest).decode("ascii")
-    return f"scrypt${_SCRYPT_N}${_SCRYPT_R}${_SCRYPT_P}${salt_b64}${hash_b64}"
-
-
-def verify_password(password: str, stored: str) -> bool:
-    if not isinstance(password, str) or not isinstance(stored, str):
-        return False
-    parts = stored.split("$")
-    if len(parts) != 6 or parts[0] != "scrypt":
-        return False
-    try:
-        n_val = int(parts[1])
-        r_val = int(parts[2])
-        p_val = int(parts[3])
-        salt = base64.b64decode(parts[4].encode("ascii"), validate=True)
-        expected = base64.b64decode(parts[5].encode("ascii"), validate=True)
-        computed = hashlib.scrypt(
-            password.encode("utf-8"),
-            salt=salt,
-            n=n_val,
-            r=r_val,
-            p=p_val,
-            dklen=len(expected),
-        )
-    except (ValueError, TypeError):
-        return False
-    return hmac.compare_digest(computed, expected)
-
-
 def constant_time_equals(a: str | None, b: str | None) -> bool:
     if not a or not b:
         return False
     return hmac.compare_digest(a.encode("utf-8"), b.encode("utf-8"))
 
 
-def resolve_auth_mode(env_value: str | None = None, no_auth_flag: bool = False) -> str:
-    """Resolve auth mode per D1: default 'on'; 'off' only when explicitly opted out."""
-    if no_auth_flag:
-        return "off"
-    raw = (env_value or "").strip().lower()
-    if raw in {"off", "0", "false", "no", "disabled"}:
-        return "off"
-    return "on"
+def resolve_admin_token(env_value: str | None = None) -> str:
+    raw = os.environ.get("TALKALIVE_ADMIN_TOKEN", "") if env_value is None else env_value
+    return str(raw or "").strip()
+
+
+def resolve_auth_mode_for_token(admin_token: str | None) -> str:
+    return "token" if str(admin_token or "").strip() else "none"
+
+
+def allow_unauthenticated_public(env_value: str | None = None) -> bool:
+    raw = os.environ.get("TALKALIVE_ALLOW_UNAUTHENTICATED_PUBLIC", "") if env_value is None else env_value
+    return str(raw or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def is_loopback_host(host: str) -> bool:
@@ -121,13 +70,49 @@ def is_loopback_host(host: str) -> bool:
         return False
 
 
-def validate_listen_host_for_auth(auth_mode: str, host: str) -> None:
-    """Enforce D1 safety rule: auth=off may only bind loopback addresses."""
-    if auth_mode == "off" and not is_loopback_host(host):
+def validate_listen_host_security(
+    host: str,
+    *,
+    admin_token: str | None = None,
+    allow_public: bool | None = None,
+) -> None:
+    """Require TALKALIVE_ADMIN_TOKEN (or explicit opt-out) when binding non-loopback hosts."""
+    if is_loopback_host(host):
+        return
+    token = resolve_admin_token(admin_token)
+    allow = allow_unauthenticated_public() if allow_public is None else bool(allow_public)
+    if not token and not allow:
         raise ValueError(
-            f"Refusing to start with TALKALIVE_ADMIN_AUTH=off (--no-auth) on non-loopback host {host!r}. "
-            "Bind to 127.0.0.1 / localhost or enable TALKALIVE_ADMIN_AUTH=on."
+            f"Refusing to bind non-loopback host {host!r} without TALKALIVE_ADMIN_TOKEN. "
+            "Use 127.0.0.1 with an SSH tunnel, or set TALKALIVE_ADMIN_TOKEN (override: TALKALIVE_ALLOW_UNAUTHENTICATED_PUBLIC=1)."
         )
+
+
+def extract_admin_token(
+    headers: Mapping[str, str],
+    cookies: Mapping[str, str],
+    query_params: Mapping[str, str] | None = None,
+) -> tuple[str, bool]:
+    """Extract admin token from Bearer header, X-Admin-Token, ?token= query, or cookie.
+
+    Returns ``(token, from_query)``.
+    """
+    auth_header = str(headers.get("authorization") or headers.get("Authorization") or "").strip()
+    if auth_header.lower().startswith("bearer "):
+        bearer = auth_header[7:].strip()
+        if bearer:
+            return bearer, False
+    header_tok = str(headers.get(ADMIN_TOKEN_HEADER_NAME) or headers.get(ADMIN_TOKEN_HEADER_NAME.lower()) or "").strip()
+    if header_tok:
+        return header_tok, False
+    if query_params is not None:
+        query_tok = str(query_params.get("token") or "").strip()
+        if query_tok:
+            return query_tok, True
+    cookie_tok = str(cookies.get(ADMIN_TOKEN_COOKIE_NAME) or "").strip()
+    if cookie_tok:
+        return cookie_tok, False
+    return "", False
 
 
 def is_same_origin(origin: str | None, referer: str | None, host_header: str | None) -> bool:
@@ -141,40 +126,9 @@ def is_same_origin(origin: str | None, referer: str | None, host_header: str | N
     if not target_host:
         return False
     parsed = urlsplit(candidate)
-    if not parsed.netloc:
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
         return False
     return parsed.netloc.lower() == target_host
-
-
-class LoginRateLimiter:
-    """Simple in-memory sliding-window limiter keyed by (client_ip, username)."""
-
-    def __init__(self, max_attempts: int = 8, window_seconds: float = 300.0) -> None:
-        self.max_attempts = max_attempts
-        self.window_seconds = window_seconds
-        self._attempts: dict[tuple[str, str], deque[float]] = defaultdict(deque)
-
-    def _prune(self, key: tuple[str, str], now: float) -> deque[float]:
-        bucket = self._attempts[key]
-        cutoff = now - self.window_seconds
-        while bucket and bucket[0] < cutoff:
-            bucket.popleft()
-        return bucket
-
-    def is_blocked(self, client_ip: str, username: str) -> bool:
-        now = time.monotonic()
-        key = (client_ip.strip().lower(), username.strip().lower())
-        return len(self._prune(key, now)) >= self.max_attempts
-
-    def record_failure(self, client_ip: str, username: str) -> None:
-        now = time.monotonic()
-        key = (client_ip.strip().lower(), username.strip().lower())
-        bucket = self._prune(key, now)
-        bucket.append(now)
-
-    def reset(self, client_ip: str, username: str) -> None:
-        key = (client_ip.strip().lower(), username.strip().lower())
-        self._attempts.pop(key, None)
 
 
 def api_error(status_code: int, code: str, message: str, *, extra: dict[str, Any] | None = None) -> JSONResponse:

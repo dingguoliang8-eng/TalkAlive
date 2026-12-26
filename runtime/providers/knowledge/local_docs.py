@@ -8,9 +8,12 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from runtime.config import resolve_repo_path
 from runtime.contracts import KnowledgeHit
+from runtime.providers.base import ConfigField, ProbeResult, coerce_int
+from runtime.providers.knowledge.base import BaseKnowledgeProvider
 
 _LATIN_TOKEN_RE = re.compile(r"[a-z0-9_]+")
 _CJK_SPAN_RE = re.compile(r"[一-鿿]+")
@@ -37,15 +40,70 @@ class _DocChunk:
     length: int
 
 
-class LocalDocsKnowledge:
+class LocalDocsKnowledge(BaseKnowledgeProvider):
     """BM25-like keyword retriever over local .md, .txt, and .json documents."""
 
-    def __init__(self, docs_dir: Path | str | None = None) -> None:
+    provider_id = "local_docs"
+    exclusive_group = "primary_kb"
+    display_name = "内置本地知识库 (BM25)"
+    display_name_en = "Local Docs (BM25)"
+    protocol = "local-bm25"
+    mode = "local"
+    badge = "零依赖"
+    badge_en = "Zero-dep"
+    description = "直接检索本地 Markdown / TXT / JSON 文档，无需外部向量库。"
+    description_en = "Lightweight BM25 retriever over local Markdown / TXT / JSON files."
+    config_schema = (
+        ConfigField(
+            key="docs_dir",
+            label="文档目录",
+            label_en="Docs Directory",
+            field_type="text",
+            default="examples/knowledge",
+            placeholder="examples/knowledge",
+        ),
+        ConfigField(
+            key="top_k",
+            label="默认召回 Top K",
+            label_en="Default Top K",
+            field_type="integer",
+            default=3,
+            min_value=1,
+            max_value=20,
+        ),
+    )
+
+    def __init__(self, docs_dir: Path | str | None = None, *, top_k: int = 3) -> None:
         self.docs_dir = Path(docs_dir) if docs_dir is not None else resolve_repo_path("examples/knowledge")
+        self.top_k = top_k
         self._chunks: list[_DocChunk] = []
         self._df: Counter[str] = Counter()
         self._avg_len: float = 1.0
         self.reload()
+
+    @classmethod
+    def from_params(
+        cls,
+        params: dict[str, Any] | None,
+        *,
+        api_key: str = "",
+        api_key_env: str = "",
+        config: Any = None,
+    ) -> LocalDocsKnowledge:
+        p = params or {}
+        docs_dir = str(p.get("docs_dir") or "examples/knowledge")
+        return cls(
+            resolve_repo_path(docs_dir),
+            top_k=max(1, min(20, coerce_int(p.get("top_k"), 3))),
+        )
+
+    async def probe(self) -> ProbeResult:
+        exists = self.docs_dir.exists()
+        return ProbeResult(
+            ok=exists,
+            message=f"已索引 {len(self._chunks)} 个文档片段" if exists else f"目录不存在：{self.docs_dir}",
+            details={"chunk_count": len(self._chunks)},
+        )
 
     def reload(self) -> None:
         self._chunks = []

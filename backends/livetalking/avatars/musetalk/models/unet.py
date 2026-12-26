@@ -22,6 +22,8 @@ from diffusers import UNet2DConditionModel
 import torch
 import torch.nn as nn
 
+from utils.device import initialize_device
+
 
 class PositionalEncoding(nn.Module):
     def __init__(self, d_model=384, max_len=5000):
@@ -46,10 +48,8 @@ class UNet:
             cfg = json.load(fh)
         self.model = UNet2DConditionModel(**cfg)
         self.pe = PositionalEncoding(d_model=384)
-        self.device = device if device is not None else torch.device(
-            "cuda" if torch.cuda.is_available() else "cpu"
-        )
-        weights = torch.load(model_path, map_location=self.device)
+        self.device = device if device is not None else initialize_device()
+        weights = torch.load(model_path, map_location="cpu", weights_only=False)
         self.model.load_state_dict(weights)
         if use_float16:
             self.model = self.model.half()

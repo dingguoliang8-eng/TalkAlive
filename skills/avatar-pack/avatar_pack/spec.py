@@ -62,7 +62,7 @@ SPLICE_SEQUENCE = [
 
 SUPPORTED_ENGINES = ("musetalk", "quicktalk", "wav2lip")
 
-BACKGROUND_PRESETS = ("hologram_pure_black", "hologram_dark", "studio_light", "studio_white")
+BACKGROUND_PRESETS = ("hologram_pure_black", "hologram_dark", "studio_light", "studio_white", "green_screen")
 DEFAULT_BACKGROUND_PRESET = "hologram_pure_black"
 
 SUPPORTED_MINIMAX_MODELS = (
@@ -241,7 +241,8 @@ class ProviderConfig(BaseModel):
                     f"unsupported aliyun_dashscope video_model, choose from {SUPPORTED_DASHSCOPE_VIDEO_MODELS}"
                 )
             if "resolution" not in fields:
-                self.resolution = "1080P"
+                # Default to 720p native ceiling for google_gflow (1080p upscaling frequently times out).
+                self.resolution = "720p"
             if self.video_model in DASHSCOPE_FIXED_5S_MODELS:
                 self.duration = 5
             elif "duration" not in fields:
@@ -258,7 +259,8 @@ class ProviderConfig(BaseModel):
             if not self.video_model:
                 self.video_model = "gemini-omni-1.2-flash"
             if "resolution" not in fields:
-                self.resolution = "1080P"
+                # Default to 720p native ceiling for google_gflow (1080p upscaling frequently times out).
+                self.resolution = "720p"
             if "duration" not in fields:
                 self.duration = 4
         elif self.kind == "google_gflow":
@@ -267,7 +269,8 @@ class ProviderConfig(BaseModel):
             if not self.video_model:
                 self.video_model = "omni-1.2-flash"
             if "resolution" not in fields:
-                self.resolution = "1080P"
+                # Default to 720p native ceiling for google_gflow (1080p upscaling frequently times out).
+                self.resolution = "720p"
             if "duration" not in fields:
                 self.duration = 4
         elif self.kind == "muse2api":
@@ -297,6 +300,7 @@ class ProjectSpec(BaseModel):
 
     schema_version: str = "1.0"
     character_id: str = "demo"
+    display_name: str | None = None
     preset: Literal[
         "aliyun_dashscope",
         "google_gemini",
@@ -306,7 +310,14 @@ class ProjectSpec(BaseModel):
         "local_import",
     ] | None = None
     agent_goal: Literal["anchor", "sample", "pack"] | None = None
-    anchor_mode: Literal["auto", "upload", "generate"] = "auto"
+    anchor_mode: Literal["auto", "upload", "generate", "cast"] = "auto"
+    casting_archetype: Literal["showroom_female", "showroom_male", "livestream_female", "stylized_3d_adult"] | None = None
+    casting_pose: str | None = None
+    casting_pose_description: str | None = None
+    casting_subject: str | None = None
+    casting_background: str | None = None
+    casting_framing_ratios: tuple[float, float, float] | None = None
+    seam_lock_frames: int = Field(default=3, ge=0, le=30)
     scene_preset: str = DEFAULT_SCENE_PRESET
     anchor_pose: Literal["natural_hands", "folded_hands"] = DEFAULT_ANCHOR_POSE
     use_standard_template: bool = True
@@ -325,10 +336,15 @@ class ProjectSpec(BaseModel):
     max_attempts: int = 2
     avatar_style: Literal["realistic", "stylized_3d"] = "realistic"
     lip_mode: Literal["auto", "closed_lips", "animated_talk"] = "auto"
-    framing: Literal["half_body", "full_body"] = "half_body"
-    background_preset: Literal["hologram_pure_black", "hologram_dark", "studio_light", "studio_white"] = (
-        "hologram_pure_black"
-    )
+    framing: Literal["half_body", "three_quarter", "full_body"] = "half_body"
+    background_preset: Literal[
+        "hologram_pure_black",
+        "hologram_dark",
+        "studio_light",
+        "studio_white",
+        "custom_background",
+        "green_screen",
+    ] = "hologram_pure_black"
     review: bool = False
     max_cost_usd: float | None = None
     provider: ProviderConfig = Field(default_factory=ProviderConfig)
@@ -414,7 +430,7 @@ class ProjectSpec(BaseModel):
             return self
         if not self.review or self.anchor_mode == "auto" or "framing" not in self.model_fields_set:
             raise ValueError("agent_goal requires review=true, explicit anchor_mode (upload/generate) and framing")
-        if self.uses_dashscope_anchor:
+        if self.uses_dashscope_anchor and self.resolved_anchor_mode == "generate":
             if self.avatar_style != "stylized_3d" and "portrait_finish" not in self.model_fields_set:
                 raise ValueError("Choose portrait_finish=natural or showroom for the DashScope brief")
             if self.width * 16 != self.height * 9 or self.width > 1530:
@@ -427,6 +443,13 @@ class ProjectSpec(BaseModel):
                 raise ValueError("upload requires an anchor image")
             if has_preset or has_image or self.portrait_finish != "natural":
                 raise ValueError("upload keeps the original background and finish. Use generate to change them")
+        elif self.anchor_mode == "cast":
+            if anchor:
+                raise ValueError("cast creates a new character from prompt and cannot be combined with provider.anchor_image")
+            if has_image:
+                raise ValueError("cast uses background_preset/casting_background rather than a custom background_image")
+            if not has_preset and not self.casting_background:
+                raise ValueError("choose background_preset or casting_background for cast mode")
         else:
             if not self.source_photo or anchor:
                 raise ValueError("generate requires source_photo and no existing provider.anchor_image")
@@ -491,7 +514,7 @@ class ProjectSpec(BaseModel):
         return bool(
             self.resolved_anchor_mode == "generate"
             and self.avatar_style != "stylized_3d"
-            and self.framing in {"full_body", "half_body"}
+            and self.framing in {"full_body", "three_quarter", "half_body"}
             and self.use_standard_template
         )
 
@@ -511,12 +534,23 @@ class ProjectSpec(BaseModel):
     def effective_background_preset(self) -> str:
         return "custom_background" if self.resolved_background_image is not None else self.background_preset
 
+    @field_validator("casting_framing_ratios")
+    @classmethod
+    def _valid_casting_ratios(cls, value: tuple[float, float, float] | None) -> tuple[float, float, float] | None:
+        if value is None:
+            return None
+        if len(value) != 3 or any(r < 0 for r in value) or value[1] <= 0.1 or abs(sum(value) - 1.0) > 0.02:
+            raise ValueError("casting_framing_ratios must be (headroom, fill, footroom) non-negative values summing to 1.0")
+        return value
+
     @property
-    def resolved_anchor_mode(self) -> Literal["upload", "generate"]:
+    def resolved_anchor_mode(self) -> Literal["upload", "generate", "cast"]:
         if self.anchor_mode == "upload":
             return "upload"
         if self.anchor_mode == "generate":
             return "generate"
+        if self.anchor_mode == "cast":
+            return "cast"
         return "upload" if self.provider.anchor_image is not None else "generate"
 
     @property

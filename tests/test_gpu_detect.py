@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import httpx
 
 from runtime.gpu_detect import (
+    detect_local_accelerator,
     detect_nvidia_gpu,
     license_notice_for_backend,
     probe_worker_health,
@@ -73,6 +74,31 @@ def test_probe_worker_health_and_license_notices() -> None:
         assert dead["reachable"] is False
         assert dead["error"]
 
+    # Wrapped {"code": 0, "msg": "ok", "data": {...}} response from real worker /health
+    def wrapped_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/health":
+            return httpx.Response(
+                200,
+                json={
+                    "code": 0,
+                    "msg": "ok",
+                    "data": {
+                        "status": "ok",
+                        "model": "musetalk",
+                        "default_avatar": "boss_idle_r3a",
+                        "active_sessions": 3,
+                    },
+                },
+            )
+        return httpx.Response(404)
+
+    with httpx.Client(transport=httpx.MockTransport(wrapped_handler)) as client:
+        wrapped = probe_worker_health("http://127.0.0.1:8010", client=client)
+        assert wrapped["reachable"] is True
+        assert wrapped["model"] == "musetalk"
+        assert wrapped["active_sessions"] == 3
+        assert wrapped["default_avatar"] == "boss_idle_r3a"
+
     assert license_notice_for_backend("musetalk-1.5") is None
     assert license_notice_for_backend("mock") is None
     assert license_notice_for_backend("quicktalk") is not None
@@ -115,3 +141,66 @@ def test_resolve_effective_lipsync_priority_and_honest_mock_fallback() -> None:
     assert r_gpu["effective_backend"] == "musetalk-1.5"
     assert r_gpu["mode"] == "gpu"
     assert "GPU" in r_gpu["badge_zh"]
+
+    # Non-mock YAML baseline (e.g. talkalive.gpu.yaml) with no nvidia-smi (Apple MPS / remote worker)
+    r_remote_ok = resolve_effective_lipsync(
+        "musetalk-1.5", explicit_env=False, gpu_info=gpu_off, worker_info=worker_on
+    )
+    assert r_remote_ok["mode"] == "gpu"
+    assert r_remote_ok["effective_backend"] == "musetalk-1.5"
+
+    # Non-mock YAML baseline with empty model field in /health keeps requested backend
+    r_remote_empty_model = resolve_effective_lipsync(
+        "wav2lip-384",
+        explicit_env=False,
+        gpu_info=gpu_off,
+        worker_info={"reachable": True, "model": ""},
+    )
+    assert r_remote_empty_model["mode"] == "gpu"
+    assert r_remote_empty_model["effective_backend"] == "wav2lip-384"
+
+    # Non-mock YAML baseline with no nvidia-smi AND offline worker -> honest mock fallback
+    r_remote_down = resolve_effective_lipsync(
+        "musetalk-1.5", explicit_env=False, gpu_info=gpu_off, worker_info=worker_off
+    )
+    assert r_remote_down["mode"] == "mock"
+    assert r_remote_down["effective_backend"] == "mock"
+
+
+def test_detect_local_accelerator_cuda_mps_and_cpu() -> None:
+    def cuda_run(*_args, **_kwargs):
+        return SimpleNamespace(
+            returncode=0,
+            stdout="NVIDIA GeForce RTX 4090, 560.35.03, 24564\n",
+            stderr="",
+        )
+
+    cuda = detect_local_accelerator(
+        runner=cuda_run, which=lambda _name: "/usr/bin/nvidia-smi", system_name="Linux"
+    )
+    assert cuda["available"] is True
+    assert cuda["backend"] == "cuda"
+    assert cuda["name"] == "NVIDIA GeForce RTX 4090"
+
+    def mps_run(cmd, *_args, **_kwargs):
+        if "sysctl" in cmd[0]:
+            return SimpleNamespace(returncode=0, stdout="Apple M4 Max\n", stderr="")
+        return SimpleNamespace(returncode=1, stdout="", stderr="")
+
+    mps = detect_local_accelerator(
+        runner=mps_run,
+        which=lambda name: "/usr/sbin/sysctl" if name == "sysctl" else None,
+        system_name="Darwin",
+        machine="arm64",
+    )
+    assert mps["available"] is True
+    assert mps["backend"] == "mps"
+    assert "Apple M4 Max" in mps["name"]
+
+    cpu = detect_local_accelerator(
+        which=lambda _name: None,
+        system_name="Linux",
+        machine="x86_64",
+    )
+    assert cpu["available"] is False
+    assert cpu["backend"] == "cpu"

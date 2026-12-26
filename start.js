@@ -6,10 +6,7 @@ module.exports = {
       params: {
         venv: "env",
         env: {
-          LIPSYNC_BACKEND: "mock",
-          ASR_PROVIDER: "off",
-          TTS_PROVIDER: "edge_tts",
-          TALKALIVE_ADMIN_AUTH: "off",
+          TALKALIVE_START_MODE: "cpu",
           TALKALIVE_HOST: "127.0.0.1",
           TALKALIVE_PORT: "{{port}}"
         },

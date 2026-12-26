@@ -48,12 +48,49 @@ MT_PASTE_USM_SIGMA = float(os.environ.get("MT_PASTE_USM_SIGMA", "0.8"))
 MT_PASTE_USM_AMOUNT = float(os.environ.get("MT_PASTE_USM_AMOUNT", "0.15"))
 
 
+class _TAESDDecoderWrapper:
+    """Drop-in fast decoder wrapper around diffusers AutoencoderTiny (MIT)."""
+
+    def __init__(self, model_path: str, device: torch.device, use_fp16: bool) -> None:
+        from diffusers import AutoencoderTiny
+
+        dtype = torch.float16 if use_fp16 else torch.float32
+        self.vae = AutoencoderTiny.from_pretrained(model_path, torch_dtype=dtype).to(device)
+        self.vae.eval()
+        self.device = device
+
+    def decode_latents(self, latents: torch.Tensor) -> np.ndarray:
+        # AutoencoderTiny decodes scaled diffusion latents directly (no 1/scaling_factor).
+        image = self.vae.decode(latents.to(self.vae.dtype)).sample
+        image = (image / 2 + 0.5).clamp(0, 1)
+        image = image.detach().cpu().permute(0, 2, 3, 1).float().numpy()
+        image = (image * 255).round().astype("uint8")
+        return image[..., ::-1]  # RGB to BGR
+
+
 def load_model():
-    vae, unet, pe = load_all_model()
+    vae, unet, pe = load_all_model(device=device)
     timesteps = torch.tensor([0], device=device)
-    pe = pe.half().to(device)
-    vae.vae = vae.vae.half().to(device)
-    unet.model = unet.model.half().to(device)
+    use_fp16 = (
+        device.type in ("cuda", "mps")
+        and os.environ.get("MT_DTYPE", "").strip().lower() != "fp32"
+    )
+    use_taesd = os.environ.get("MT_USE_TAESD", "").strip().lower() in ("1", "true", "yes")
+    taesd_path = os.environ.get("MT_TAESD_PATH", "./models/taesd").strip()
+    if use_taesd and os.path.isfile(os.path.join(taesd_path, "config.json")):
+        logger.info("Using TAESD fast decoder from %s (fp16=%s).", taesd_path, use_fp16)
+        del vae
+        vae = _TAESDDecoderWrapper(taesd_path, device=device, use_fp16=use_fp16)
+        if device.type == "mps":
+            torch.mps.empty_cache()
+    if use_fp16:
+        pe = pe.half().to(device)
+        vae.vae = vae.vae.half().to(device)
+        unet.model = unet.model.half().to(device)
+    else:
+        pe = pe.float().to(device)
+        vae.vae = vae.vae.float().to(device)
+        unet.model = unet.model.float().to(device)
     audio_processor = Audio2Feature(model_path="./models/whisper")
     return vae, unet, pe, timesteps, audio_processor
 
@@ -69,8 +106,9 @@ def _read_avatar_images(paths: list[str]) -> list[np.ndarray]:
     return images
 
 
-def load_avatar(avatar_id: str):
-    avatar_path = f"./data/avatars/{avatar_id}"
+def load_avatar(avatar_id: str, avatar_root: str | os.PathLike[str] | None = None):
+    root = str(avatar_root or os.environ.get("AVATAR_ROOT") or "./data/avatars").rstrip("/\\")
+    avatar_path = os.path.join(root, avatar_id)
     full_imgs_path = f"{avatar_path}/full_imgs"
     coords_path = f"{avatar_path}/coords.pkl"
     latents_out_path = f"{avatar_path}/latents.pt"

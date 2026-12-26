@@ -1,0 +1,11 @@
+data/
+models
+__pycache__/
+*.py[cod]
+*.pth
+*.pt
+*.ckpt
+*.onnx
+*.safetensors
+*.bin
+.DS_Store

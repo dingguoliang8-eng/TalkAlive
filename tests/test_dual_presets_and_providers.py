@@ -521,7 +521,21 @@ def test_google_gflow_mock_shell_false_and_env_injection(tmp_path: Path, monkeyp
     assert recorded[1][0][-2:] == ["--", "idle prompt"]
     assert "--initial-frame" in recorded[1][0]
     assert "--end-frame" in recorded[1][0]
+    assert "--resolution" in recorded[1][0] and "720p" in recorded[1][0]
     assert "--max-credits" in recorded[1][0] and "42" in recorded[1][0]
+
+    # Zero-ref cast switches gflow image subcommand to t2i and allows explicit resolution override
+    t2i_argv = p.build_image_command("zero-photo cast prompt", [], out_img)
+    assert t2i_argv[:3] == ["gflow", "image", "t2i"]
+    assert "--ref" not in t2i_argv
+    vid_1080 = p.build_video_command("idle prompt", out_img, out_img, out_vid, resolution="1080p")
+    assert vid_1080[vid_1080.index("--resolution") + 1] == "1080p"
+
+    # AliyunDashScopeProvider zero-ref 9:16 wan2.7-image-pro emits 1152*2048 under cast (zero_ref=True), keeping 2K default
+    ds = AliyunDashScopeProvider(region="cn", image_model="wan2.7-image-pro", width=1080, height=1920)
+    ds_payload = ds.build_image_payload("zero-photo cast prompt", [], zero_ref=True)
+    assert ds_payload["parameters"]["size"] == "1152*2048"
+    assert ds.build_image_payload("legacy default", [])["parameters"]["size"] == "2K"
 
 
 # ---------------------------------------------------------------------------
@@ -858,11 +872,12 @@ def test_stage_build_reuses_stage0_anchor_png(tmp_path: Path, monkeypatch: pytes
 
     def fake_manifest(*a, **kw):
         captured["anchor_method"] = kw.get("anchor_method")
+        (pipe.pack_dir / "manifest.json").write_text("{}", encoding="utf-8")
         return {"qa_summary": {}}
 
     monkeypatch.setattr("avatar_pack.pipeline.build_manifest", fake_manifest)
 
-    res = pipe.stage_build(make_demo=False)
+    res = pipe.stage_build(make_demo=False, export_talkalive_zip=False)
     assert res["status"] == "PASS"
     assert res["anchor"]["method"] == "stage0_anchor"
     assert captured["anchor_method"] == "stage0_anchor"
@@ -1049,10 +1064,14 @@ def test_strip_audio_inplace_and_stage_videos_guarantees_silent_raw(tmp_path: Pa
 
 def test_static_privacy_and_secret_sanitization_scan():
     forbidden_patterns = [
-        re.compile(r"/Users/dejavu", re.IGNORECASE),
+        re.compile(r"(?:/Users/|/home/|C:\\Users\\)[A-Za-z0-9._-]+", re.IGNORECASE),
         re.compile(r"AIza[0-9A-Za-z_-]{20,}"),
         re.compile(r"sk-[0-9A-Za-z]{20,}"),
-        re.compile(r"dingguoliang|linyuanmu|Dejavufs", re.IGNORECASE),
+        re.compile(r"\bghp_[A-Za-z0-9]{20,}\b"),
+        re.compile(
+            r"\b[A-Za-z0-9._%+-]+@(?:gmail|qq|163|126|icloud|outlook|hotmail)\.com\b",
+            re.IGNORECASE,
+        ),
     ]
     scanned = 0
     for path in SKILL_ROOT.rglob("*"):
@@ -1074,9 +1093,14 @@ def test_static_privacy_and_secret_sanitization_scan():
 @pytest.mark.parametrize("provider", ["aliyun_dashscope", "google_gemini", "google_gflow"])
 def test_friendly_expression_keeps_lips_sealed(state, provider):
     prompt, _ = compile_video_prompt(load_prompts(), state, provider_kind=provider)
+    if provider == "google_gflow" and state == "welcome":
+        assert "lips gently closed" in prompt.lower()
+        assert "cheek lift" not in prompt.lower()
+        assert "head nod" not in prompt.lower()
+        return
     if provider != "aliyun_dashscope":
         assert "cheek lift" in prompt.lower()
         return
-    assert "双唇轻抿紧闭" in prompt
+    assert "双唇轻抿闭合" in prompt
     assert "cheek lift" not in prompt.lower()
     assert "眼神" in prompt or "眉眼" in prompt

@@ -84,7 +84,10 @@ class QuickTalkEngine:
         self.hubert_model.eval()
 
         logger.info("[QuickTalk] loading TorchScript model from %s", self.pth_path)
-        model = torch.jit.load(str(self.pth_path), map_location=self.device).eval()
+        _jit_load = getattr(torch.jit, "load", None)
+        if _jit_load is None:
+            from torch.jit._serialization import load as _jit_load
+        model = _jit_load(str(self.pth_path), map_location=self.device).eval()
         if os.environ.get("QUICKTALK_JIT_OPT", "1").strip().lower() in ("1", "true", "yes", "on"):
             try:
                 model = torch.jit.optimize_for_inference(torch.jit.freeze(model))

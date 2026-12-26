@@ -1,4 +1,4 @@
-"""Unit tests for TalkAlive Studio SQLite 9-table store, scrypt auth, sessions, CSRF, and host guards."""
+"""Unit tests for TalkAlive Studio SQLite store, host security guard, single-token auth, and origin checks."""
 
 from __future__ import annotations
 
@@ -7,24 +7,22 @@ from pathlib import Path
 
 import pytest
 
+from runtime.admin import security
 from runtime.admin.security import (
-    LoginRateLimiter,
+    ADMIN_TOKEN_COOKIE_NAME,
+    allow_unauthenticated_public,
+    extract_admin_token,
     generate_device_token,
-    hash_password,
     is_loopback_host,
     is_same_origin,
-    resolve_auth_mode,
+    resolve_auth_mode_for_token,
     sha256_hex,
-    validate_listen_host_for_auth,
-    validate_password,
-    verify_password,
+    validate_listen_host_security,
 )
 from runtime.db.store import StudioStore, validate_rel_storage_dir, validate_safe_filename
 
 
-EXPECTED_TABLES = {
-    "admins",
-    "sessions",
+EXPECTED_CORE_TABLES = {
     "avatars",
     "voices",
     "knowledge_bases",
@@ -32,71 +30,72 @@ EXPECTED_TABLES = {
     "roles",
     "devices",
     "settings",
+    "model_configs",
 }
 
 
-def test_scrypt_password_hashing_and_validation() -> None:
-    validate_password("StrongPass123!")
-    with pytest.raises(ValueError):
-        validate_password("short")
-
-    h1 = hash_password("StrongPass123!")
-    h2 = hash_password("StrongPass123!")
-    assert h1.startswith("scrypt$16384$8$1$")
-    assert h1 != h2  # unique random salt
-    assert verify_password("StrongPass123!", h1) is True
-    assert verify_password("WrongPassword!", h1) is False
-    assert verify_password("StrongPass123!", "invalid-format") is False
-    assert verify_password("StrongPass123!", "scrypt$16384$8$1$bad$bad") is False
+def test_account_password_and_csrf_helpers_removed() -> None:
+    for removed in (
+        "hash_password",
+        "verify_password",
+        "validate_password",
+        "LoginRateLimiter",
+        "SESSION_COOKIE_NAME",
+        "CSRF_HEADER_NAME",
+    ):
+        assert not hasattr(security, removed), f"Expected {removed} to be removed from security.py"
 
 
-def test_auth_mode_and_loopback_host_guard() -> None:
-    # Default D1 is auth=on
-    assert resolve_auth_mode(None, False) == "on"
-    assert resolve_auth_mode("", False) == "on"
-    assert resolve_auth_mode("on", False) == "on"
-    assert resolve_auth_mode("off", False) == "off"
-    assert resolve_auth_mode("on", True) == "off"  # explicit --no-auth overrides
+def test_loopback_and_non_loopback_token_guard(monkeypatch) -> None:
+    monkeypatch.delenv("TALKALIVE_ADMIN_TOKEN", raising=False)
+    monkeypatch.delenv("TALKALIVE_ALLOW_UNAUTHENTICATED_PUBLIC", raising=False)
 
     assert is_loopback_host("127.0.0.1") is True
     assert is_loopback_host("localhost") is True
     assert is_loopback_host("::1") is True
+    assert is_loopback_host("[::1]") is True
     assert is_loopback_host("0.0.0.0") is False
     assert is_loopback_host("192.168.1.10") is False
 
-    # auth=on allows 0.0.0.0 or 127.0.0.1
-    validate_listen_host_for_auth("on", "0.0.0.0")
-    validate_listen_host_for_auth("on", "127.0.0.1")
+    assert resolve_auth_mode_for_token("") == "none"
+    assert resolve_auth_mode_for_token("secret-token-123") == "token"
+    assert allow_unauthenticated_public("0") is False
+    assert allow_unauthenticated_public("1") is True
 
-    # auth=off allows loopback only
-    validate_listen_host_for_auth("off", "127.0.0.1")
-    validate_listen_host_for_auth("off", "localhost")
-    with pytest.raises(ValueError, match="loopback"):
-        validate_listen_host_for_auth("off", "0.0.0.0")
-    with pytest.raises(ValueError, match="loopback"):
-        validate_listen_host_for_auth("off", "10.0.0.5")
+    # Loopback requires zero config
+    validate_listen_host_security("127.0.0.1", admin_token="", allow_public=False)
+    validate_listen_host_security("localhost", admin_token="", allow_public=False)
+    validate_listen_host_security("::1", admin_token="", allow_public=False)
+
+    # Non-loopback without token is refused unless explicitly allowed
+    with pytest.raises(ValueError, match="TALKALIVE_ADMIN_TOKEN"):
+        validate_listen_host_security("0.0.0.0", admin_token="", allow_public=False)
+    with pytest.raises(ValueError, match="127.0.0.1"):
+        validate_listen_host_security("10.0.0.5", admin_token="", allow_public=False)
+
+    # Non-loopback allowed with token or explicit public override
+    validate_listen_host_security("0.0.0.0", admin_token="my-admin-token", allow_public=False)
+    validate_listen_host_security("0.0.0.0", admin_token="", allow_public=True)
 
 
-def test_device_token_hashing_rate_limiter_and_same_origin() -> None:
+def test_extract_admin_token_sources() -> None:
+    assert extract_admin_token({"authorization": "Bearer tok-bearer"}, {}, {}) == ("tok-bearer", False)
+    assert extract_admin_token({"x-admin-token": "tok-header"}, {}, {}) == ("tok-header", False)
+    assert extract_admin_token({}, {}, {"token": "tok-query"}) == ("tok-query", True)
+    assert extract_admin_token({}, {ADMIN_TOKEN_COOKIE_NAME: "tok-cookie"}, {}) == ("tok-cookie", False)
+    assert extract_admin_token({}, {}, {}) == ("", False)
+
+
+def test_device_token_hashing_and_same_origin() -> None:
     raw, token_hash, prefix = generate_device_token()
     assert raw.startswith("tad_")
     assert len(prefix) == 6
     assert token_hash == sha256_hex(raw)
     assert raw not in token_hash
 
-    limiter = LoginRateLimiter(max_attempts=3, window_seconds=60)
-    assert limiter.is_blocked("1.2.3.4", "admin") is False
-    limiter.record_failure("1.2.3.4", "admin")
-    limiter.record_failure("1.2.3.4", "admin")
-    assert limiter.is_blocked("1.2.3.4", "admin") is False
-    limiter.record_failure("1.2.3.4", "admin")
-    assert limiter.is_blocked("1.2.3.4", "admin") is True
-    assert limiter.is_blocked("5.6.7.8", "admin") is False
-    limiter.reset("1.2.3.4", "admin")
-    assert limiter.is_blocked("1.2.3.4", "admin") is False
-
     assert is_same_origin("http://127.0.0.1:8000", None, "127.0.0.1:8000") is True
     assert is_same_origin("https://evil.example.com", None, "127.0.0.1:8000") is False
+    assert is_same_origin("null", None, "127.0.0.1:8000") is False
     assert is_same_origin(None, "http://127.0.0.1:8000/admin", "127.0.0.1:8000") is True
     assert is_same_origin(None, "http://evil.example.com/x", "127.0.0.1:8000") is False
     assert is_same_origin(None, None, "127.0.0.1:8000") is True
@@ -116,10 +115,20 @@ def test_path_validators_block_traversal_and_absolute_paths() -> None:
             validate_rel_storage_dir(bad_dir)
 
 
-def test_store_creates_9_tables_wal_fk_and_seeds_idempotently(tmp_path: Path) -> None:
+def test_store_removes_admin_methods_and_keeps_legacy_db_compatible(tmp_path: Path) -> None:
     db_path = tmp_path / "nested" / "talkalive.db"
     store = StudioStore(db_path)
     store.initialize()
+
+    for removed in (
+        "count_admins",
+        "create_admin",
+        "get_admin_for_login",
+        "create_session",
+        "get_session_by_token",
+        "delete_session_by_token",
+    ):
+        assert not hasattr(store, removed), f"Expected {removed} to be removed from StudioStore"
 
     with sqlite3.connect(db_path) as conn:
         tables = {
@@ -128,61 +137,39 @@ def test_store_creates_9_tables_wal_fk_and_seeds_idempotently(tmp_path: Path) ->
                 "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
             ).fetchall()
         }
-        assert EXPECTED_TABLES.issubset(tables)
+        assert EXPECTED_CORE_TABLES.issubset(tables)
         mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
         assert str(mode).lower() == "wal"
 
-    # Version recorded in settings
-    assert store.get_setting("schema_version") == 1
+    assert store.get_setting("schema_version") == 5
+    assert [m["version"] for m in store.list_migrations()] == [1, 2, 3, 4, 5]
 
-    # Default seeds exist
-    avatars = store.list_avatars()
-    voices = store.list_voices()
-    roles = store.list_roles()
-    assert len(avatars) >= 1
-    assert any(v["provider_voice"] == "zh-CN-XiaoxiaoNeural" for v in voices)
-    assert len(roles) == 1
-    assert roles[0]["is_default"] is True
+    # Legacy DB with pre-existing admins/sessions data re-initializes cleanly without checksum failure
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "INSERT INTO admins (id, username, password_hash, role, is_active, created_at, updated_at) "
+            "VALUES ('adm_old', 'oldadmin', 'scrypt$stub', 'admin', 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')"
+        )
+        conn.commit()
+    store.close()
 
-    # Running initialize again is idempotent (no duplicate seeds)
-    av_count = len(avatars)
-    v_count = len(voices)
-    r_count = len(roles)
-    store.initialize()
-    assert len(store.list_avatars()) == av_count
-    assert len(store.list_voices()) == v_count
-    assert len(store.list_roles()) == r_count
+    reopened = StudioStore(db_path)
+    reopened.initialize()
+    try:
+        assert [m["version"] for m in reopened.list_migrations()] == [1, 2, 3, 4, 5]
+        assert len(reopened.list_avatars()) >= 1
+        assert any(v["provider_voice"] == "zh-CN-XiaoxiaoNeural" for v in reopened.list_voices())
+        roles = reopened.list_roles()
+        assert len(roles) == 1
+        assert roles[0]["is_default"] is True
+    finally:
+        reopened.close()
 
 
-def test_admin_session_role_device_and_secret_guard(tmp_path: Path) -> None:
+def test_role_device_and_secret_guard(tmp_path: Path) -> None:
     db_path = tmp_path / "talkalive.db"
     store = StudioStore(db_path)
     store.initialize()
-
-    assert store.count_admins() == 0
-    admin = store.create_admin("admin", hash_password("SecurePass99!"))
-    assert store.count_admins() == 1
-    assert admin["username"] == "admin"
-    assert "password_hash" not in admin
-
-    # Duplicate admin username rejected
-    with pytest.raises(ValueError, match="exists"):
-        store.create_admin("admin", hash_password("AnotherPass99!"))
-
-    # Session stores SHA-256 hash only
-    raw_session, sess = store.create_session(admin["id"], ttl_days=7)
-    with sqlite3.connect(db_path) as conn:
-        row = conn.execute("SELECT token_hash, csrf_token FROM sessions WHERE id=?", (sess["id"],)).fetchone()
-        assert row is not None
-        assert row[0] == sha256_hex(raw_session)
-        assert row[0] != raw_session
-        assert row[1] == sess["csrf_token"]
-
-    loaded_sess = store.get_session_by_token(raw_session)
-    assert loaded_sess is not None
-    assert loaded_sess["username"] == "admin"
-    assert store.delete_session_by_token(raw_session) is True
-    assert store.get_session_by_token(raw_session) is None
 
     # Default role uniqueness & protection
     default_role = store.list_roles()[0]

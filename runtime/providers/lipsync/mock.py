@@ -6,9 +6,10 @@ import secrets
 from typing import Any
 
 from runtime.contracts import AudioChunk
+from runtime.providers.lipsync.base import BaseLipSyncProvider, BaseLipSyncSession
 
 
-class MockLipSyncSession:
+class MockLipSyncSession(BaseLipSyncSession):
     """In-memory LipSync session synchronizing 9-state avatar switches and virtual PCM progress."""
 
     def __init__(self, session_id: str, avatar_id: str, *, pcm_v1: bool = True) -> None:
@@ -54,8 +55,18 @@ class MockLipSyncSession:
         self.closed = True
 
 
-class MockLipSyncProvider:
+class MockLipSyncProvider(BaseLipSyncProvider):
     """Zero-GPU pre-baked/canvas mock LipSync provider."""
+
+    provider_id = "mock"
+    display_name = "CPU Mock 渲染器"
+    display_name_en = "CPU Mock Renderer"
+    protocol = "mock-9state"
+    mode = "local"
+    badge = "零显卡推荐"
+    badge_en = "CPU Zero-GPU"
+    description = "无需 GPU，播放 9 态无缝动作视频并实时同步情绪状态机。"
+    description_en = "Zero-GPU playback of 9-state seamless loops synced with the emotion state machine."
 
     async def open_session(
         self,

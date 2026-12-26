@@ -1,0 +1,61 @@
+name: Feature Request
+description: Propose a new capability for Core Runtime, TalkAlive Studio (/admin), avatar-pack, or an ecosystem integration.
+title: "[Feat]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        We welcome focused, high-leverage proposals!
+        > **Submitting a specific ASR / LLM / TTS / LipSync / Knowledge / Tool provider plugin?** Please use the **Provider Submission** issue template instead so contract and security checks are captured cleanly.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Feature Area
+      description: Which layer of TalkAlive does this request belong to?
+      options:
+        - Core Runtime (WebSocket/WebRTC pipeline, [emo:*] choreography, barge-in, 6-slot registry)
+        - TalkAlive Studio (/admin UI, Roles, Avatars, Emotion Mapping Editor, Clip Baking, WebGL2 Chroma Key)
+        - New Provider / Protocol Integration (6 slots)
+        - avatar-pack Skill / CLI & LipSync Worker (backends/livetalking)
+        - Deployment, Packaging & Benchmarks (Docker, Pinokio, AutoDL, Live Demo)
+        - Documentation & Developer Experience
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement & Use Case
+      description: What real-world workflow or pain point does this solve? Include target hardware (CPU / Apple Silicon / NVIDIA GPU) if relevant.
+      placeholder: "As a developer deploying TalkAlive in ..., I need ... because ..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the API, UI behavior, configuration schema, or architectural design you have in mind.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered & Constraints
+      description: Any workarounds, trade-offs, zero-build/zero-weight constraints, or licensing considerations?
+    validations:
+      required: false
+
+  - type: dropdown
+    id: pr_willingness
+    attributes:
+      label: Contribution Interest
+      options:
+        - I would like to implement this and open a Pull Request
+        - I can help test and review once implemented
+        - Feature idea only (not planning to submit a PR right now)
+    validations:
+      required: false

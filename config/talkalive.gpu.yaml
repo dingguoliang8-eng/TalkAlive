@@ -1,0 +1,156 @@
+# TalkAlive GPU Mode Configuration Template (All Open-Source, Zero API Key)
+# Used automatically when starting with:
+#   ./scripts/quickstart.sh --gpu
+#   .\scripts\quickstart.ps1 -Mode gpu
+#   TALKALIVE_START_MODE=gpu
+#   docker compose --profile gpu up
+#
+# Precedence (high -> low):
+#   1. Explicit terminal environment variables (e.g. OPENAI_MODEL / ASR_PROVIDER / TTS_PROVIDER / LIPSYNC_BACKEND)
+#   2. Persisted SQLite defaults configured in /admin#models (is_default=1)
+#   3. This startup mode baseline (config/talkalive.gpu.yaml)
+
+server:
+  host: "127.0.0.1"
+  port: 8000
+  cors_origins:
+    - "*"
+
+admin:
+  admin_token: "${TALKALIVE_ADMIN_TOKEN:-}"
+  allow_unauthenticated_public: false
+  db_path: "${TALKALIVE_DB_PATH:-data/talkalive.db}"
+  device_offline_seconds: 90
+  cookie_secure: false
+
+emotions:
+  profile_path: "config/emotions.default.json"
+  profile_name: "demo_9state"
+  prompt_template: "runtime/prompts/emotion.tmpl"
+
+# 1. ASR — Local SenseVoice (open-source, zero API key)
+asr:
+  enabled: true
+  provider: "sensevoice_local"
+  openai_whisper:
+    base_url: "${OPENAI_BASE_URL:-https://api.openai.com/v1}"
+    api_key: "${OPENAI_API_KEY:-}"
+    model: "whisper-1"
+    language: "zh"
+  sensevoice_local:
+    url: "${SENSEVOICE_URL:-http://127.0.0.1:50000/api/v1/asr}"
+    lang: "${SENSEVOICE_LANG:-auto}"
+
+# 2. LLM — Local Ollama qwen3.5:4b (open-source, zero API key)
+# Uses OLLAMA_BASE_URL so Docker Compose can point at host.docker.internal without clobbering ASR/TTS via OPENAI_BASE_URL.
+llm:
+  provider: "openai_compat"
+  openai_compat:
+    base_url: "${OLLAMA_BASE_URL:-http://127.0.0.1:11434/v1}"
+    api_key: "${OPENAI_API_KEY:-ollama}"
+    model: "${OPENAI_MODEL:-qwen3.5:4b}"
+    temperature: 0.7
+    timeout_s: 60.0
+    max_tokens: 512
+    thinking_mode: "off"
+    thinking_dialect: "openai_effort"
+    thinking_effort: "default"
+    system_prompt: >
+      你是 TalkAlive 实时数字人助手，回答简洁自然、富有口语感。
+      默认使用中文回复；当用户使用英文提问时，请自然地用英文回复。
+      遇到时间或日期查询时，必须先调用 get_current_time 工具，禁止凭空猜测日期。
+
+# 3. TTS — Edge-TTS (zero API key)
+tts:
+  enabled: true
+  provider: "edge_tts"
+  edge_tts:
+    voice: "${EDGE_TTS_VOICE:-zh-CN-XiaoxiaoNeural}"
+    rate: "+0%"
+  openai_tts:
+    base_url: "${OPENAI_BASE_URL:-https://api.openai.com/v1}"
+    api_key: "${OPENAI_API_KEY:-}"
+    model: "tts-1"
+    voice: "alloy"
+  f5_tts:
+    base_url: "${F5_TTS_BASE_URL:-}"
+    api_key_env: "${F5_TTS_API_KEY_ENV:-}"
+    model: "${F5_TTS_MODEL:-F5-TTS}"
+    ref_audio_path: "${F5_TTS_REF_AUDIO_PATH:-}"
+    ref_audio_root: "${F5_TTS_REF_AUDIO_ROOT:-}"
+    ref_text: "${F5_TTS_REF_TEXT:-}"
+    speaker: "${F5_TTS_SPEAKER:-}"
+    speed: 1.0
+    timeout_s: 30.0
+    allowed_hosts: []
+    allow_private_hosts: "${F5_TTS_ALLOW_PRIVATE_HOSTS:-false}"
+    endpoint_path: "/v1/tts"
+    pcm_sample_rate: 24000
+  qwen3_tts:
+    base_url: "${QWEN3_TTS_BASE_URL:-}"
+    api_key_env: "${QWEN3_TTS_API_KEY_ENV:-}"
+    model: "${QWEN3_TTS_MODEL:-qwen3-tts}"
+    ref_audio_path: "${QWEN3_TTS_REF_AUDIO_PATH:-}"
+    ref_audio_root: "${QWEN3_TTS_REF_AUDIO_ROOT:-}"
+    ref_text: "${QWEN3_TTS_REF_TEXT:-}"
+    speaker: "${QWEN3_TTS_SPEAKER:-}"
+    speed: 1.0
+    language: "auto"
+    instruct: ""
+    timeout_s: 30.0
+    allowed_hosts: []
+    allow_private_hosts: "${QWEN3_TTS_ALLOW_PRIVATE_HOSTS:-false}"
+    endpoint_path: "/v1/audio/speech"
+    pcm_sample_rate: 24000
+
+# 4. LipSync — MuseTalk 1.5 Worker (NVIDIA CUDA or Apple Silicon MPS Worker / remote Worker)
+lipsync:
+  backend: "${LIPSYNC_BACKEND:-musetalk-1.5}"
+  livetalking:
+    base_url: "${LIVETALKING_URL:-http://127.0.0.1:8010}"
+    pcm_v1_enabled: true
+    ice_servers:
+      - urls: ["stun:stun.l.google.com:19302"]
+
+# 5. Knowledge — Local Markdown/JSON BM25
+knowledge:
+  enabled: true
+  provider: "local_docs"
+  timeout_s: 2.0
+  local_docs:
+    docs_dir: "examples/knowledge"
+    top_k: 3
+  ragflow:
+    base_url: "http://127.0.0.1:9380"
+    api_key: "${RAGFLOW_API_KEY:-}"
+    dataset_ids: []
+    similarity_threshold: 0.2
+    top_k: 3
+    timeout_s: 10.0
+
+# 6. Tools — get_current_time / web_search / get_weather / get_news enabled by default (keyless)
+tools:
+  enabled: true
+  thinking_trigger_ms: 0
+  builtins:
+    get_current_time:
+      enabled: true
+      timezone: "Asia/Shanghai"
+    web_search:
+      enabled: true
+      provider: "auto"                # auto | duckduckgo | tavily | metaso | bocha | searxng
+      searxng_url: ""
+      timeout_s: 10.0
+    get_weather:
+      enabled: true
+      provider: "open_meteo"          # open_meteo | qweather
+      api_host: ""
+      timeout_s: 8.0
+    get_news:
+      enabled: true
+      rss_url: ""
+      timeout_s: 8.0
+    http_webhook:
+      enabled: false
+      allowed_hosts: []
+      timeout_s: 8.0
