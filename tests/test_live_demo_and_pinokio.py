@@ -153,6 +153,14 @@ def test_dockerfile_and_github_workflows_valid() -> None:
         assert f"COPY {demo_dir} ./{demo_dir}" in dockerfile
     assert "weights" not in dockerfile.lower().split("zero model weights")[-1] or "COPY weights" not in dockerfile
 
+    # README & README_ZH standalone docker run snippets must match Dockerfile fail-closed auth guard
+    for readme_name in ("README.md", "README_ZH.md"):
+        readme_text = (REPO_ROOT / readme_name).read_text(encoding="utf-8")
+        assert "-p 127.0.0.1:8000:8000 -e TALKALIVE_ALLOW_UNAUTHENTICATED_PUBLIC=1 ghcr.io/dingguoliang8-eng/talkalive:latest" in readme_text
+        assert "-p 8000:8000 -e TALKALIVE_ADMIN_TOKEN=<your-strong-secret> ghcr.io/dingguoliang8-eng/talkalive:latest" in readme_text
+        assert "docker run --rm -p 127.0.0.1:8000:8000 ghcr.io/dingguoliang8-eng/talkalive:latest" not in readme_text
+        assert "docker run --rm -p 8000:8000 ghcr.io/dingguoliang8-eng/talkalive:latest" not in readme_text
+
     pages_wf = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8"))
     assert "jobs" in pages_wf and "build" in pages_wf["jobs"] and "deploy" in pages_wf["jobs"]
 

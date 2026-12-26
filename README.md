@@ -317,9 +317,13 @@ Measured end-to-end on **Apple M5 (32 GB unified memory, MPS/MLX)** and **NVIDIA
 - **Pinokio (1-Click)**: **Discover → Download from URL** → paste `https://github.com/dingguoliang8-eng/TalkAlive` → **Install → Start**.
 - **Prebuilt Docker (GHCR)**:
   ```bash
-  docker run --rm -p 127.0.0.1:8000:8000 ghcr.io/dingguoliang8-eng/talkalive:latest
+  # Local loopback demo (binds 127.0.0.1 only; explicit opt-in for container 0.0.0.0 listener)
+  docker run --rm -p 127.0.0.1:8000:8000 -e TALKALIVE_ALLOW_UNAUTHENTICATED_PUBLIC=1 ghcr.io/dingguoliang8-eng/talkalive:latest
+
+  # Public / LAN exposure (always require a strong admin token)
+  docker run --rm -p 8000:8000 -e TALKALIVE_ADMIN_TOKEN=<your-strong-secret> ghcr.io/dingguoliang8-eng/talkalive:latest
   ```
-  <sub>When binding non-loopback interfaces (e.g. `0.0.0.0:8000`), always pass `-e TALKALIVE_ADMIN_TOKEN=<your-token>`.</sub>
+  <sub>Because the container listens on `0.0.0.0:8000` internally (`Dockerfile`), standalone `docker run` fails closed at startup unless you pass `-e TALKALIVE_ADMIN_TOKEN=<your-strong-secret>` (public/LAN) or explicitly opt in with `-e TALKALIVE_ALLOW_UNAUTHENTICATED_PUBLIC=1` on a loopback-only `-p 127.0.0.1:8000:8000` port mapping.</sub>
 
 ### Local Source — CPU / Rehearsal Mode (Python `>= 3.11`)
 

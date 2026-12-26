@@ -317,9 +317,13 @@ flowchart LR
 - **Pinokio 一键安装**：**Discover → Download from URL** → 填入 `https://github.com/dingguoliang8-eng/TalkAlive` → **Install → Start**。
 - **预构建 Docker（GHCR）**：
   ```bash
-  docker run --rm -p 127.0.0.1:8000:8000 ghcr.io/dingguoliang8-eng/talkalive:latest
+  # 本地回环体验（仅暴露 127.0.0.1，显式豁免容器内 0.0.0.0 监听护栏）
+  docker run --rm -p 127.0.0.1:8000:8000 -e TALKALIVE_ALLOW_UNAUTHENTICATED_PUBLIC=1 ghcr.io/dingguoliang8-eng/talkalive:latest
+
+  # 公网 / 局域网暴露（强制配置强口令管理令牌）
+  docker run --rm -p 8000:8000 -e TALKALIVE_ADMIN_TOKEN=<your-strong-secret> ghcr.io/dingguoliang8-eng/talkalive:latest
   ```
-  <sub>如需非回环暴露（如 `0.0.0.0:8000`），务必同时传入 `-e TALKALIVE_ADMIN_TOKEN=<你的令牌>`。</sub>
+  <sub>容器内默认监听 `0.0.0.0:8000`（见 `Dockerfile`），直接 `docker run` 会触发非回环鉴权护栏拒启：公网/局域网请传 `-e TALKALIVE_ADMIN_TOKEN=<your-strong-secret>`，仅限本机回环 `-p 127.0.0.1:8000:8000` 演练时传 `-e TALKALIVE_ALLOW_UNAUTHENTICATED_PUBLIC=1`。</sub>
 
 ### 本地源码 — CPU 演练模式（Python `>= 3.11`）
 
