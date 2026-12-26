@@ -15,7 +15,13 @@ _ENV_EXPR = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-(.*?))?\}")
 
 def _expand_env(value: Any) -> Any:
     if isinstance(value, str):
-        return _ENV_EXPR.sub(lambda m: os.environ.get(m.group(1), m.group(2) or ""), value)
+        def _replace(m: re.Match[str]) -> str:
+            raw = os.environ.get(m.group(1))
+            if raw is None or not raw.strip():
+                return m.group(2) or ""
+            return raw
+
+        return _ENV_EXPR.sub(_replace, value)
     if isinstance(value, list):
         return [_expand_env(item) for item in value]
     if isinstance(value, dict):
@@ -23,15 +29,19 @@ def _expand_env(value: Any) -> Any:
     return value
 
 
+def _env_str(name: str) -> str:
+    return os.environ.get(name, "").strip()
+
+
 def _env_bool(name: str, default: bool) -> bool:
     raw = os.environ.get(name)
-    if raw is None or raw == "":
+    if raw is None or not raw.strip():
         return default
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
 class ServerConfig(BaseModel):
-    host: str = "0.0.0.0"
+    host: str = "127.0.0.1"
     port: int = 8000
     cors_origins: list[str] = Field(default_factory=lambda: ["*"])
     default_avatar: str = "female"
@@ -68,9 +78,14 @@ class OpenAICompatLLMConfig(BaseModel):
     model: str = "gpt-4o-mini"
     temperature: float = 0.7
     timeout_s: float = 30.0
+    max_tokens: int = 1024
+    thinking_mode: str = "off"
+    thinking_dialect: str = "auto"
+    thinking_effort: str = ""
     system_prompt: str = (
         "你是 TalkAlive 实时数字人助手，回答简洁自然、富有口语感。"
         "默认使用中文回复；当用户使用英文提问时，请自然地用英文回复。"
+        "遇到时间或日期查询时，必须先调用 get_current_time 工具，禁止凭空猜测日期。"
     )
 
 
@@ -84,11 +99,19 @@ class EdgeTTSConfig(BaseModel):
     rate: str = "+0%"
 
 
+class KokoroLocalTTSConfig(BaseModel):
+    model_dir: str = "weights/kokoro-onnx/kokoro-int8-multi-lang-v1_1"
+    voice: str = "zf_001"
+    speed: float = 1.0
+    num_threads: int = 4
+
+
 class OpenAITTSConfig(BaseModel):
     base_url: str = "https://api.openai.com/v1"
     api_key: str = ""
     model: str = "tts-1"
     voice: str = "alloy"
+    input_sample_rate: int = 16000
 
 
 class F5TTSConfig(BaseModel):
@@ -105,6 +128,7 @@ class F5TTSConfig(BaseModel):
     allow_private_hosts: bool = False
     max_ref_audio_bytes: int = 10 * 1024 * 1024
     endpoint_path: str = "/v1/tts"
+    pcm_sample_rate: int = 24000
 
 
 class Qwen3TTSConfig(BaseModel):
@@ -123,12 +147,14 @@ class Qwen3TTSConfig(BaseModel):
     allow_private_hosts: bool = False
     max_ref_audio_bytes: int = 10 * 1024 * 1024
     endpoint_path: str = "/v1/audio/speech"
+    pcm_sample_rate: int = 24000
 
 
 class TTSConfig(BaseModel):
     enabled: bool = True
     provider: str = "edge_tts"
     edge_tts: EdgeTTSConfig = Field(default_factory=EdgeTTSConfig)
+    kokoro_local: KokoroLocalTTSConfig = Field(default_factory=KokoroLocalTTSConfig)
     openai_tts: OpenAITTSConfig = Field(default_factory=OpenAITTSConfig)
     f5_tts: F5TTSConfig = Field(default_factory=F5TTSConfig)
     qwen3_tts: Qwen3TTSConfig = Field(default_factory=Qwen3TTSConfig)
@@ -152,10 +178,21 @@ class LocalDocsConfig(BaseModel):
     top_k: int = 3
 
 
+class RAGFlowConfig(BaseModel):
+    base_url: str = "http://127.0.0.1:9380"
+    api_key: str = ""
+    dataset_ids: list[str] = Field(default_factory=list)
+    similarity_threshold: float = 0.2
+    top_k: int = 3
+    timeout_s: float = 10.0
+
+
 class KnowledgeConfig(BaseModel):
     enabled: bool = True
     provider: str = "local_docs"
+    timeout_s: float = Field(default=2.0, gt=0.0)
     local_docs: LocalDocsConfig = Field(default_factory=LocalDocsConfig)
+    ragflow: RAGFlowConfig = Field(default_factory=RAGFlowConfig)
 
 
 class TimeToolConfig(BaseModel):
@@ -169,8 +206,31 @@ class WebhookToolConfig(BaseModel):
     timeout_s: float = 8.0
 
 
+class WebSearchToolConfig(BaseModel):
+    enabled: bool = True
+    provider: str = "auto"
+    searxng_url: str = ""
+    timeout_s: float = 10.0
+
+
+class WeatherToolConfig(BaseModel):
+    enabled: bool = True
+    provider: str = "open_meteo"
+    api_host: str = ""
+    timeout_s: float = 8.0
+
+
+class NewsToolConfig(BaseModel):
+    enabled: bool = True
+    rss_url: str = ""
+    timeout_s: float = 8.0
+
+
 class BuiltinToolsConfig(BaseModel):
     get_current_time: TimeToolConfig = Field(default_factory=TimeToolConfig)
+    web_search: WebSearchToolConfig = Field(default_factory=WebSearchToolConfig)
+    get_weather: WeatherToolConfig = Field(default_factory=WeatherToolConfig)
+    get_news: NewsToolConfig = Field(default_factory=NewsToolConfig)
     http_webhook: WebhookToolConfig = Field(default_factory=WebhookToolConfig)
 
 
@@ -180,8 +240,17 @@ class ToolsConfig(BaseModel):
     builtins: BuiltinToolsConfig = Field(default_factory=BuiltinToolsConfig)
 
 
+class AdminConfig(BaseModel):
+    admin_token: str = ""
+    allow_unauthenticated_public: bool = False
+    db_path: str = "data/talkalive.db"
+    device_offline_seconds: int = 90
+    cookie_secure: bool = False
+
+
 class TalkAliveConfig(BaseModel):
     server: ServerConfig = Field(default_factory=ServerConfig)
+    admin: AdminConfig = Field(default_factory=AdminConfig)
     emotions: EmotionsConfig = Field(default_factory=EmotionsConfig)
     asr: ASRConfig = Field(default_factory=ASRConfig)
     llm: LLMConfig = Field(default_factory=LLMConfig)
@@ -207,8 +276,16 @@ class TalkAliveConfig(BaseModel):
         return "mock" if self.lipsync.backend == "mock" else "livetalking"
 
 
+_DEFAULT_REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
 def repo_root() -> Path:
-    return Path(__file__).resolve().parent.parent
+    if (_DEFAULT_REPO_ROOT / "config" / "emotions.default.json").is_file():
+        return _DEFAULT_REPO_ROOT
+    cwd = Path.cwd().resolve()
+    if (cwd / "config" / "emotions.default.json").is_file():
+        return cwd
+    return _DEFAULT_REPO_ROOT
 
 
 def resolve_repo_path(relative_or_abs: str | Path) -> Path:
@@ -217,8 +294,24 @@ def resolve_repo_path(relative_or_abs: str | Path) -> Path:
 
 
 def load_config(path: str | Path | None = None) -> TalkAliveConfig:
-    env_path = os.environ.get("TALKALIVE_CONFIG")
-    cfg_path = Path(path or env_path or (repo_root() / "config" / "talkalive.example.yaml"))
+    env_path = _env_str("TALKALIVE_CONFIG")
+    start_mode = _env_str("TALKALIVE_START_MODE").lower()
+    if path:
+        cfg_path = Path(path)
+    elif env_path:
+        cfg_path = Path(env_path)
+    else:
+        root = repo_root()
+        local_cfg = root / "config" / "talkalive.local.yaml"
+        skip_repo_local_in_pytest = (
+            bool(os.environ.get("PYTEST_CURRENT_TEST"))
+            and root.resolve() == _DEFAULT_REPO_ROOT.resolve()
+        )
+        if not start_mode and local_cfg.is_file() and not skip_repo_local_in_pytest:
+            cfg_path = local_cfg
+        else:
+            default_cfg_name = "talkalive.gpu.yaml" if start_mode == "gpu" else "talkalive.example.yaml"
+            cfg_path = root / "config" / default_cfg_name
     raw: dict[str, Any] = {}
     if cfg_path.is_file():
         loaded = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
@@ -228,85 +321,134 @@ def load_config(path: str | Path | None = None) -> TalkAliveConfig:
     cfg = TalkAliveConfig.model_validate(raw)
 
     # Explicit environment overrides for 60s quickstart and container profiles
-    if "ASR_PROVIDER" in os.environ:
-        cfg.asr.provider = os.environ["ASR_PROVIDER"].strip()
+    if asr_provider := _env_str("ASR_PROVIDER"):
+        cfg.asr.provider = asr_provider
         cfg.asr.enabled = cfg.asr.provider != "off"
     if "ASR_ENABLED" in os.environ:
         cfg.asr.enabled = _env_bool("ASR_ENABLED", cfg.asr.enabled)
-    if "SENSEVOICE_URL" in os.environ and os.environ["SENSEVOICE_URL"].strip():
-        cfg.asr.sensevoice_local.url = os.environ["SENSEVOICE_URL"].strip()
-    if "SENSEVOICE_LANG" in os.environ and os.environ["SENSEVOICE_LANG"].strip():
-        cfg.asr.sensevoice_local.lang = os.environ["SENSEVOICE_LANG"].strip()
+    if sensevoice_url := _env_str("SENSEVOICE_URL"):
+        cfg.asr.sensevoice_local.url = sensevoice_url
+    if sensevoice_lang := _env_str("SENSEVOICE_LANG"):
+        cfg.asr.sensevoice_local.lang = sensevoice_lang
 
-    if "TTS_PROVIDER" in os.environ:
-        cfg.tts.provider = os.environ["TTS_PROVIDER"].strip()
+    if tts_provider := _env_str("TTS_PROVIDER"):
+        cfg.tts.provider = tts_provider
         cfg.tts.enabled = cfg.tts.provider != "off"
     if "TTS_ENABLED" in os.environ:
         cfg.tts.enabled = _env_bool("TTS_ENABLED", cfg.tts.enabled)
-    if "EDGE_TTS_VOICE" in os.environ and os.environ["EDGE_TTS_VOICE"].strip():
-        cfg.tts.edge_tts.voice = os.environ["EDGE_TTS_VOICE"].strip()
+    if edge_voice := _env_str("EDGE_TTS_VOICE"):
+        cfg.tts.edge_tts.voice = edge_voice
+    if kokoro_dir := _env_str("KOKORO_MODEL_DIR"):
+        cfg.tts.kokoro_local.model_dir = kokoro_dir
+    if kokoro_voice := _env_str("KOKORO_VOICE"):
+        cfg.tts.kokoro_local.voice = kokoro_voice
 
-    if "F5_TTS_BASE_URL" in os.environ:
-        cfg.tts.f5_tts.base_url = os.environ["F5_TTS_BASE_URL"].strip()
-    if "F5_TTS_API_KEY_ENV" in os.environ:
-        cfg.tts.f5_tts.api_key_env = os.environ["F5_TTS_API_KEY_ENV"].strip()
-    if "F5_TTS_MODEL" in os.environ and os.environ["F5_TTS_MODEL"].strip():
-        cfg.tts.f5_tts.model = os.environ["F5_TTS_MODEL"].strip()
-    if "F5_TTS_REF_AUDIO_PATH" in os.environ:
-        cfg.tts.f5_tts.ref_audio_path = os.environ["F5_TTS_REF_AUDIO_PATH"].strip()
-    if "F5_TTS_REF_AUDIO_ROOT" in os.environ:
-        cfg.tts.f5_tts.ref_audio_root = os.environ["F5_TTS_REF_AUDIO_ROOT"].strip()
-    if "F5_TTS_REF_TEXT" in os.environ:
-        cfg.tts.f5_tts.ref_text = os.environ["F5_TTS_REF_TEXT"].strip()
-    if "F5_TTS_SPEAKER" in os.environ:
-        cfg.tts.f5_tts.speaker = os.environ["F5_TTS_SPEAKER"].strip()
+    if f5_base_url := _env_str("F5_TTS_BASE_URL"):
+        cfg.tts.f5_tts.base_url = f5_base_url
+    if f5_key_env := _env_str("F5_TTS_API_KEY_ENV"):
+        cfg.tts.f5_tts.api_key_env = f5_key_env
+    if f5_model := _env_str("F5_TTS_MODEL"):
+        cfg.tts.f5_tts.model = f5_model
+    if f5_ref_path := _env_str("F5_TTS_REF_AUDIO_PATH"):
+        cfg.tts.f5_tts.ref_audio_path = f5_ref_path
+    if f5_ref_root := _env_str("F5_TTS_REF_AUDIO_ROOT"):
+        cfg.tts.f5_tts.ref_audio_root = f5_ref_root
+    if f5_ref_text := _env_str("F5_TTS_REF_TEXT"):
+        cfg.tts.f5_tts.ref_text = f5_ref_text
+    if f5_speaker := _env_str("F5_TTS_SPEAKER"):
+        cfg.tts.f5_tts.speaker = f5_speaker
     if "F5_TTS_ALLOW_PRIVATE_HOSTS" in os.environ:
         cfg.tts.f5_tts.allow_private_hosts = _env_bool(
             "F5_TTS_ALLOW_PRIVATE_HOSTS", cfg.tts.f5_tts.allow_private_hosts
         )
 
-    if "QWEN3_TTS_BASE_URL" in os.environ:
-        cfg.tts.qwen3_tts.base_url = os.environ["QWEN3_TTS_BASE_URL"].strip()
-    if "QWEN3_TTS_API_KEY_ENV" in os.environ:
-        cfg.tts.qwen3_tts.api_key_env = os.environ["QWEN3_TTS_API_KEY_ENV"].strip()
-    if "QWEN3_TTS_MODEL" in os.environ and os.environ["QWEN3_TTS_MODEL"].strip():
-        cfg.tts.qwen3_tts.model = os.environ["QWEN3_TTS_MODEL"].strip()
-    if "QWEN3_TTS_REF_AUDIO_PATH" in os.environ:
-        cfg.tts.qwen3_tts.ref_audio_path = os.environ["QWEN3_TTS_REF_AUDIO_PATH"].strip()
-    if "QWEN3_TTS_REF_AUDIO_ROOT" in os.environ:
-        cfg.tts.qwen3_tts.ref_audio_root = os.environ["QWEN3_TTS_REF_AUDIO_ROOT"].strip()
-    if "QWEN3_TTS_REF_TEXT" in os.environ:
-        cfg.tts.qwen3_tts.ref_text = os.environ["QWEN3_TTS_REF_TEXT"].strip()
-    if "QWEN3_TTS_SPEAKER" in os.environ:
-        cfg.tts.qwen3_tts.speaker = os.environ["QWEN3_TTS_SPEAKER"].strip()
+    if qwen_base_url := _env_str("QWEN3_TTS_BASE_URL"):
+        cfg.tts.qwen3_tts.base_url = qwen_base_url
+    if qwen_key_env := _env_str("QWEN3_TTS_API_KEY_ENV"):
+        cfg.tts.qwen3_tts.api_key_env = qwen_key_env
+    if qwen_model := _env_str("QWEN3_TTS_MODEL"):
+        cfg.tts.qwen3_tts.model = qwen_model
+    if qwen_ref_path := _env_str("QWEN3_TTS_REF_AUDIO_PATH"):
+        cfg.tts.qwen3_tts.ref_audio_path = qwen_ref_path
+    if qwen_ref_root := _env_str("QWEN3_TTS_REF_AUDIO_ROOT"):
+        cfg.tts.qwen3_tts.ref_audio_root = qwen_ref_root
+    if qwen_ref_text := _env_str("QWEN3_TTS_REF_TEXT"):
+        cfg.tts.qwen3_tts.ref_text = qwen_ref_text
+    if qwen_speaker := _env_str("QWEN3_TTS_SPEAKER"):
+        cfg.tts.qwen3_tts.speaker = qwen_speaker
     if "QWEN3_TTS_ALLOW_PRIVATE_HOSTS" in os.environ:
         cfg.tts.qwen3_tts.allow_private_hosts = _env_bool(
             "QWEN3_TTS_ALLOW_PRIVATE_HOSTS", cfg.tts.qwen3_tts.allow_private_hosts
         )
+    if qwen_rate := _env_str("QWEN3_TTS_PCM_SAMPLE_RATE"):
+        try:
+            rate = int(qwen_rate)
+            if 8000 <= rate <= 192000:
+                cfg.tts.qwen3_tts.pcm_sample_rate = rate
+        except ValueError:
+            pass
 
-    if "LIPSYNC_BACKEND" in os.environ:
-        cfg.lipsync.backend = os.environ["LIPSYNC_BACKEND"].strip()
-    if "DEMO_AVATAR" in os.environ and os.environ["DEMO_AVATAR"].strip():
-        cfg.server.default_avatar = os.environ["DEMO_AVATAR"].strip()
-    if "LIVETALKING_URL" in os.environ:
-        cfg.lipsync.livetalking.base_url = os.environ["LIVETALKING_URL"].strip()
+    if lipsync_backend := _env_str("LIPSYNC_BACKEND"):
+        cfg.lipsync.backend = lipsync_backend
+    if demo_avatar := _env_str("DEMO_AVATAR"):
+        cfg.server.default_avatar = demo_avatar
+    if livetalking_url := _env_str("LIVETALKING_URL"):
+        cfg.lipsync.livetalking.base_url = livetalking_url
 
     if "KNOWLEDGE_ENABLED" in os.environ:
         cfg.knowledge.enabled = _env_bool("KNOWLEDGE_ENABLED", cfg.knowledge.enabled)
+    if knowledge_timeout := _env_str("KNOWLEDGE_TIMEOUT_S"):
+        try:
+            cfg.knowledge.timeout_s = max(0.1, float(knowledge_timeout))
+        except ValueError:
+            pass
     if "TOOLS_ENABLED" in os.environ:
         cfg.tools.enabled = _env_bool("TOOLS_ENABLED", cfg.tools.enabled)
 
-    if "OPENAI_API_KEY" in os.environ:
-        key = os.environ["OPENAI_API_KEY"].strip()
+    if key := _env_str("OPENAI_API_KEY"):
         cfg.llm.openai_compat.api_key = key
         cfg.asr.openai_whisper.api_key = key
         cfg.tts.openai_tts.api_key = key
-    if "OPENAI_BASE_URL" in os.environ:
-        url = os.environ["OPENAI_BASE_URL"].strip()
+    if url := _env_str("OPENAI_BASE_URL"):
         cfg.llm.openai_compat.base_url = url
         cfg.asr.openai_whisper.base_url = url
         cfg.tts.openai_tts.base_url = url
-    if "OPENAI_MODEL" in os.environ:
-        cfg.llm.openai_compat.model = os.environ["OPENAI_MODEL"].strip()
+    if model := _env_str("OPENAI_MODEL"):
+        cfg.llm.openai_compat.model = model
+
+    if host := _env_str("TALKALIVE_HOST"):
+        cfg.server.host = host
+    if port := _env_str("TALKALIVE_PORT"):
+        try:
+            cfg.server.port = int(port)
+        except ValueError:
+            pass
+    if admin_token := _env_str("TALKALIVE_ADMIN_TOKEN"):
+        cfg.admin.admin_token = admin_token
+    if "TALKALIVE_ALLOW_UNAUTHENTICATED_PUBLIC" in os.environ:
+        cfg.admin.allow_unauthenticated_public = _env_bool(
+            "TALKALIVE_ALLOW_UNAUTHENTICATED_PUBLIC",
+            cfg.admin.allow_unauthenticated_public,
+        )
+    if "TALKALIVE_DB_PATH" in os.environ and os.environ["TALKALIVE_DB_PATH"].strip():
+        cfg.admin.db_path = os.environ["TALKALIVE_DB_PATH"].strip()
+    if "DATABASE_URL" in os.environ and os.environ["DATABASE_URL"].strip():
+        db_url = os.environ["DATABASE_URL"].strip()
+        if db_url.startswith("sqlite:///"):
+            cfg.admin.db_path = db_url[len("sqlite:///") :]
+        elif db_url == "sqlite:///:memory:":
+            cfg.admin.db_path = ":memory:"
+        elif "://" in db_url:
+            raise NotImplementedError(
+                f"DATABASE_URL scheme '{db_url.split('://', 1)[0]}' is reserved for enterprise "
+                "MySQL/PostgreSQL deployments (Alembic adapter seam). Default OSS mode supports sqlite:/// only."
+            )
+    if "TALKALIVE_COOKIE_SECURE" in os.environ:
+        cfg.admin.cookie_secure = _env_bool("TALKALIVE_COOKIE_SECURE", cfg.admin.cookie_secure)
+    if "TALKALIVE_DEVICE_OFFLINE_S" in os.environ:
+        try:
+            cfg.admin.device_offline_seconds = max(15, int(os.environ["TALKALIVE_DEVICE_OFFLINE_S"].strip()))
+        except ValueError:
+            pass
 
     return cfg

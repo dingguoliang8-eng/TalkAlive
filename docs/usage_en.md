@@ -20,6 +20,10 @@ TALKALIVE_CONFIG=config/talkalive.local.yaml ./scripts/quickstart.sh
 - `off`: Text-only chat (default).
 - `openai_whisper`: OpenAI-compatible `/audio/transcriptions` endpoint. Default `language: "zh"` (set `"en"` for English speech).
 - `sensevoice_local`: Local SenseVoice HTTP service (default `http://127.0.0.1:50000/api/v1/asr`).
+- Zero-weight native streaming WS protocols (configurable under `/admin#models/asr`, multi-field secrets stay in RAM only):
+  - `doubao_stream_asr`: Volcengine Doubao streaming ASR (1.0 / `seed-asr` 2.0, WSS binary frame + gzip JSON).
+  - `dashscope_paraformer_ws`: Aliyun DashScope Paraformer real-time ASR (WSS duplex JSON).
+  - `funasr_server`: Self-hosted FunASR WebSocket server (`verify_ssl=True` by default).
 
 ```yaml
 asr:
@@ -32,27 +36,35 @@ asr:
     language: "en"             # default is "zh"
 ```
 
-### 1.2 LLM (OpenAI-Compatible Singleton Pool)
+### 1.2 LLM (OpenAI-Compatible Singleton Pool / Native Protocols)
 
-Works with any OpenAI Chat Completions endpoint (OpenAI, DeepSeek, Qwen, Ollama, vLLM) and supports true mid-stream barge-in (`interrupt`):
+Works with any OpenAI Chat Completions endpoint (OpenAI, DeepSeek, Qwen, Ollama, vLLM), plus built-in native `anthropic_messages` and `dify` (`chat-messages` / `workflows/run` / `completion-messages`), all supporting true mid-stream barge-in (`interrupt`). Preset chips in `/admin#models/llm` fill `base_url`, `model`, `api_key_env`, and `thinking_dialect` automatically:
 
 ```yaml
 llm:
-  provider: "openai_compat"
+  provider: "openai_compat"           # openai_compat | anthropic_messages | dify
   openai_compat:
     base_url: "${OPENAI_BASE_URL:-https://api.openai.com/v1}"
     api_key: "${OPENAI_API_KEY:-}"
     model: "${OPENAI_MODEL:-gpt-4o-mini}"
     temperature: 0.7
     timeout_s: 30.0
+    max_tokens: 1024                  # 0 omits max_tokens from request body
+    thinking_mode: "off"              # off | on | auto (use auto for forced-thinking models returning 400)
+    thinking_dialect: "auto"          # auto | passthrough | enable_thinking | thinking_object | chat_template_kwargs | openai_effort | openrouter_reasoning
+    thinking_effort: "default"        # default | low | medium | high (used when thinking_mode=on)
     system_prompt: >
       你是 TalkAlive 实时数字人助手，回答简洁自然、富有口语感。
       默认使用中文回复；当用户使用英文提问时，请自然地用英文回复。
+      遇到时间或日期查询时，必须先调用 get_current_time 工具，禁止凭空猜测日期。
 ```
+
+- Defaults to `thinking_mode: "off"` for responsive live turns; streaming `<think>...</think>` and `reasoning_content` are stripped before TTS.
+- Set `thinking_mode: "auto"` for forced-thinking models that reject explicit disable flags with HTTP 400.
 
 ### 1.3 TTS (Chinese Primary Default + English Voice Examples)
 
-- **Default Chinese Primary Voice**: Zero-key `edge_tts` defaults to **`zh-CN-XiaoxiaoNeural`** (alternative Chinese male voice: `zh-CN-YunxiNeural`).
+- **Default Chinese Primary Voice**: Zero-key `edge_tts` defaults to **`zh-CN-XiaoxiaoNeural`** (alternative Chinese male voice: `zh-CN-YunxiNeural`). When calling `POST /api/v1/tts/preview` without an explicit `voice` override, `select_edge_voice()` automatically matches the text script: pure English text with a `zh-*` default voice switches to `en-US-AriaNeural`, and Chinese text with an `en-*` default switches back to `zh-CN-XiaoxiaoNeural`.
 - **Switch to English Voices**:
   - One-line environment override (recommended):
     ```bash
@@ -62,20 +74,26 @@ llm:
     EDGE_TTS_VOICE=en-US-GuyNeural ./scripts/quickstart.sh
     ```
   - Or edit `tts.edge_tts.voice` in `config/talkalive.local.yaml`.
-- **Commercial / Bilingual Single-Voice Option**: Switch `tts.provider` to `openai_tts` (`alloy`, `nova`, `shimmer` speak both Chinese and English fluently), or set `off` for silent subtitles.
+- **Offline CPU-Only TTS (`kokoro_local`)**: Backed by the optional `sherpa-onnx` extra (not installed by default; install via `pip install -e ".[kokoro]"` or `pip install sherpa-onnx`). Download and extract `kokoro-int8-multi-lang-v1_1.tar.bz2` from [`k2-fsa/sherpa-onnx` (`tts-models`)](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models) to the default directory `weights/kokoro-onnx/kokoro-int8-multi-lang-v1_1` (verify via `python scripts/download_weights.py --engine kokoro-local --check`) for 0-VRAM offline Chinese/English synthesis.
+- **Commercial / Bilingual Single-Voice Option**: Switch `tts.provider` to `openai_tts` (`alloy`, `nova`, `shimmer` speak both Chinese and English fluently, with SiliconFlow and Volcengine Edge Gateway presets), use zero-weight cloning plugins `f5_tts` / `qwen3_tts` (`allow_private_hosts: false` by default), or set `off` for silent subtitles.
+- **Zero-weight native streaming TTS protocols** (multi-field secrets stay in RAM only, never written to SQLite):
+  - `doubao_stream_tts`: Volcengine Doubao bidirectional streaming TTS (1.0 / `seed-tts-2.0`, WSS binary frame + JSON).
+  - `dashscope_cosyvoice_ws`: Aliyun DashScope CosyVoice duplex WS TTS.
+  - `minimax_http_tts`: MiniMax streaming TTS v2 (`t2a_v2`, HTTP SSE + hex PCM).
 
 ### 1.4 LipSync (Real-Time Rendering)
 
 - `mock`: Zero-GPU 25fps live visualizer (automatically plays local 9-state MP4 loops if referenced in `assets/demo-avatar/manifest.json`).
 - `musetalk-1.5` / `wav2lip-256` / `wav2lip-384` / `quicktalk`: Negotiates WebRTC SDP with the GPU LiveTalking worker via `runtime/providers/lipsync/livetalking.py` and streams 16 kHz PCM v1 audio.
 
-### 1.5 Knowledge (Lightweight Local Retrieval)
+### 1.5 Knowledge (Local Retrieval / RAGFlow, Mutually Exclusive)
 
-No external vector database required. Drop `.md`, `.txt`, or `.json` files under `examples/knowledge/` (or set `knowledge.local_docs.docs_dir`), and the runtime injects top-K BM25 snippets into the system prompt automatically.
+- `local_docs` (default): No external vector DB required. Drop `.md`, `.txt`, or `.json` files under `examples/knowledge/` (or set `knowledge.local_docs.docs_dir`), and the runtime injects top-K BM25 snippets as transient user reference context (keeping `messages[0]` prefix cache intact and never persisting RAG snippets in history).
+- `ragflow`: Connects to an external RAGFlow server (mutually exclusive with `local_docs`), bounded per turn by `knowledge.timeout_s` (default `2.0s`, ENV: `KNOWLEDGE_TIMEOUT_S`).
 
-### 1.6 Tools (Function Calling)
+### 1.6 Tools (Function Calling & Hot Reload)
 
-Ships with `get_current_time` (enabled by default) and `http_webhook` (disabled by default; requires an explicit `allowed_hosts` allowlist to prevent SSRF).
+Ships with **5 built-in tools** (`tools:default`): **`get_current_time`** (`Asia/Shanghai`), **`web_search`** (`provider: auto` with keyless Google News / Bing RSS / DuckDuckGo fallback plus optional Tavily / Metaso / Bocha / SearXNG), **`get_weather`** (keyless Open-Meteo default or optional QWeather), and **`get_news`** (SSRF-guarded RSS) are enabled by default; **`http_webhook`** is disabled by default (empty `allowed_hosts` denies all requests to prevent SSRF). Updating tool switches or parameters in `/admin#models/tools` calls `state.registries.invalidate_tools()` and rebuilds `state.tools` **immediately without restarting**.
 
 ---
 
@@ -127,10 +145,11 @@ avatar-pack precheck ./my_photo.png --mode photo
 
 Use a **9:16 vertical half-body/chest-up photo** (`>= 720×1280`, `1080×1920` with face width `>= 384px` recommended, direct gaze, closed lips with no teeth, bare wrists — never distant full-body tiny-face shots).
 
-### Step 2: Generate All 9 States (Must Include Real Dynamic `idle`)
+### Step 2: Generate Multi-State Clips (Must Include Real Dynamic `idle`)
 
-- **Route 1 (Verified & Recommended): `Google Omni 1.2 Flash`** — Official female 9-state Demo model. Generate all 9 start/end same-image locked `4s / 9:16` silent clips (including real dynamic `idle`) in Google Flow Frames mode (or Vertex AI), then pack with `skills/avatar-pack/examples/project.local_import.yaml` (`use_imported_idle: true` by default).
-- **Route 2 (Open Model-Agnostic Extension): Plug In Any Open-Source or Commercial Model** — Connect any open-source or commercial video model for benchmarking via `local_import`, `examples/project.http_template.yaml`, or a custom `VideoGenProvider` (experimental/community model matrix in [`skills/avatar-pack/SKILL.md`](../skills/avatar-pack/SKILL.md)).
+- **Recommended Route A: `Google Flow / Gemini` (`google_gflow` / `google_gemini`)** — Used for the built-in showroom hosts, livestream host, and stylized 3D sample packs. Generate a 9:16 anchor (`nano3` / `gemini-nano-banana-3`), then generate start/end same-image locked `4s / 9:16` silent clips (including real dynamic `idle`) with `omni-1.2-flash` via the `google_gflow` / `google_gemini` presets or `local_import`.
+- **Recommended Route B: `Aliyun DashScope Wan2.7 Suite` (`aliyun_dashscope`)** — Direct API integration (`DASHSCOPE_API_KEY`) pairing `wan2.7-image-pro` (2K async Plan B 2-Ref role isolation) with `wan2.7-i2v` (`4s / 1080P` start/end-locked async API, built-in `[3:-1]` edge brightness trim, awake-eyes lock, and closed-lip prompt templates); verified on built-in showroom and livestream sample packs.
+- **Open Model-Agnostic Extension: Plug In Any Open-Source or Commercial Model** — Connect any open-source or commercial video model for benchmarking via `local_import`, `examples/project.http_template.yaml`, or a custom `VideoGenProvider` (full model matrix in [`skills/avatar-pack/SKILL.md`](../skills/avatar-pack/SKILL.md)).
 
 ### Step 3: Build Master Pack, Check Dual QA Gates & Visual Review
 

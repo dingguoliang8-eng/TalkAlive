@@ -109,24 +109,94 @@
           <div class="stage-avatar-pills" role="group" aria-label="切换舞台形象">
             <button class="seg-pill-btn active" type="button" data-hero-avatar="female" data-i18n="pillFemale">展厅女主</button>
             <button class="seg-pill-btn" type="button" data-hero-avatar="male" data-i18n="pillMale">展厅男主</button>
+            <button class="seg-pill-btn" type="button" data-hero-avatar="flagship_female" data-i18n="pillFlagshipFemale">旗舰展厅女</button>
+            <button class="seg-pill-btn" type="button" data-hero-avatar="greenscreen_female" data-i18n="pillGreenscreenFemale">绿幕换景女</button>
             <button class="seg-pill-btn" type="button" data-hero-avatar="3d" data-i18n="pill3d">3D 卡通</button>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- All 6 Characters Gallery (Google Flow 4 + Qwen/Wan 2) -->
+    <!-- All 10 Open-Source Characters Gallery (4 Flagship v4 + 6 Existing) -->
     <section id="scenes" class="section-band soft">
       <div class="container">
         <div class="section-head">
           <div>
-            <span class="eyebrow" data-i18n="galleryEyebrow">6 Live Characters</span>
-            <h2 class="display-lg" data-i18n="galleryTitle">双引擎 6 套角色，全部在线可对话</h2>
-            <p data-i18n="gallerySub">Google Flow（720p 原片）与千问 / 万相（1080p 原生）覆盖展厅讲解、带货直播与风格化 3D 卡通。</p>
+            <span class="eyebrow" data-i18n="galleryEyebrow">10 Open-Source Characters</span>
+            <h2 class="display-lg" data-i18n="galleryTitle">10 套全开源免费角色，全部在线可对话</h2>
+            <p data-i18n="gallerySub">覆盖原生 1080p 新版旗舰展厅、纯绿幕 WebGL2 实时换景、带货直播与风格化 3D 卡通，全部开源内置可立即体验。</p>
           </div>
         </div>
 
         <div id="scenesGalleryGrid" class="gallery-grid">
+          <a class="scene-card" href="./studio.html?model=aliyun&amp;scene=showroom&amp;avatar=flagship_female">
+            <div class="scene-card-media">
+              <video src="./previews/aliyun/showroom/showroom_female_v4/welcome.mp4" poster="./previews/aliyun/showroom/showroom_female_v4/welcome.webp" autoplay loop muted playsinline preload="metadata"></video>
+            </div>
+            <div class="scene-card-body">
+              <div class="scene-card-meta">
+                <h3 class="scene-card-title">旗舰展厅女顾问 · v4</h3>
+                <span class="spec-group"><span class="badge-pill">1080p 原生</span></span>
+              </div>
+              <p class="scene-card-desc">原生 1080p 旗舰展厅女主播：9 态闭唇动作与 5 条真实有声口型演示。</p>
+              <div class="scene-card-footer">
+                <span data-i18n="cardActionTry">进入体验台</span>
+                <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+              </div>
+            </div>
+          </a>
+
+          <a class="scene-card" href="./studio.html?model=aliyun&amp;scene=showroom&amp;avatar=flagship_male">
+            <div class="scene-card-media">
+              <video src="./previews/aliyun/showroom/showroom_male_v4/welcome.mp4" poster="./previews/aliyun/showroom/showroom_male_v4/welcome.webp" autoplay loop muted playsinline preload="metadata"></video>
+            </div>
+            <div class="scene-card-body">
+              <div class="scene-card-meta">
+                <h3 class="scene-card-title">旗舰展厅男顾问 · v4</h3>
+                <span class="spec-group"><span class="badge-pill">1080p 原生</span></span>
+              </div>
+              <p class="scene-card-desc">原生 1080p 旗舰展厅男主播：9 态闭唇动作与 5 条真实有声口型演示。</p>
+              <div class="scene-card-footer">
+                <span data-i18n="cardActionTry">进入体验台</span>
+                <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+              </div>
+            </div>
+          </a>
+
+          <a class="scene-card" href="./studio.html?model=aliyun&amp;scene=greenscreen&amp;avatar=female">
+            <div class="scene-card-media">
+              <video src="./previews/aliyun/greenscreen/greenscreen_female_v4/welcome.mp4" poster="./previews/aliyun/greenscreen/greenscreen_female_v4/welcome.webp" autoplay loop muted playsinline preload="metadata"></video>
+            </div>
+            <div class="scene-card-body">
+              <div class="scene-card-meta">
+                <h3 class="scene-card-title">旗舰绿幕女主播 · 实时换景</h3>
+                <span class="spec-group"><span class="badge-pill">WebGL2 绿幕</span></span>
+              </div>
+              <p class="scene-card-desc">纯绿幕原生 1080p 9 态底片，支持浏览器实时抠像、5 景切换与自动轮播。</p>
+              <div class="scene-card-footer">
+                <span data-i18n="cardActionTry">进入体验台</span>
+                <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+              </div>
+            </div>
+          </a>
+
+          <a class="scene-card" href="./studio.html?model=aliyun&amp;scene=greenscreen&amp;avatar=male">
+            <div class="scene-card-media">
+              <video src="./previews/aliyun/greenscreen/greenscreen_male_v4/welcome.mp4" poster="./previews/aliyun/greenscreen/greenscreen_male_v4/welcome.webp" autoplay loop muted playsinline preload="metadata"></video>
+            </div>
+            <div class="scene-card-body">
+              <div class="scene-card-meta">
+                <h3 class="scene-card-title">旗舰绿幕男主播 · 实时换景</h3>
+                <span class="spec-group"><span class="badge-pill">WebGL2 绿幕</span></span>
+              </div>
+              <p class="scene-card-desc">纯绿幕原生 1080p 9 态底片，暗发不溢绿，支持 5 景一键轮切。</p>
+              <div class="scene-card-footer">
+                <span data-i18n="cardActionTry">进入体验台</span>
+                <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+              </div>
+            </div>
+          </a>
+
           <a class="scene-card" href="./studio.html?model=gflow&amp;scene=showroom&amp;avatar=female">
             <div class="scene-card-media">
               <video src="./previews/gflow/showroom/demo/welcome.mp4" poster="./previews/gflow/showroom/demo/welcome.webp" autoplay loop muted playsinline preload="metadata"></video>

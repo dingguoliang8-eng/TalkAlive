@@ -161,6 +161,21 @@ def _default_prompts() -> dict:
                     "{{FRAMING_SPEC}} Direct eye contact, zero teeth, bare wrists with zero watches or jewelry, "
                     "zero clutter and zero drift."
                 ),
+                "green_screen": (
+                    "Create a native 9:16 (1080x1920) vertical chroma-key green-screen portrait anchor from Image 1. "
+                    "PRIORITY 1 (identity fidelity): strictly preserve authentic bone structure, facial proportions, "
+                    "eye/brow features, and unmistakable likeness (no face-swap, no generic influencer face). "
+                    "PRIORITY 2 (commercial 85mm flagship portrait polish): sculpted 3-point lighting with 45-degree 5400K-5600K "
+                    "key softbox (clean 2.2:1-3:1 facial tonal modeling, never flat frontal flash or paper-cutout lighting), "
+                    "bright rested healthy youthful radiance, delicately refined luminous skin (visibly soften under-eye bags, "
+                    "dark circles, nasolabial folds, and mouth dullness while keeping fine micro-texture — zero plastic waxy smoothing), "
+                    "crisp eye catchlights, tamed hair, crisp collar, upright shoulders, and calm confident closed-lip poise. "
+                    "BACKGROUND (PURE MATTE GREEN SCREEN): Evenly lit uniform matte pure chroma-key green screen #00FF00 — "
+                    "zero wrinkles, zero vignette, zero horizon line, zero specular glare, and zero hard cast shadow. "
+                    "Add restrained warm-neutral rim separation light along {{RIM_ZONES}} to prevent green color spill; "
+                    "strictly avoid green, cyan, olive, or mint clothing and reflective accessories. "
+                    "{{FRAMING_SPEC}} Direct eye contact, zero teeth, bare wrists with zero watches or jewelry."
+                ),
             },
             "default_studio_prompt": (
                 "Create a native 9:16 (1080x1920) vertical studio portrait anchor from Image 1. "
@@ -370,6 +385,10 @@ _VIDEO_BACKGROUND_LOCKS_ZH: dict[str, tuple[str, str]] = {
         "背景严格锁定为干净均匀的浅灰蓝至中性灰无缝渐变影棚，全程色彩与明暗稳定无闪烁",
         "黑色背景, 背景变色, 背景闪变, 亮度跳变",
     ),
+    "green_screen": (
+        "背景严格锁定为均匀柔光哑光纯绿幕 #00FF00，全程无褶皱、无暗角、无闪烁、无绿边溢色",
+        "白色背景, 黑色背景, 绿幕褶皱, 渐变绿, 脚底绿影, 发丝泛绿, 绿边溢色, 背景变色, 背景闪变, 亮度跳变",
+    ),
     "custom_background": (
         "背景严格锁定为首尾帧的自定义固定场景，全程静止无替换、无色偏、无亮度闪烁",
         "替换背景, 背景变色, 背景闪变, 亮度闪烁",
@@ -392,6 +411,11 @@ _VIDEO_BACKGROUND_LOCKS: dict[str, tuple[str, str]] = {
         "Background lock: keep the clean pure-white seamless studio backdrop unchanged across every frame; "
         "zero darkening, gray wall shift, or flicker.",
         "black background, dark studio wall, background color shift, background flash",
+    ),
+    "green_screen": (
+        "Background lock: keep solid uniform matte pure chroma-key green screen #00FF00 across every frame; "
+        "zero wrinkles, zero vignette, zero cast shadow, zero green spill, and zero brightness flicker.",
+        "white background, black background, wrinkled green screen, gradient green, green spill on hair, green halo, background color shift, background flash, backdrop flicker",
     ),
     "custom_background": (
         "Background lock: keep the custom background 100% static and unchanged across every frame; "
@@ -764,7 +788,9 @@ def anchor_prompt(
     *,
     has_background_image: bool = False,
     framing: Literal["half_body", "three_quarter", "full_body"] = "half_body",
-    background_preset: Literal["hologram_pure_black", "hologram_dark", "studio_light", "studio_white"] = DEFAULT_BACKGROUND_PRESET,
+    background_preset: Literal[
+        "hologram_pure_black", "hologram_dark", "studio_light", "studio_white", "green_screen"
+    ] = DEFAULT_BACKGROUND_PRESET,
 ) -> str:
     anchor_cfg = prompts.get("anchor") or {}
     if has_background_image:
@@ -960,6 +986,7 @@ def _stylized_3d_anchor_recipe(
         "hologram_dark": "深海军蓝暗调径向暗角全息影棚背景，边缘自然渐暗至近纯黑，无杂物",
         "studio_white": "干净均匀的纯白无缝商业影棚背景，角色脚底带极轻柔自然接触阴影",
         "studio_light": "干净均匀的浅灰蓝至中性灰无缝渐变影棚背景，无杂物",
+        "green_screen": "均匀柔光哑光纯绿幕 #00FF00 抠像背景，无褶皱、无暗角、无地平线、无反光、无脚底硬阴影，微暖/中性轮廓光防绿边溢色，强避绿色/青色系衣物与配饰",
         "custom_background": "自然融入图2的自定义静态背景中，边缘环境光融合自然、无生硬贴纸感",
     }
     bg_map_en = {
@@ -967,6 +994,7 @@ def _stylized_3d_anchor_recipe(
         "hologram_dark": "Deep dark navy-black radial-vignette hologram studio backdrop fading to near-black edges, zero clutter.",
         "studio_white": "Clean seamless pure-white commercial studio cyclorama backdrop with subtle soft ground-contact shadow.",
         "studio_light": "Clean uniform light blue-gray to neutral-gray gradient studio backdrop with zero clutter.",
+        "green_screen": "Evenly lit uniform matte pure chroma-key green screen #00FF00 backdrop — zero wrinkles, zero vignette, zero horizon line, zero specular reflection, and restrained neutral rim light to prevent green spill (strictly avoid green/cyan garments or accessories).",
         "custom_background": "Naturally integrated into the custom static background in Image 2 with cohesive ambient edge wrap light and no harsh sticker cutout.",
     }
     bg_zh = bg_map_zh["custom_background"] if has_bg else bg_map_zh.get(resolved_bg_preset, bg_map_zh["hologram_pure_black"])
@@ -986,6 +1014,8 @@ def _stylized_3d_anchor_recipe(
             "删除配饰, 删除护目镜, 删除手环, 删除手套, 删除服装印字, 更改颜色",
             "A-pose, T-pose, 双臂僵硬张开, 张嘴, 露齿, 多余人物, 文字水印",
         ]
+        if resolved_bg_preset == "green_screen" and not has_bg:
+            negs.append("绿幕褶皱, 渐变绿, 亮面反光绿幕, 脚底绿影, 发丝泛绿, 绿边溢色, 绿色衣服, 青色反光")
     else:
         pos = (
             f"Using the 3D cartoon / IP character in Image 1 as the sole character reference, create a native 9:16 (1080x1920) vertical anchor turnaround image. "
@@ -1003,6 +1033,8 @@ def _stylized_3d_anchor_recipe(
             "removed accessories, removed goggles, removed wristband, removed bracelet, removed gloves, altered outfit print",
             "A-pose, T-pose, stiff raised arms, open mouth, teeth, extra characters, watermark",
         ]
+        if resolved_bg_preset == "green_screen" and not has_bg:
+            negs.append("wrinkled green screen, gradient green, green spill on hair, green halo, green clothing, cyan reflection")
 
     recipe: dict[str, Any] = {
         "use_standard_template": False,
@@ -1025,12 +1057,14 @@ def _stylized_3d_anchor_recipe(
 def build_anchor_prompt_plan(
     prompts: dict,
     *,
-    anchor_mode: Literal["auto", "upload", "generate"] = "auto",
+    anchor_mode: Literal["auto", "upload", "generate", "cast"] = "auto",
     source_photo: str | Path | None = None,
     background_image: str | Path | None = None,
     anchor_image: str | Path | None = None,
     framing: Literal["half_body", "three_quarter", "full_body"] = "half_body",
-    background_preset: Literal["hologram_pure_black", "hologram_dark", "studio_light", "studio_white"] = DEFAULT_BACKGROUND_PRESET,
+    background_preset: Literal[
+        "hologram_pure_black", "hologram_dark", "studio_light", "studio_white", "custom_background", "green_screen"
+    ] = DEFAULT_BACKGROUND_PRESET,
     dashscope_finish: str | None = None,
     scene_preset: str | None = None,
     anchor_pose: Literal["natural_hands", "folded_hands"] = DEFAULT_ANCHOR_POSE,
@@ -1041,12 +1075,20 @@ def build_anchor_prompt_plan(
     width: int = 1080,
     height: int = 1920,
     avatar_style: Literal["realistic", "stylized_3d"] = "realistic",
+    casting_archetype: str | None = None,
+    casting_pose: str | None = None,
+    casting_pose_description: str | None = None,
+    casting_subject: str | None = None,
+    casting_background: str | None = None,
+    casting_framing_ratios: tuple[float, float, float] | None = None,
 ) -> dict[str, Any]:
     """Build deterministic Step 0 anchor-preparation routing, reference order, and prompts."""
     if anchor_mode == "upload":
-        resolved_mode: Literal["upload", "generate"] = "upload"
+        resolved_mode: Literal["upload", "generate", "cast"] = "upload"
     elif anchor_mode == "generate":
         resolved_mode = "generate"
+    elif anchor_mode == "cast":
+        resolved_mode = "cast"
     else:
         resolved_mode = "upload" if anchor_image is not None else "generate"
 
@@ -1065,11 +1107,66 @@ def build_anchor_prompt_plan(
     active_standard_template = bool(
         not is_stylized
         and resolved_mode == "generate"
-        and framing in {"full_body", "half_body"}
+        and framing in {"full_body", "three_quarter", "half_body"}
         and use_standard_template
     )
 
-    if resolved_mode == "upload":
+    if resolved_mode == "cast":
+        archetype = casting_archetype or (
+            "stylized_3d_adult" if is_stylized else (None if casting_subject else "showroom_female")
+        )
+        default_bg_map = {
+            "hologram_pure_black": "hologram_pure_black",
+            "hologram_dark": "hologram_dark",
+            "studio_light": "studio_light",
+            "studio_white": "studio_white",
+            "green_screen": "green_screen",
+        }
+        cast_bg = casting_background or (
+            default_bg_map.get(resolved_bg_preset)
+            if background_preset in default_bg_map
+            else None
+        )
+        default_pose_for_framing = {
+            "full_body": "full_body_folded" if anchor_pose == "folded_hands" else "full_body_natural",
+            "three_quarter": "three_quarter_natural",
+            "half_body": "half_body_desk" if archetype == "livestream_female" else "half_body_relaxed",
+        }.get(framing, "full_body_natural")
+        cast_pose = casting_pose or (None if casting_pose_description else default_pose_for_framing)
+        cast_prompt = demo_casting_prompt(
+            prompts,
+            archetype,
+            background_preset=cast_bg,
+            pose_preset=cast_pose,
+            pose_description=casting_pose_description,
+            subject_description=casting_subject,
+            framing_ratios=casting_framing_ratios,
+        )
+        neg_constraints = anchor_negative_constraints(prompts)
+        if cast_bg == "green_screen":
+            neg_constraints.append(
+                "wrinkled green screen, gradient green, green spill on hair, green halo, green clothing, cyan reflection"
+            )
+        reference_images = []
+        reference_order = []
+        recipe = {
+            "use_standard_template": False,
+            "casting_archetype": archetype,
+            "casting_background": cast_bg,
+            "casting_pose": cast_pose,
+            "positive_prompt": cast_prompt,
+            "negative_constraints": neg_constraints,
+            "review_gate": (
+                "Review the generated zero-photo casting anchor (or 4-candidate grid) for original "
+                "non-celebrity likeness, framing (4%/92%/4% for full-body), closed lips (zero teeth), "
+                "bare wrists (no watch/jewelry), and lighting before generating 9-state videos."
+            ),
+        }
+        if provider_kind == "aliyun_dashscope":
+            recipe["generation_parameters"] = generation_parameters(
+                image_model, width=width, height=height, zero_ref=True
+            )
+    elif resolved_mode == "upload":
         ref_path = str(anchor_image) if anchor_image is not None else (str(source_photo) if source_photo is not None else None)
         reference_images = [{"index": 1, "role": "anchor_image", "path": ref_path}]
         reference_order = ["anchor_image"]

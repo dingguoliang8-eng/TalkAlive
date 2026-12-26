@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "talkalive"
-version = "0.3.1"
+version = "1.0.0"
 description = "Talk with Real Motion — Modular real-time digital human runtime with 9-state [emo:*] choreography"
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -18,9 +18,13 @@ dependencies = [
     "websockets>=13.0",
     "edge-tts>=6.1.12",
     "python-multipart>=0.0.9",
+    "pillow>=10.2.0",
 ]
 
 [project.optional-dependencies]
+kokoro = [
+    "sherpa-onnx>=1.11.0",
+]
 dev = [
     "pytest>=8.3.0",
     "pytest-asyncio>=0.24.0",
@@ -29,15 +33,26 @@ dev = [
     "click>=8.1.0",
     "numpy>=1.26.0,<2.0",
     "opencv-python-headless>=4.9.0",
-    "pillow>=10.2.0",
 ]
 
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["runtime*"]
 
+[tool.setuptools.package-data]
+runtime = [
+    "prompts/*.tmpl",
+    "db/migrations/*.sql",
+]
+"runtime.db" = [
+    "migrations/*.sql",
+]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "slow: heavy CPU video-encoding end-to-end integration tests",
+]

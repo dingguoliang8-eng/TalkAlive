@@ -464,3 +464,301 @@ def test_config_and_bootstrap_parse_f5_and_qwen3_env_overrides(monkeypatch):
     assert f5.allow_private_hosts is True
     assert qwen.base_url == "https://qwen-tts.example.test"
     assert qwen.model == "qwen3-tts-vc"
+
+
+async def test_p0_2_qwen3_tts_requests_wav_and_resamples_pcm_headers_and_fallback():
+    """P0-2: Qwen3-TTS requests wav and resamples 24kHz audio/pcm via header or pcm_sample_rate."""
+    from runtime.providers.tts.qwen3_tts import Qwen3TTSProvider
+
+    # 1. Verify outgoing payload requests response_format="wav"
+    captured_payloads: list[dict] = []
+    wav_24k_mono = _make_wav_bytes(sample_rate=24000, channels=1, frames=2400)  # 0.1s
+
+    def wav_handler(request: httpx.Request) -> httpx.Response:
+        captured_payloads.append(json.loads(request.content))
+        return httpx.Response(200, content=wav_24k_mono, headers={"content-type": "audio/wav"})
+
+    p_wav = Qwen3TTSProvider(
+        base_url="https://tts.example.test",
+        resolve_host=lambda _h: ["93.184.216.34"],
+        transport=httpx.MockTransport(wav_handler),
+    )
+    wav_chunks = [c async for c in p_wav.synthesize("你好", "")]
+    assert captured_payloads[0]["response_format"] == "wav"
+    assert 3100 <= sum(len(c.data) for c in wav_chunks) <= 3300
+
+    # 2. Upstream returns raw 24kHz mono PCM16 with X-Sample-Rate header
+    pcm_24k = b"\x20\x00" * 2400  # 0.1s @ 24kHz = 4800B -> 0.1s @ 16kHz = 3200B
+
+    def x_rate_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            content=pcm_24k,
+            headers={"content-type": "audio/pcm", "X-Sample-Rate": "24000"},
+        )
+
+    p_xrate = Qwen3TTSProvider(
+        base_url="https://tts.example.test",
+        pcm_sample_rate=16000,
+        resolve_host=lambda _h: ["93.184.216.34"],
+        transport=httpx.MockTransport(x_rate_handler),
+    )
+    xr_chunks = [c async for c in p_xrate.synthesize("测试", "")]
+    assert 3100 <= sum(len(c.data) for c in xr_chunks) <= 3300
+
+    # 3. Upstream returns audio/pcm; rate=24000 in Content-Type
+    def ct_rate_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            content=pcm_24k,
+            headers={"content-type": "audio/pcm; rate=24000"},
+        )
+
+    p_ctrate = Qwen3TTSProvider(
+        base_url="https://tts.example.test",
+        pcm_sample_rate=16000,
+        resolve_host=lambda _h: ["93.184.216.34"],
+        transport=httpx.MockTransport(ct_rate_handler),
+    )
+    ct_chunks = [c async for c in p_ctrate.synthesize("测试", "")]
+    assert 3100 <= sum(len(c.data) for c in ct_chunks) <= 3300
+
+    # 4. Upstream returns bare audio/pcm without rate headers -> uses pcm_sample_rate (default 24000)
+    def bare_pcm_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=pcm_24k, headers={"content-type": "audio/pcm"})
+
+    p_default = Qwen3TTSProvider(
+        base_url="https://tts.example.test",
+        resolve_host=lambda _h: ["93.184.216.34"],
+        transport=httpx.MockTransport(bare_pcm_handler),
+    )
+    def_chunks = [c async for c in p_default.synthesize("测试", "")]
+    assert 3100 <= sum(len(c.data) for c in def_chunks) <= 3300
+
+    # Explicit pcm_sample_rate=16000 passes through 1:1
+    p_16k = Qwen3TTSProvider(
+        base_url="https://tts.example.test",
+        pcm_sample_rate=16000,
+        resolve_host=lambda _h: ["93.184.216.34"],
+        transport=httpx.MockTransport(bare_pcm_handler),
+    )
+    passthrough_chunks = [c async for c in p_16k.synthesize("测试", "")]
+    assert sum(len(c.data) for c in passthrough_chunks) == len(pcm_24k)
+
+
+async def test_p1_5_qwen3_tts_retries_once_on_transient_502_503_only():
+    """P1-5: Qwen3-TTS retries at most once on 502/503 and never retries 4xx or 3xx SSRF errors."""
+    from runtime.providers.tts.clone_common import TTSProviderError
+    from runtime.providers.tts.qwen3_tts import Qwen3TTSProvider
+
+    wav_ok = _make_wav_bytes(sample_rate=24000, channels=1, frames=1200)
+
+    # 1. Transient 502 -> succeeds on 2nd attempt
+    calls_502 = 0
+
+    def flaky_502(_request: httpx.Request) -> httpx.Response:
+        nonlocal calls_502
+        calls_502 += 1
+        if calls_502 == 1:
+            return httpx.Response(502, text="192/192 EOS not emitted")
+        return httpx.Response(200, content=wav_ok, headers={"content-type": "audio/wav"})
+
+    p_flaky = Qwen3TTSProvider(
+        base_url="https://tts.example.test",
+        resolve_host=lambda _h: ["93.184.216.34"],
+        transport=httpx.MockTransport(flaky_502),
+    )
+    chunks = [c async for c in p_flaky.synthesize("重试测试", "")]
+    assert calls_502 == 2
+    assert len(chunks) > 0
+
+    # 2. Persistent 503 -> stops after 2 total attempts (max 1 retry)
+    calls_503 = 0
+
+    def always_503(_request: httpx.Request) -> httpx.Response:
+        nonlocal calls_503
+        calls_503 += 1
+        return httpx.Response(503, text="busy")
+
+    p_busy = Qwen3TTSProvider(
+        base_url="https://tts.example.test",
+        resolve_host=lambda _h: ["93.184.216.34"],
+        transport=httpx.MockTransport(always_503),
+    )
+    with pytest.raises(TTSProviderError) as e503:
+        _ = [c async for c in p_busy.synthesize("重试上限", "")]
+    assert calls_503 == 2
+    assert e503.value.status_code == 503
+
+    # 3. 400 Bad Request -> NO retry
+    calls_400 = 0
+
+    def always_400(_request: httpx.Request) -> httpx.Response:
+        nonlocal calls_400
+        calls_400 += 1
+        return httpx.Response(400, text="bad input")
+
+    p_400 = Qwen3TTSProvider(
+        base_url="https://tts.example.test",
+        resolve_host=lambda _h: ["93.184.216.34"],
+        transport=httpx.MockTransport(always_400),
+    )
+    with pytest.raises(TTSProviderError) as e400:
+        _ = [c async for c in p_400.synthesize("禁止重试", "")]
+    assert calls_400 == 1
+    assert e400.value.status_code == 400
+
+    # 4. 302 redirect (SSRF guard) -> NO retry
+    calls_302 = 0
+
+    def always_302(_request: httpx.Request) -> httpx.Response:
+        nonlocal calls_302
+        calls_302 += 1
+        return httpx.Response(302, headers={"location": "http://169.254.169.254/"})
+
+    p_302 = Qwen3TTSProvider(
+        base_url="https://tts.example.test",
+        resolve_host=lambda _h: ["93.184.216.34"],
+        transport=httpx.MockTransport(always_302),
+    )
+    with pytest.raises(TTSProviderError) as e302:
+        _ = [c async for c in p_302.synthesize("禁止重定向重试", "")]
+    assert calls_302 == 1
+    assert e302.value.code == "ssrf_blocked"
+
+
+async def test_qwen3_and_f5_omit_empty_ref_text_and_speaker_and_send_when_non_empty():
+    """Only include ref_text / speaker / voice / instruct when non-empty after strip."""
+    from runtime.providers.tts.f5_tts import F5TTSProvider
+    from runtime.providers.tts.qwen3_tts import Qwen3TTSProvider
+
+    wav_ok = _make_wav_bytes(sample_rate=24000, channels=1, frames=1200)
+    pcm_ok = b"\x02\x00" * 640
+
+    qwen_payloads: list[dict] = []
+
+    def qwen_handler(request: httpx.Request) -> httpx.Response:
+        qwen_payloads.append(json.loads(request.content))
+        return httpx.Response(200, content=wav_ok, headers={"content-type": "audio/wav"})
+
+    qwen_empty = Qwen3TTSProvider(
+        base_url="https://tts.example.test",
+        ref_text="   ",
+        speaker="  ",
+        instruct="  ",
+        resolve_host=lambda _h: ["93.184.216.34"],
+        transport=httpx.MockTransport(qwen_handler),
+    )
+    _ = [c async for c in qwen_empty.synthesize("你好！", "")]
+    assert "ref_text" not in qwen_payloads[-1]
+    assert "voice" not in qwen_payloads[-1]
+    assert "speaker" not in qwen_payloads[-1]
+    assert "instruct" not in qwen_payloads[-1]
+    assert "ref_audio_base64" not in qwen_payloads[-1]
+    assert "ref_audio_filename" not in qwen_payloads[-1]
+
+    qwen_filled = Qwen3TTSProvider(
+        base_url="https://tts.example.test",
+        ref_text="  这是参考文本  ",
+        speaker="  xiaoyu-dub  ",
+        instruct="  温柔自然  ",
+        resolve_host=lambda _h: ["93.184.216.34"],
+        transport=httpx.MockTransport(qwen_handler),
+    )
+    _ = [c async for c in qwen_filled.synthesize("现在几点了？", "")]
+    assert qwen_payloads[-1]["ref_text"] == "这是参考文本"
+    assert qwen_payloads[-1]["voice"] == "xiaoyu-dub"
+    assert qwen_payloads[-1]["speaker"] == "xiaoyu-dub"
+    assert qwen_payloads[-1]["instruct"] == "温柔自然"
+
+    f5_payloads: list[dict] = []
+
+    def f5_handler(request: httpx.Request) -> httpx.Response:
+        f5_payloads.append(json.loads(request.content))
+        return httpx.Response(200, content=pcm_ok, headers={"content-type": "audio/pcm"})
+
+    f5_empty = F5TTSProvider(
+        base_url="https://tts.example.test",
+        ref_text="",
+        speaker="   ",
+        resolve_host=lambda _h: ["93.184.216.34"],
+        transport=httpx.MockTransport(f5_handler),
+    )
+    _ = [c async for c in f5_empty.synthesize("你好", "")]
+    assert "ref_text" not in f5_payloads[-1]
+    assert "speaker" not in f5_payloads[-1]
+    assert "ref_audio_base64" not in f5_payloads[-1]
+
+    f5_filled = F5TTSProvider(
+        base_url="https://tts.example.test",
+        ref_text="  参考台词  ",
+        speaker="  host_f5  ",
+        resolve_host=lambda _h: ["93.184.216.34"],
+        transport=httpx.MockTransport(f5_handler),
+    )
+    _ = [c async for c in f5_filled.synthesize("测试", "")]
+    assert f5_payloads[-1]["ref_text"] == "参考台词"
+    assert f5_payloads[-1]["speaker"] == "host_f5"
+
+
+async def test_qwen3_tts_retries_once_on_transient_eos_500_but_not_ordinary_500():
+    """HTTP 500 matching transient EOS/token-budget truncation retries once; ordinary 500 does not."""
+    from runtime.providers.tts.clone_common import TTSProviderError
+    from runtime.providers.tts.qwen3_tts import Qwen3TTSProvider
+
+    wav_ok = _make_wav_bytes(sample_rate=24000, channels=1, frames=1200)
+
+    # 1. Transient EOS 500 -> retries once and succeeds
+    calls_eos = 0
+
+    def flaky_eos(_request: httpx.Request) -> httpx.Response:
+        nonlocal calls_eos
+        calls_eos += 1
+        if calls_eos == 1:
+            return httpx.Response(500, text="Model did not emit codec EOS within token budget")
+        return httpx.Response(200, content=wav_ok, headers={"content-type": "audio/wav"})
+
+    p_eos = Qwen3TTSProvider(
+        base_url="https://tts.example.test",
+        resolve_host=lambda _h: ["93.184.216.34"],
+        transport=httpx.MockTransport(flaky_eos),
+    )
+    chunks = [c async for c in p_eos.synthesize("你好！", "")]
+    assert calls_eos == 2
+    assert len(chunks) > 0
+
+    # 2. Persistent token budget 500 -> stops after max 1 retry (2 attempts total)
+    calls_budget = 0
+
+    def always_budget(_request: httpx.Request) -> httpx.Response:
+        nonlocal calls_budget
+        calls_budget += 1
+        return httpx.Response(500, text="exceeded token budget")
+
+    p_budget = Qwen3TTSProvider(
+        base_url="https://tts.example.test",
+        resolve_host=lambda _h: ["93.184.216.34"],
+        transport=httpx.MockTransport(always_budget),
+    )
+    with pytest.raises(TTSProviderError) as e_budget:
+        _ = [c async for c in p_budget.synthesize("截断上限", "")]
+    assert calls_budget == 2
+    assert e_budget.value.status_code == 500
+
+    # 3. Ordinary 500 -> MUST NOT retry
+    calls_plain = 0
+
+    def plain_500(_request: httpx.Request) -> httpx.Response:
+        nonlocal calls_plain
+        calls_plain += 1
+        return httpx.Response(500, text="internal server error")
+
+    p_plain = Qwen3TTSProvider(
+        base_url="https://tts.example.test",
+        resolve_host=lambda _h: ["93.184.216.34"],
+        transport=httpx.MockTransport(plain_500),
+    )
+    with pytest.raises(TTSProviderError) as e_plain:
+        _ = [c async for c in p_plain.synthesize("普通错误", "")]
+    assert calls_plain == 1
+    assert e_plain.value.status_code == 500

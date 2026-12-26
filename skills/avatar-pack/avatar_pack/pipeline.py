@@ -11,11 +11,20 @@ from pathlib import Path
 from typing import Any
 
 from .adapter import export_adapter, verify_adapter
-from .anchor import align_anchor_to_video_domain, extract_common_anchor, normalize_anchor_image, synth_idle
+from .anchor import (
+    align_anchor_to_video_domain,
+    check_green_screen_corners,
+    extract_common_anchor,
+    normalize_anchor_image,
+    normalize_fullbody_framing,
+    postprocess_hologram_anchor,
+    synth_idle,
+)
 from .dashscope_anchor import render_studio_relight_backdrop
 from .errors import InputError, QAFailure
 from .jobs import JobLedger
-from .manifest import build_manifest
+from .manifest import build_manifest, write_sha256sums
+from .talkalive_bundle import export_talkalive_bundle
 from .media import (
     check_video_background_stability,
     check_video_mouth_closure,
@@ -248,7 +257,70 @@ class Pipeline:
             width=self.spec.width,
             height=self.spec.height,
             avatar_style=self.spec.avatar_style,
+            casting_archetype=self.spec.casting_archetype,
+            casting_pose=self.spec.casting_pose,
+            casting_pose_description=self.spec.casting_pose_description,
+            casting_subject=self.spec.casting_subject,
+            casting_background=self.spec.casting_background,
+            casting_framing_ratios=self.spec.casting_framing_ratios,
         )
+
+    def _postprocess_cast_anchor(self, target: Path, *, step_result: dict[str, Any], bg_preset: str) -> dict[str, Any]:
+        """Deterministically align framing and clean #000000 backdrops for zero-photo cast anchors."""
+        hr, fr, br = self.spec.casting_framing_ratios or (0.04, 0.92, 0.04)
+        if bg_preset in {"hologram_pure_black", "hologram_dark"} or (
+            bg_preset == "studio_white" and self.spec.framing == "full_body"
+        ):
+            if "postprocess" in step_result:
+                return step_result["postprocess"]
+            master_path = target.with_name(f"{target.stem}_master.png")
+            if not master_path.is_file():
+                shutil.copy2(target, master_path)
+            return postprocess_hologram_anchor(
+                master_path,
+                target,
+                framing=self.spec.framing,
+                background_preset=bg_preset,
+                width=self.spec.width,
+                height=self.spec.height,
+                target_fullbody_height_ratio=fr,
+                avatar_style=self.spec.avatar_style,
+            )
+        if self.spec.framing == "full_body":
+            return normalize_fullbody_framing(
+                target,
+                target,
+                width=self.spec.width,
+                height=self.spec.height,
+                headroom_ratio=hr,
+                target_fill_ratio=fr,
+                footroom_ratio=br,
+            )
+        return {"aligned": False, "reason": "non_full_body_cast"}
+
+    @staticmethod
+    def _build_candidate_grid(candidate_paths: list[Path], grid_path: Path) -> Path | None:
+        import cv2
+        import numpy as np
+
+        imgs = []
+        for p in candidate_paths:
+            im = cv2.imread(str(p), cv2.IMREAD_COLOR)
+            if im is not None:
+                imgs.append(cv2.resize(im, (540, 960), interpolation=cv2.INTER_AREA))
+        if not imgs:
+            return None
+        if len(imgs) <= 2:
+            grid = np.hstack(imgs)
+        else:
+            while len(imgs) < 4:
+                imgs.append(np.zeros_like(imgs[0]))
+            top = np.hstack(imgs[:2])
+            bot = np.hstack(imgs[2:4])
+            grid = np.vstack([top, bot])
+        grid_path.parent.mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(grid_path), grid, [cv2.IMWRITE_JPEG_QUALITY, 92])
+        return grid_path
 
     def stage_anchor(
         self,
@@ -259,18 +331,27 @@ class Pipeline:
         confirm_brief: bool = False,
         confirm_anchor: bool = False,
         max_cost_usd: float | None = None,
+        candidates: int = 1,
     ) -> dict[str, Any]:
-        """Step 0: prepare the standard 9:16 portrait anchor via upload or template-based generation."""
+        """Step 0: prepare the standard 9:16 portrait anchor via upload, template edit, or zero-photo cast."""
+        if candidates < 1 or candidates > 4:
+            raise InputError("candidates must be between 1 and 4")
         self.ensure_dirs()
         plan = self.anchor_plan()
         resolved_mode = plan["anchor_mode"]
+        if candidates > 1 and resolved_mode != "cast":
+            raise InputError("--candidates > 1 is only supported in anchor_mode='cast'")
         bg = self.spec.resolved_background_image
         bg_mode = plan["background_mode"]
         anchor_out = self.anchors / "anchor.png"
         img_provider = self.image_provider
         img_cfg = self.spec.effective_image_provider_config
-        needs_generate = resolved_mode == "generate" and (force or not anchor_out.is_file())
-        est_cost = self._unit_cost_usd(img_cfg, stage="image") if needs_generate else 0.0
+        needs_generate = (
+            (resolved_mode == "cast" and candidates > 1)
+            or (resolved_mode in {"generate", "cast"} and (force or not anchor_out.is_file()))
+        )
+        planned_calls = (candidates if resolved_mode == "cast" else 1) if needs_generate else 0
+        est_cost = self._unit_cost_usd(img_cfg, stage="image") * planned_calls
         eff_limit = self._budget_limit(max_cost_usd)
         budget_ok = eff_limit is None or est_cost <= float(eff_limit) + 1e-9
 
@@ -280,6 +361,8 @@ class Pipeline:
                 "provider": img_provider.name,
                 "image_model": img_cfg.image_model,
                 "anchor": str(anchor_out),
+                "candidates": candidates,
+                "planned_image_calls": planned_calls,
                 "estimated_cost_usd": round(est_cost, 4),
                 "max_cost_usd": eff_limit,
                 "budget_ok": budget_ok,
@@ -342,6 +425,106 @@ class Pipeline:
                 }
             else:
                 step_result = {"ok": True, "mode": "upload", "cached": True, "path": str(anchor_out)}
+        elif resolved_mode == "cast":
+            cast_bg_key = plan.get("casting_background") or plan["background_preset"]
+            if candidates > 1:
+                self._check_budget(est_cost, max_cost_usd, stage="anchor_candidates")
+                cand_dir = self.anchors / "candidates"
+                cand_dir.mkdir(parents=True, exist_ok=True)
+                cand_paths: list[Path] = []
+                cand_results: list[dict[str, Any]] = []
+                gs_qc_list: list[dict[str, Any]] = []
+                gs_warnings: list[str] = []
+                for idx in range(1, candidates + 1):
+                    cand_path = cand_dir / f"cand_{idx}.png"
+                    if force or not cand_path.is_file():
+                        res = img_provider.generate_image(
+                            plan["positive_prompt"],
+                            [],
+                            cand_path,
+                            state="anchor",
+                            background_mode="default_studio",
+                            framing=self.spec.framing,
+                            background_preset=cast_bg_key,
+                            use_standard_template=False,
+                            zero_ref=True,
+                            avatar_style=self.spec.avatar_style,
+                            force=force,
+                            jobs_ledger=self.jobs_ledger,
+                            job_key=f"image:anchor_cand_{idx}",
+                            negative_prompt="; ".join(plan["negative_constraints"]),
+                            width=self.spec.width,
+                            height=self.spec.height,
+                        )
+                        pp_meta = self._postprocess_cast_anchor(cand_path, step_result=res, bg_preset=cast_bg_key)
+                        res = {**res, "postprocess": pp_meta}
+                    else:
+                        res = {"ok": True, "mode": "cast", "cached": True, "path": str(cand_path)}
+                    if cast_bg_key == "green_screen" and cand_path.is_file():
+                        gs_qc = check_green_screen_corners(cand_path)
+                        res = {**res, "green_screen_qc": gs_qc}
+                        gs_qc_list.append({"candidate": str(cand_path), **gs_qc})
+                        for w in gs_qc.get("warnings") or []:
+                            gs_warnings.append(f"{cand_path.name}: {w}")
+                        if gs_qc.get("warning"):
+                            gs_warnings.append(f"{cand_path.name}: {gs_qc['warning']}")
+                    cand_paths.append(cand_path)
+                    cand_results.append(res)
+                grid_path = self._build_candidate_grid(cand_paths, cand_dir / "grid.jpg")
+                report: dict[str, Any] = {
+                    "status": "AWAITING_ANCHOR_REVIEW",
+                    "provider": img_provider.name,
+                    "anchor": str(anchor_out),
+                    "anchor_mode": "cast",
+                    "requested_anchor_mode": self.spec.anchor_mode,
+                    "background_mode": bg_mode,
+                    "background_preset": cast_bg_key,
+                    "reference_order": [],
+                    "reference_images": [],
+                    "positive_prompt": plan["positive_prompt"],
+                    "negative_constraints": plan["negative_constraints"],
+                    "candidates": [str(p) for p in cand_paths],
+                    "candidate_grid": str(grid_path) if grid_path else None,
+                    "source_precheck": None,
+                    "review_gate": {
+                        "required": True,
+                        "confirmed": False,
+                        "message": "Select one candidate from candidates/grid.jpg, copy it to anchors/anchor.png, then confirm before video generation.",
+                    },
+                    "result": {"ok": True, "mode": "cast", "candidates": cand_results},
+                }
+                if cast_bg_key == "green_screen":
+                    report["green_screen_qc"] = {"candidates": gs_qc_list}
+                if gs_warnings:
+                    report["warnings"] = gs_warnings
+                self._save_state("anchor_report", report)
+                return report
+
+            if force or not anchor_out.is_file():
+                if not resuming_dashscope_anchor:
+                    self._check_budget(est_cost, max_cost_usd, stage="anchor")
+                step_result = img_provider.generate_image(
+                    plan["positive_prompt"],
+                    [],
+                    anchor_out,
+                    state="anchor",
+                    background_mode="default_studio",
+                    framing=self.spec.framing,
+                    background_preset=cast_bg_key,
+                    use_standard_template=False,
+                    zero_ref=True,
+                    avatar_style=self.spec.avatar_style,
+                    force=force,
+                    jobs_ledger=self.jobs_ledger,
+                    job_key="image:anchor",
+                    negative_prompt="; ".join(plan["negative_constraints"]),
+                    width=self.spec.width,
+                    height=self.spec.height,
+                )
+                pp_meta = self._postprocess_cast_anchor(anchor_out, step_result=step_result, bg_preset=cast_bg_key)
+                step_result = {**step_result, "postprocess": pp_meta}
+            else:
+                step_result = {"ok": True, "mode": "cast", "cached": True, "path": str(anchor_out)}
         else:
             if self.spec.source_photo is not None and not Path(self.spec.source_photo).is_file():
                 raise InputError(f"source_photo not found: {self.spec.source_photo}")
@@ -461,6 +644,15 @@ class Pipeline:
             },
             "result": step_result,
         }
+        effective_bg_key = plan.get("casting_background") or plan["background_preset"]
+        if effective_bg_key == "green_screen" and anchor_out.is_file():
+            gs_qc = check_green_screen_corners(anchor_out)
+            report["green_screen_qc"] = gs_qc
+            gs_warns = list(gs_qc.get("warnings") or [])
+            if gs_qc.get("warning"):
+                gs_warns.append(str(gs_qc["warning"]))
+            if gs_warns:
+                report.setdefault("warnings", []).extend(gs_warns)
         if self.spec.agent_goal:
             report["agent_review"] = {"brief": brief_hash, "anchor": sha256_file(anchor_out)}
             if self.spec.uses_dashscope_anchor:
@@ -481,6 +673,7 @@ class Pipeline:
         anchor_only: bool = True,
         generate_state_images: bool = False,
         max_cost_usd: float | None = None,
+        candidates: int = 1,
     ) -> dict[str, Any]:
         """Step 0: generate/prepare anchors/anchor.png only by default (prevents 9x image billing).
 
@@ -506,6 +699,7 @@ class Pipeline:
             confirm_brief=confirm_brief,
             confirm_anchor=confirm_anchor,
             max_cost_usd=max_cost_usd,
+            candidates=candidates,
         )
         if dry_run:
             unit_img = self._unit_cost_usd(img_cfg, stage="image")
@@ -517,6 +711,12 @@ class Pipeline:
             anchor_cost = float(anchor_step0.get("estimated_cost_usd") or 0.0)
             total_est = anchor_cost + planned_state_calls * unit_img
             eff_limit = self._budget_limit(max_cost_usd)
+            anchor_calls = int(
+                anchor_step0.get(
+                    "planned_image_calls",
+                    candidates if anchor_step0["anchor_mode"] == "cast" else (1 if anchor_step0["anchor_mode"] == "generate" else 0),
+                )
+            )
             return {
                 "status": "DRY_RUN",
                 "provider": img_provider.name,
@@ -524,13 +724,12 @@ class Pipeline:
                 "anchor": str(anchor_out),
                 "anchor_only": effective_anchor_only,
                 **({"generation_parameters": anchor_step0["generation_parameters"]}
-                   if self.spec.uses_dashscope_anchor else {}),
+                   if "generation_parameters" in anchor_step0 else {}),
                 "anchor_mode": anchor_step0["anchor_mode"],
                 "background_mode": anchor_step0["background_mode"],
                 "reference_order": anchor_step0["reference_order"],
                 "states": [] if effective_anchor_only else selected,
-                "planned_image_calls": (1 if anchor_step0["anchor_mode"] == "generate" else 0)
-                + planned_state_calls,
+                "planned_image_calls": anchor_calls + planned_state_calls,
                 "estimated_cost_usd": round(total_est, 4),
                 "max_cost_usd": eff_limit,
                 "budget_ok": eff_limit is None or total_est <= float(eff_limit) + 1e-9,
@@ -879,16 +1078,18 @@ class Pipeline:
         width: int | None = None,
         height: int | None = None,
         adapter_frames: int | None = None,
-        blend_frames: int = DEFAULT_BLEND_FRAMES,
+        blend_frames: int | None = None,
         preset: str = "medium",
         skip_adapter: bool | None = None,
         trim_start: int | None = None,
         trim_end: int | None = None,
         auto_edge_trim: bool = True,
+        export_talkalive_zip: bool = True,
     ) -> dict[str, Any]:
         self.ensure_dirs()
         self._stage_raw_inputs_if_local()
 
+        resolved_blend_frames = int(self.spec.seam_lock_frames if blend_frames is None else blend_frames)
         char_id = self.spec.character_id
         master_fps = self.spec.fps
         master_frames = self.spec.frames
@@ -1029,7 +1230,7 @@ class Pipeline:
                 self.normalized_dir / "idle.mp4",
                 common_anchor,
                 idle_out,
-                blend_frames=blend_frames,
+                blend_frames=resolved_blend_frames,
                 preset=preset,
                 fps=resolved_master_fps,
             )
@@ -1058,7 +1259,7 @@ class Pipeline:
                 self.normalized_dir / f"{state}.mp4",
                 common_anchor,
                 self.clips_dir / f"{char_id}_{state}.mp4",
-                blend_frames=blend_frames,
+                blend_frames=resolved_blend_frames,
                 preset=preset,
                 fps=resolved_master_fps,
             )
@@ -1136,7 +1337,7 @@ class Pipeline:
             adapter_verify=adapter_verify,
             provider_kind=self.provider.name,
             idle_source="raw_dynamic_idle" if use_dynamic_idle else "procedural_idle",
-            seam_lock_frames=blend_frames,
+            seam_lock_frames=resolved_blend_frames,
             anchor_method=anchor_method,
             avatar_style=self.spec.avatar_style,
             lip_mode=self.spec.effective_lip_mode,
@@ -1144,7 +1345,50 @@ class Pipeline:
             scene_preset=self.spec.scene_preset,
             states_order=self.state_order,
             emotion_routing=resolved_routing,
+            background_preset=self.spec.effective_background_preset,
+            display_name=self.spec.display_name,
         )
+
+        # 8. Export flat zero-config TalkAlive Studio import bundle (.zip) and write SHA256SUMS
+        zip_meta: dict[str, Any] | None = None
+        sums_path: Path | None = None
+        if qa_report.get("status") == "PASS" and adapter_ok:
+            sum_files: list[str] = ["manifest.json", "anchors/common_anchor.png"]
+            for st in self.state_order:
+                c_rel = f"clips/{char_id}_{st}.mp4"
+                if (self.pack_dir / c_rel).is_file():
+                    sum_files.append(c_rel)
+            if not should_skip_adapter:
+                for st in self.state_order:
+                    a_rel = f"adapters/livetalking/clips_25fps/{char_id}_{st}.mp4"
+                    if (self.pack_dir / a_rel).is_file():
+                        sum_files.append(a_rel)
+                for extra_rel in (
+                    "adapters/livetalking/avatar_emotions.fragment.json",
+                    "adapters/livetalking/adapter_manifest.json",
+                ):
+                    if (self.pack_dir / extra_rel).is_file():
+                        sum_files.append(extra_rel)
+            if export_talkalive_zip:
+                bundle = export_talkalive_bundle(
+                    self.pack_dir,
+                    avatar_id=char_id,
+                    display_name=self.spec.display_name,
+                    background_preset=self.spec.effective_background_preset,
+                )
+                zip_meta = {
+                    "path": bundle["zip_name"],
+                    "sha256": bundle["sha256"],
+                    "bytes": bundle["zip_bytes"],
+                    "prebuilt_25fps_cfr": bundle["prebuilt_25fps_cfr"],
+                    "state_count": bundle["state_count"],
+                }
+                manifest["talkalive_import_zip"] = zip_meta
+                (self.pack_dir / "manifest.json").write_text(
+                    json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8"
+                )
+                sum_files.append(bundle["zip_name"])
+            sums_path = write_sha256sums(self.pack_dir, filenames=sum_files, include_manifest=True)
 
         result = {
             "status": "PASS"
@@ -1169,6 +1413,8 @@ class Pipeline:
             "adapter_skipped": should_skip_adapter,
             "adapter_verify": adapter_status,
             "adapter_report": str(self.qa_dir / "adapter_report.json") if not should_skip_adapter else None,
+            "talkalive_import_zip": zip_meta,
+            "sha256sums": str(sums_path) if sums_path is not None else None,
             "qa_summary": qa_report.get("summary"),
             "manifest_summary": manifest.get("qa_summary"),
         }
@@ -1187,13 +1433,15 @@ class Pipeline:
         width: int | None = None,
         height: int | None = None,
         adapter_frames: int | None = None,
-        blend_frames: int = DEFAULT_BLEND_FRAMES,
+        blend_frames: int | None = None,
         preset: str = "medium",
         trim_start: int | None = None,
         trim_end: int | None = None,
         auto_edge_trim: bool = True,
+        export_talkalive_zip: bool = True,
     ) -> dict[str, Any]:
         """Rebuild specific state clips while strictly reusing frozen common_anchor.png."""
+        resolved_blend_frames = int(self.spec.seam_lock_frames if blend_frames is None else blend_frames)
         common_anchor = self.anchors / "common_anchor.png"
         if not common_anchor.is_file():
             raise InputError(f"cannot rebuild without frozen common anchor: {common_anchor}")
@@ -1284,7 +1532,7 @@ class Pipeline:
                     norm,
                     common_anchor,
                     self.clips_dir / f"{char_id}_{state}.mp4",
-                    blend_frames=blend_frames,
+                    blend_frames=resolved_blend_frames,
                     preset=preset,
                     fps=resolved_master_fps,
                 )
@@ -1353,7 +1601,7 @@ class Pipeline:
             )
             adapter_ok = adapter_verify.get("status") == "PASS"
             adapter_status = adapter_verify["status"]
-        build_manifest(
+        manifest = build_manifest(
             self.pack_dir,
             character_id=char_id,
             qa_report=qa_report,
@@ -1361,7 +1609,7 @@ class Pipeline:
             adapter_verify=adapter_verify,
             provider_kind=self.provider.name,
             idle_source="raw_dynamic_idle" if use_dynamic_idle else "procedural_idle",
-            seam_lock_frames=blend_frames,
+            seam_lock_frames=resolved_blend_frames,
             anchor_method="reused",
             avatar_style=self.spec.avatar_style,
             lip_mode=self.spec.effective_lip_mode,
@@ -1369,9 +1617,48 @@ class Pipeline:
             scene_preset=self.spec.scene_preset,
             states_order=self.state_order,
             emotion_routing=resolved_routing,
+            background_preset=self.spec.effective_background_preset,
+            display_name=self.spec.display_name,
         )
         if qa_report.get("status") != "PASS" or not adapter_ok:
             raise QAFailure("rebuild QA failed", details={"qa": qa_report, "adapter": adapter_verify})
+        sum_files = ["manifest.json", "anchors/common_anchor.png"]
+        for st in self.state_order:
+            c_rel = f"clips/{char_id}_{st}.mp4"
+            if (self.pack_dir / c_rel).is_file():
+                sum_files.append(c_rel)
+        if not should_skip_adapter:
+            for st in self.state_order:
+                a_rel = f"adapters/livetalking/clips_25fps/{char_id}_{st}.mp4"
+                if (self.pack_dir / a_rel).is_file():
+                    sum_files.append(a_rel)
+            for extra_rel in (
+                "adapters/livetalking/avatar_emotions.fragment.json",
+                "adapters/livetalking/adapter_manifest.json",
+            ):
+                if (self.pack_dir / extra_rel).is_file():
+                    sum_files.append(extra_rel)
+        zip_meta: dict[str, Any] | None = None
+        if export_talkalive_zip:
+            bundle = export_talkalive_bundle(
+                self.pack_dir,
+                avatar_id=char_id,
+                display_name=self.spec.display_name,
+                background_preset=self.spec.effective_background_preset,
+            )
+            zip_meta = {
+                "path": bundle["zip_name"],
+                "sha256": bundle["sha256"],
+                "bytes": bundle["zip_bytes"],
+                "prebuilt_25fps_cfr": bundle["prebuilt_25fps_cfr"],
+                "state_count": bundle["state_count"],
+            }
+            manifest["talkalive_import_zip"] = zip_meta
+            (self.pack_dir / "manifest.json").write_text(
+                json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8"
+            )
+            sum_files.append(bundle["zip_name"])
+        sums_path = write_sha256sums(self.pack_dir, filenames=sum_files, include_manifest=True)
         return {
             "status": "PASS",
             "rebuilt_states": only_states,
@@ -1380,6 +1667,8 @@ class Pipeline:
             "qa_status": qa_report["status"],
             "splice_preview": qa_report.get("splice_preview"),
             "adapter_verify": adapter_status,
+            "talkalive_import_zip": zip_meta,
+            "sha256sums": str(sums_path),
         }
 
     def doctor(self) -> dict[str, Any]:

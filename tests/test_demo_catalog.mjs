@@ -46,9 +46,10 @@ test('Model/scene aliases resolve and hidden/unknown query values fall back clea
   assert.equal(bad.view, 'stage');
 });
 
-test('Public catalog enforces 1-A: no muse2api, no missing combos, no cost/qc keys, all 6 combos interactive with honest badges', () => {
+test('Public catalog enforces 1-A: no muse2api, no missing combos, no cost/qc keys, all 10 combos interactive with honest badges', () => {
   assert.deepEqual(getAvailableModels(catalog).map((m) => m.id), ['gflow', 'aliyun']);
-  assert.equal(catalog.combos.length, 6);
+  assert.equal(catalog.combos.length, 10);
+  assert.equal(catalog.greenscreen_backgrounds.length, 5);
   for (const m of catalog.models) {
     assert.equal('cost' in m, false);
   }
@@ -61,7 +62,10 @@ test('Public catalog enforces 1-A: no muse2api, no missing combos, no cost/qc ke
     if (cb.model === 'gflow') {
       assert.equal(cb.badge_zh, '720p 原片', `Honest 720p badge on ${cb.id}`);
     } else if (cb.model === 'aliyun') {
-      assert.equal(cb.badge_zh, '1080p 原生', `Honest 1080p badge on ${cb.id}`);
+      assert.ok(
+        cb.badge_zh === '1080p 原生' || cb.badge_zh === '1080p 绿幕',
+        `Honest 1080p badge on ${cb.id}: ${cb.badge_zh}`,
+      );
     }
     for (const entry of Object.values(cb.states || {})) {
       assert.equal('qc' in entry, false);
@@ -72,6 +76,12 @@ test('Public catalog enforces 1-A: no muse2api, no missing combos, no cost/qc ke
   assert.equal(gflowLs.display_code, 'GF-LS-A v2');
   const aliyunSr = getCombo(catalog, 'aliyun', 'showroom', 'female');
   assert.equal(aliyunSr.display_code, 'Qwen-SR v2');
+  const gsFemale = getCombo(catalog, 'aliyun', 'greenscreen', 'female');
+  assert.equal(gsFemale.greenscreen, true);
+  assert.ok(gsFemale.showcase_hd.url.includes('/demo-assets-v2/'));
+  const gsMale = getCombo(catalog, 'aliyun', 'greenscreen', 'male');
+  assert.equal(gsMale.greenscreen, true);
+  assert.ok(gsMale.showcase_hd.url.includes('/demo-assets-v2/'));
   assert.equal(getCombo(catalog, 'aliyun', '3d', '3d'), null);
   assert.deepEqual(
     catalog.combos.filter((c) => c.scene === '3d').map((c) => c.id),

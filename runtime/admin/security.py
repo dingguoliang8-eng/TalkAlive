@@ -1,0 +1,139 @@
+"""TalkAlive Studio host safety, single-token guard, device token, and origin helpers."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import ipaddress
+import os
+import secrets
+import time
+from collections.abc import Mapping
+from typing import Any
+from urllib.parse import urlsplit
+
+from fastapi.responses import JSONResponse
+
+ADMIN_TOKEN_COOKIE_NAME = "talkalive_admin_token"
+ADMIN_TOKEN_HEADER_NAME = "X-Admin-Token"
+
+_LOOPBACK_NAMES = {"localhost", "testclient"}
+
+
+def utc_iso_now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def sha256_hex(raw: str) -> str:
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def generate_token(nbytes: int = 32) -> str:
+    return secrets.token_urlsafe(nbytes)
+
+
+def generate_device_token() -> tuple[str, str, str]:
+    """Return (plaintext_token, sha256_hash, non_secret_prefix)."""
+    raw = f"tad_{secrets.token_urlsafe(28)}"
+    return raw, sha256_hex(raw), raw[:6]
+
+
+def constant_time_equals(a: str | None, b: str | None) -> bool:
+    if not a or not b:
+        return False
+    return hmac.compare_digest(a.encode("utf-8"), b.encode("utf-8"))
+
+
+def resolve_admin_token(env_value: str | None = None) -> str:
+    raw = os.environ.get("TALKALIVE_ADMIN_TOKEN", "") if env_value is None else env_value
+    return str(raw or "").strip()
+
+
+def resolve_auth_mode_for_token(admin_token: str | None) -> str:
+    return "token" if str(admin_token or "").strip() else "none"
+
+
+def allow_unauthenticated_public(env_value: str | None = None) -> bool:
+    raw = os.environ.get("TALKALIVE_ALLOW_UNAUTHENTICATED_PUBLIC", "") if env_value is None else env_value
+    return str(raw or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def is_loopback_host(host: str) -> bool:
+    clean = (host or "").strip().lower()
+    if clean.startswith("[") and clean.endswith("]"):
+        clean = clean[1:-1]
+    if clean in _LOOPBACK_NAMES:
+        return True
+    try:
+        return ipaddress.ip_address(clean).is_loopback
+    except ValueError:
+        return False
+
+
+def validate_listen_host_security(
+    host: str,
+    *,
+    admin_token: str | None = None,
+    allow_public: bool | None = None,
+) -> None:
+    """Require TALKALIVE_ADMIN_TOKEN (or explicit opt-out) when binding non-loopback hosts."""
+    if is_loopback_host(host):
+        return
+    token = resolve_admin_token(admin_token)
+    allow = allow_unauthenticated_public() if allow_public is None else bool(allow_public)
+    if not token and not allow:
+        raise ValueError(
+            f"Refusing to bind non-loopback host {host!r} without TALKALIVE_ADMIN_TOKEN. "
+            "Use 127.0.0.1 with an SSH tunnel, or set TALKALIVE_ADMIN_TOKEN (override: TALKALIVE_ALLOW_UNAUTHENTICATED_PUBLIC=1)."
+        )
+
+
+def extract_admin_token(
+    headers: Mapping[str, str],
+    cookies: Mapping[str, str],
+    query_params: Mapping[str, str] | None = None,
+) -> tuple[str, bool]:
+    """Extract admin token from Bearer header, X-Admin-Token, ?token= query, or cookie.
+
+    Returns ``(token, from_query)``.
+    """
+    auth_header = str(headers.get("authorization") or headers.get("Authorization") or "").strip()
+    if auth_header.lower().startswith("bearer "):
+        bearer = auth_header[7:].strip()
+        if bearer:
+            return bearer, False
+    header_tok = str(headers.get(ADMIN_TOKEN_HEADER_NAME) or headers.get(ADMIN_TOKEN_HEADER_NAME.lower()) or "").strip()
+    if header_tok:
+        return header_tok, False
+    if query_params is not None:
+        query_tok = str(query_params.get("token") or "").strip()
+        if query_tok:
+            return query_tok, True
+    cookie_tok = str(cookies.get(ADMIN_TOKEN_COOKIE_NAME) or "").strip()
+    if cookie_tok:
+        return cookie_tok, False
+    return "", False
+
+
+def is_same_origin(origin: str | None, referer: str | None, host_header: str | None) -> bool:
+    """Verify Origin or Referer matches the request Host when browser headers are present."""
+    candidate = (origin or "").strip() or (referer or "").strip()
+    if not candidate:
+        return True
+    if candidate.lower() == "null":
+        return False
+    target_host = (host_header or "").strip().lower()
+    if not target_host:
+        return False
+    parsed = urlsplit(candidate)
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        return False
+    return parsed.netloc.lower() == target_host
+
+
+def api_error(status_code: int, code: str, message: str, *, extra: dict[str, Any] | None = None) -> JSONResponse:
+    """Structured error response compatible with both {code, message} UI and FastAPI detail."""
+    payload: dict[str, Any] = {"code": code, "message": message, "detail": message}
+    if extra:
+        payload.update(extra)
+    return JSONResponse(status_code=status_code, content=payload)

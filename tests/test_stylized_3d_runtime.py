@@ -57,6 +57,7 @@ def _make_client_with_assets(monkeypatch, assets_root: Path) -> TestClient:
 
     monkeypatch.setattr(server_mod, "resolve_repo_path", fake_resolve)
     cfg = load_config()
+    cfg.admin.db_path = str(assets_root.parent / "studio.db")
     cfg.tts.enabled = False
     cfg.tts.provider = "off"
     cfg.asr.enabled = False

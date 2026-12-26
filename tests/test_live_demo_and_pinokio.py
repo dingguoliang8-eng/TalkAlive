@@ -36,7 +36,7 @@ def test_build_live_demo_packages_all_nine_states(tmp_path: Path) -> None:
     for clip_name in showcase_clips:
         assert (out_dir / "assets" / "demo-avatar" / "showcase" / clip_name).is_file()
 
-    # All 6 v2/v3 interactive avatar packs must be bundled
+    # All 10 open-source interactive avatar packs must be bundled
     expected_packs = {
         "female": ("demo-avatar", 9, 5),
         "male": ("demo-avatar-male", 9, 5),
@@ -44,7 +44,13 @@ def test_build_live_demo_packages_all_nine_states(tmp_path: Path) -> None:
         "gflow_livestream": ("demo-avatar-gflow-livestream", 8, 5),
         "qwen_showroom": ("demo-avatar-qwen-showroom", 9, 5),
         "qwen_livestream": ("demo-avatar-qwen-livestream", 8, 5),
+        "showroom_female": ("demo-avatar-showroom-female", 9, 5),
+        "showroom_male": ("demo-avatar-showroom-male", 9, 5),
+        "greenscreen_female": ("demo-avatar-greenscreen-female", 9, 5),
+        "greenscreen_male": ("demo-avatar-greenscreen-male", 9, 5),
     }
+    assert (out_dir / "web" / "chroma-key.js").is_file()
+    assert (out_dir / "web" / "bg-carousel.js").is_file()
     assert "qwen_3d" not in summary["avatars"]
     assert not (out_dir / "assets" / "demo-avatar-qwen-3d").exists()
     assert not (out_dir / "previews" / "aliyun" / "3d").exists()
@@ -120,9 +126,40 @@ if (!Array.isArray(reset.run) || !reset.run.length) throw new Error('Invalid res
 def test_dockerfile_and_github_workflows_valid() -> None:
     dockerfile = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
     assert "FROM python:3.12-slim" in dockerfile
-    assert "uvicorn" in dockerfile
-    assert "LIPSYNC_BACKEND=mock" in dockerfile
+    assert 'CMD ["python", "-m", "runtime.server", "--host", "0.0.0.0", "--port", "8000"]' in dockerfile
+    assert "TALKALIVE_START_MODE=cpu" in dockerfile
+    # Never hardcode public unauthenticated bypass inside active Dockerfile instructions
+    active_lines = "\n".join(l for l in dockerfile.splitlines() if not l.lstrip().startswith("#"))
+    assert "TALKALIVE_ALLOW_UNAUTHENTICATED_PUBLIC=1" not in active_lines
+    assert "LIPSYNC_BACKEND=" not in dockerfile
+    assert "ASR_PROVIDER=" not in dockerfile
+    assert "TTS_PROVIDER=" not in dockerfile
+    assert "ffmpeg" in dockerfile
+    assert 'VOLUME ["/app/data"]' in dockerfile
+    assert "COPY examples/knowledge ./examples/knowledge" in dockerfile
+    for demo_dir in (
+        "assets/demo-avatar",
+        "assets/demo-avatar-male",
+        "assets/demo-avatar-3d",
+        "assets/demo-avatar-gflow-livestream",
+        "assets/demo-avatar-qwen-showroom",
+        "assets/demo-avatar-qwen-livestream",
+        "assets/demo-avatar-showroom-female",
+        "assets/demo-avatar-showroom-male",
+        "assets/demo-avatar-greenscreen-female",
+        "assets/demo-avatar-greenscreen-male",
+        "assets/backgrounds",
+    ):
+        assert f"COPY {demo_dir} ./{demo_dir}" in dockerfile
     assert "weights" not in dockerfile.lower().split("zero model weights")[-1] or "COPY weights" not in dockerfile
+
+    # README & README_ZH standalone docker run snippets must match Dockerfile fail-closed auth guard
+    for readme_name in ("README.md", "README_ZH.md"):
+        readme_text = (REPO_ROOT / readme_name).read_text(encoding="utf-8")
+        assert "-p 127.0.0.1:8000:8000 -e TALKALIVE_ALLOW_UNAUTHENTICATED_PUBLIC=1 ghcr.io/dingguoliang8-eng/talkalive:latest" in readme_text
+        assert "-p 8000:8000 -e TALKALIVE_ADMIN_TOKEN=<your-strong-secret> ghcr.io/dingguoliang8-eng/talkalive:latest" in readme_text
+        assert "docker run --rm -p 127.0.0.1:8000:8000 ghcr.io/dingguoliang8-eng/talkalive:latest" not in readme_text
+        assert "docker run --rm -p 8000:8000 ghcr.io/dingguoliang8-eng/talkalive:latest" not in readme_text
 
     pages_wf = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8"))
     assert "jobs" in pages_wf and "build" in pages_wf["jobs"] and "deploy" in pages_wf["jobs"]
@@ -142,8 +179,10 @@ def test_dockerfile_and_github_workflows_valid() -> None:
     node_steps = "\n".join(str(s.get("run", "")) for s in ci_wf["jobs"]["test-node"]["steps"])
     assert "ffmpeg" in py_steps
     assert "skills/avatar-pack" in py_steps
+    assert "runtime.providers.check --all" in py_steps
     assert "pytest" in py_steps
     assert "node --test tests/test_emotion_controller.mjs" in node_steps
+    assert "tests/test_admin_ui.mjs" in node_steps
 
 
 def test_live_demo_byok_mode_and_memory_only_key_guard(tmp_path: Path) -> None:
@@ -268,7 +307,7 @@ def test_live_demo_dual_avatar_switcher_and_male_showcase_packaging(tmp_path: Pa
     # Relative asset paths only (GitHub Pages subpath safe)
     assert '"/assets/demo-avatar' not in js and "'/assets/demo-avatar" not in js
 
-    # .gitignore whitelist for all 6 avatar packs
+    # .gitignore whitelist for all 10 avatar packs
     gitignore = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
     for folder in (
         "demo-avatar",
@@ -277,6 +316,10 @@ def test_live_demo_dual_avatar_switcher_and_male_showcase_packaging(tmp_path: Pa
         "demo-avatar-gflow-livestream",
         "demo-avatar-qwen-showroom",
         "demo-avatar-qwen-livestream",
+        "demo-avatar-showroom-female",
+        "demo-avatar-showroom-male",
+        "demo-avatar-greenscreen-female",
+        "demo-avatar-greenscreen-male",
     ):
         assert f"!assets/{folder}/*.mp4" in gitignore
         assert f"!assets/{folder}/showcase/*.mp4" in gitignore
@@ -289,12 +332,16 @@ def test_live_demo_dual_avatar_switcher_and_male_showcase_packaging(tmp_path: Pa
     assert len(male_sc) == 5
 
 
-def test_live_demo_all_6_packs_manifest_and_showcase_integrity(tmp_path: Path) -> None:
+def test_live_demo_all_10_packs_manifest_and_showcase_integrity(tmp_path: Path) -> None:
     out_dir = tmp_path / "_site"
     build_live_demo(out_dir, repo_root=REPO_ROOT)
 
     cat = json.loads((out_dir / "catalog.json").read_text(encoding="utf-8"))
-    assert len(cat["combos"]) == 6
+    assert len(cat["combos"]) == 10
+    assert len(cat.get("greenscreen_backgrounds", [])) == 5
+    for bg in cat["greenscreen_backgrounds"]:
+        rel = str(bg["url"]).lstrip("./")
+        assert (out_dir / rel).is_file(), f"Missing bundled background: {rel}"
     assert all(cb["id"] != "aliyun.3d.demo_3d" for cb in cat["combos"])
 
     for cb in cat["combos"]:

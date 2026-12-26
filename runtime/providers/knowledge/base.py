@@ -1,13 +1,28 @@
-"""Knowledge provider Protocol."""
+"""Knowledge provider ABC superclass."""
 
 from __future__ import annotations
 
-from typing import Protocol
+import asyncio
+from abc import abstractmethod
 
 from runtime.contracts import KnowledgeHit
+from runtime.providers.base import BaseProvider
 
 
-class KnowledgeProvider(Protocol):
+class BaseKnowledgeProvider(BaseProvider):
     """Retrieves relevant context chunks for a user query."""
 
-    def retrieve(self, query: str, top_k: int = 3) -> list[KnowledgeHit]: ...
+    slot = "knowledge"
+    exclusive_group: str = ""
+
+    @abstractmethod
+    def retrieve(self, query: str, top_k: int = 3) -> list[KnowledgeHit]:
+        """Synchronously retrieve top-k matching knowledge chunks."""
+        ...
+
+    async def aretrieve(self, query: str, top_k: int = 3) -> list[KnowledgeHit]:
+        """Async-safe retrieval hook; HTTP subclasses should override with AsyncClient."""
+        return await asyncio.to_thread(self.retrieve, query, top_k)
+
+
+KnowledgeProvider = BaseKnowledgeProvider

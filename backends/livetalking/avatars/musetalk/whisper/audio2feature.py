@@ -16,12 +16,19 @@
 #  limitations under the License.
 ###############################################################################
 
+import os
+
 import numpy as np
 import torch
 from transformers import AutoFeatureExtractor, WhisperModel
 
-device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-weight_dtype = torch.float16 if torch.cuda.is_available() else torch.float32
+from utils.device import initialize_device
+
+device = initialize_device()
+_force_fp32 = os.environ.get("MT_DTYPE", "").strip().lower() == "fp32"
+weight_dtype = (
+    torch.float16 if (device.type in ("cuda", "mps") and not _force_fp32) else torch.float32
+)
 
 
 class Audio2Feature:

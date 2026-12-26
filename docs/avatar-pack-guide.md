@@ -36,9 +36,9 @@
 请严格按照 skills/avatar-pack/SKILL.md 的规范，帮我把 ./my_photo.png 做成 TalkAlive 可用的 9 态数字人底片包（character_id: my_avatar）。
 
 要求：
-1. 先执行 avatar-pack doctor，并严格执行 Step 0.0「Agent 看图初筛硬门槛」（可辅以 avatar-pack precheck ./my_photo.png --mode source），亲自看图给出 PASS_DIRECT / PASS_FOR_STEP0 / REJECT 三档裁决；若命中硬伤立即拦停并告诉我换图建议；
-   - 若通过初筛，与我确认 Step 0 三项自选（定妆来源 upload/generate、景别比例 full_body 全身黄金比例 / half_body 半身、背景选择自定义 background_image / 默认柔光渐变棚拍），通过 avatar-pack anchor-prompt 生成标准定妆锚点图，过 precheck 后发给我审脸确认，我确认后再进入 9 态生视频；
-2. 走【官方已实测验收路线：我已用 Google Omni 1.2 Flash 导出的本地 ./input_videos 目录 / 或走开放基座扩展路线，经 local_import 或 http_template 接入我指定的开源/闭源生视频模型】生成或导入全部 9 态，必须包含真实动态呼吸待机 idle，严禁退回 synth_idle_fallback；
+1. 先执行 avatar-pack doctor，并严格执行原图初筛硬门槛（可辅以 avatar-pack precheck ./my_photo.png --mode source），亲自看图给出 PASS_DIRECT / PASS_FOR_STEP0 / REJECT 三档裁决；若命中硬伤立即拦停并告诉我换图建议；
+   - 若通过初筛，与我确认定妆三项自选（定妆来源 upload/generate/cast、景别比例 full_body 全身 4%/92%/4% / three_quarter 七分身 / half_body 半身、背景选择 hologram_pure_black / hologram_dark / studio_light / studio_white / green_screen 纯绿幕或自定义 background_image），通过 avatar-pack anchor-prompt 生成标准定妆锚点图，过 precheck（绿幕同时核查四角均匀度）后发给我审脸确认，我确认后再进入多态生视频；
+2. 走【主推路线 1：Google Flow / Gemini（google_gflow / google_gemini），或主推路线 2：阿里云百炼 Wan2.7 全家桶（aliyun_dashscope），或开放扩展路线经 local_import / http_template 接入自定义模型】生成或导入全部状态，必须包含真实动态呼吸待机 idle，严禁退回静态待机降级；
 3. 运行 avatar-pack build 完成 BT.709 归一化、seamlock 锁边、ffprobe 硬规格校验与 25fps 适配器导出；
 4. 检查 anchors/common_anchor.png、qa/splice_verify.mp4 与各单态视频做视觉审片（查身份清晰度、闭唇无露齿、裸手腕无手表、切点无闪跳），发现问题单态返修并运行 avatar-pack rebuild --only-states <state>；
 5. 全部过审后运行 avatar-pack verify-adapter 和 avatar-pack bake --dry-run，最后把产出目录与挂载进 TalkAlive 的命令汇总给我。
@@ -70,19 +70,22 @@
    - **直接上传合规定妆图（`upload`）**：配置 `provider.anchor_image` 并跑 `avatar-pack precheck ./anchor.png --mode anchor`；
    - **提供原图由 Skill 生成精修定妆图（`generate`）**：统一遵循**第一优先级：身份骨相绝对保真（严禁换脸/网红脸/塑料磨皮/改变年龄感） + 第二优先级：影棚级专业出镜精修（主光柔光箱 + 自然眼神光 + 轻微发丝轮廓光、保留真实肤质与毛孔的自然气色、整理碎发与衣领褶皱、挺拔放松体态、自然亲和闭唇微笑）**；
    - 默认 `auto`：配置了 `provider.anchor_image` 自动走 `upload`，未配置自动走 `generate`。
-2. **② 景别比例（`framing: full_body | half_body`）**：
-   - **全身照（`full_body` · 女主播同款黄金比例）**：9:16 `1080×1920` 站姿占满画幅高度 **`91%–93%`**，头顶留白 **`~5%`**（杜绝头顶空墙显得人小），完整露出双鞋自然踩地、脚底留白 **`~4%–5%`** 并带自然地面接触阴影与轻微地平线过渡，原生人脸高度 **`~185–200 px`**（缩至 `540×960` 仍保持 `>= 95 px`）；
-   - **半身照（`half_body` · 胸腰以上半身比例）**：9:16 `1080×1920` 居中腰部/中胸以上半身构图，头顶留白 **`~10%–12%`**，双肩与上臂/手势活动区完整在画内，原生人脸宽度 **`>= 384 px`**（理想 `>= 512 px`）。
-3. **③ 背景选择（`background_image` / 默认棚拍）**：
-   - **自定义背景图（`background_image`，兼容旧字段 `stage_background`）**：按 `[source_photo, background_image]` 顺序传图，选用 `custom_background_prompt`，严守人物身份骨相与服饰一致、完成专业出镜精修并自然融合进背景（锁定机位透视与环境柔光，禁止生硬抠图贴纸感）；
-   - **Skill 默认女主播同级棚拍背景（不传背景图）**：选用 `default_studio_prompt`，采用高级**柔光浅蓝灰/中性灰渐变摄影棚背景 + 柔和散景光晕层次**（绝对静止、零杂物零文字零漂移，告别呆板白墙证件照感）。
+2. **② 景别比例（`framing: full_body | three_quarter | half_body`）**：
+   - **全身照（`full_body` · 默认 `4% / 92% / 4%` 黄金比例）**：9:16 `1080×1920` 站姿默认按 **`4% / 92% / 4%`**（头顶留白 `4%` / 人物头到鞋底占高 `92%` / 脚底留白 `4%`，紧缩范围 `92%–94%`、头顶与脚底各 `3%–5%`；支持 `framing_ratios` 自定义三元组并由 `normalize_fullbody_framing()` 确定性对齐），完整露出双鞋自然踩地，原生人脸高度 **`~190–210 px`**（缩至 `540×960` 仍保持 `>= 95 px`）；
+   - **七分身（`three_quarter` · 大腿中段/膝上取景）**：9:16 `1080×1920` 居中正面构图，头顶留白 **`~7%–9%`**，双肩、双臂与双手自然完整留在画内且手指不裁切底边，原生人脸宽度 **`>= 384 px`**（理想 `>= 512 px`），兼顾手势表现力与高清晰度口型像素；
+   - **半身照（`half_body` · 胸腰以上半身比例）**：9:16 `1080×1920` 居中半身近景构图，头顶留白 **`~7%–10%`**（DashScope 胸腰半身近景约 `~10%`），双肩与上臂/手势活动区完整在画内，原生人脸宽度 **`>= 384 px`**（理想 `>= 512 px`）。
+3. **③ 背景选择（`background_preset` / 自定义 `background_image`）**：
+   - **纯绿幕抠像预设（`green_screen`）**：均匀柔光哑光纯绿幕 `#00FF00` 背景（无褶皱、无暗角、无地平线、无反光、无脚底硬阴影），配微暖/中性轮廓光防绿边溢色，强避绿色/青色系衣物与反光饰品；内置非阻断四角均匀度质检 `check_green_screen_corners`（四角 `G - max(R, B) >= 80` 且绿通道/绿差极差 `<= 25`，不足时写入 `WARN` 建议重出）。导入 TalkAlive Studio 后可直接在 **WebGL2 实时抠像工作台**一键替换背景；
+   - **标准内置棚拍预设**：支持 `hologram_pure_black`（全息透明屏纯黑 `#000000`）、`hologram_dark`（深蓝暗棚）、`studio_light`（柔光浅蓝灰/中性灰渐变棚拍）、`studio_white`（纯白商业影棚）；
+   - **自定义背景图（`background_image`，兼容旧字段 `stage_background`）**：按 `[source_photo, background_image]` 顺序传图，选用 `custom_background_prompt`，严守人物身份骨相与服饰一致、完成专业出镜精修并自然融合进背景（锁定机位透视与环境柔光，禁止生硬抠图贴纸感）。
 
 ```bash
-# 1. 按选定景别（full_body / half_body）与背景获取 Step 0 固化提示词与 framing_spec
+# 1. 按选定景别（full_body / three_quarter / half_body）与背景预设获取 Step 0 固化提示词与 framing_spec
 avatar-pack anchor-prompt --source-photo ./raw_photo.jpg --framing full_body
+avatar-pack anchor-prompt --source-photo ./raw_photo.jpg --framing three_quarter --background-preset green_screen --json
 avatar-pack anchor-prompt --source-photo ./raw_photo.jpg --framing half_body --background-image ./my_bg.png --json
 
-# 2. 对生成的（或上传的）定妆锚点图做 precheck，并由你本人目视审脸确认后再进入 9 态生视频
+# 2. 对生成的（或上传的）定妆锚点图做 precheck，并由你本人目视审脸确认后再进入多态生视频
 avatar-pack precheck ./anchor.png --mode anchor
 ```
 
@@ -122,37 +125,42 @@ avatar-pack precheck ./my_photo.png --mode photo
 
 ---
 
-### Step 3：生成 9 态底片（必须含真动态 `idle`）
+### Step 3：生成多态底片（双主推已实测路线 + 开放扩展，必须含真动态 `idle`）
 
-9 个标准状态分别为：
+标准 9 态（展厅场景）与 8 态（直播场景）均以真动态呼吸待机为核心：
 - **核心待机**：`idle`（**务必生成真实动态呼吸/眨眼视频**，不要空缺）
-- **8 个动作态**：`welcome`、`thinking`、`explain_base`、`explain_left`、`explain_right`、`explain`、`happy`、`nod`
+- **动作态**：`welcome`、`thinking`、`explain_base`、`explain_left`、`explain_right`、`explain`、`happy`、`nod`（同时支持 `avatar_style: realistic` 真人闭唇 `closed_lips` 与 `stylized_3d` 3D 卡通免烘焙 `animated_talk` 双模）
 
-所有状态提示词规范（含闭唇、裸手腕、直视镜头、首尾回正约束）均内置在 `skills/avatar-pack/avatar_pack/resources/prompts_9states.json`。请按以下两条路线二选一：
+所有状态提示词规范均内置在 `skills/avatar-pack/avatar_pack/resources/prompts_9states.json` 与 `prompts.py`（已内置：**去重负面词**、**统一画面坐标系单侧出臂严禁 `hflip` 镜像**、**DashScope 清醒睁眼锁 `awake-eyes`**、**无主体词骨架防名人过滤**、**`welcome` 锁头与 `nod` 超轻微 1cm 平视点头**）。请按以下路线选用：
 
-#### 路线 1（唯一官方已实测验收推荐）：`Google Omni 1.2 Flash`
+#### 主推路线 1（已实测打通）：`Google Flow / Gemini`（`google_gflow` / `google_gemini`）
 
-仓库自带的官方女生 9 态 Demo（`assets/demo-avatar/`）即由 **Google Omni 1.2 Flash** 端到端实测验收产出，也是当前**唯一完成视觉终审验收的推荐路线**：
+内置的展厅男女主播（`demo-avatar` / `demo-avatar-male`）、桌播主播（`demo-avatar-gflow-livestream`）与 3D 样例（`demo-avatar-3d`）均由该路线端到端实测产出：
 
-1. 在 **Google Flow**（Frames 首尾帧模式，或 Vertex AI）中，将同一张合规 `anchor.png` 同时设为**首帧（Start Frame）和尾帧（End Frame）**，选择 **`4s` / `9:16`**，关闭音频生成；
-2. 依次按 9 态动作描述生成全部 9 条静音视频（含真动态 `idle`），下载并命名为 `demo_idle.mp4`、`demo_welcome.mp4`、`demo_thinking.mp4`、`demo_explain_base.mp4`、`demo_explain_left.mp4`、`demo_explain_right.mp4`、`demo_explain.mp4`、`demo_happy.mp4`、`demo_nod.mp4`（或去掉前缀直接 `<state>.mp4`），连同 `anchor.png` 放入 `./input_videos/`；
-3. 复制并修改本地导入配置 [`skills/avatar-pack/examples/project.local_import.yaml`](../skills/avatar-pack/examples/project.local_import.yaml)（默认已设 `1080×1920 / 96f @ 24fps` 与 `use_imported_idle: true`）：
+1. 使用 `google_gflow`（`nano3` + `omni-1.2-flash`，个人订阅省钱适配器）或 `google_gemini`（`gemini-nano-banana-3` + `gemini-omni-1.2-flash`，`GEMINI_API_KEY`），将同一张合规 `anchor.png` 同时设为**首帧（Start Frame）和尾帧（End Frame）**，生成 **`4s` / `9:16`** 全部静音视频（含真动态 `idle`）；
+2. 若在 Google Flow 网页手动导出，将文件命名为 `demo_<state>.mp4`（或 `<state>.mp4`），连同 `anchor.png` 放入 `./input_videos/` 并套用 [`skills/avatar-pack/examples/project.local_import.yaml`](../skills/avatar-pack/examples/project.local_import.yaml)（默认 `1080×1920 / 96f @ 24fps`、`use_imported_idle: true`）：
 
 ```bash
 cp skills/avatar-pack/examples/project.local_import.yaml ./my_avatar.yaml
-# 按需修改 my_avatar.yaml 中的 character_id、source_photo、provider.import_dir
+# 或直接使用 CLI 预设：examples/project.google_gflow.yaml / examples/project.google_gemini.yaml
 ```
 
-#### 路线 2（开放基座扩展）：自由接入任意开源 / 闭源生视频模型横评
+#### 主推路线 2（已实测打通）：`阿里云百炼 Wan2.7 全家桶`（`aliyun_dashscope`）
 
-`skills/avatar-pack` 是**模型无关的 9 态数字人基座包**，不绑定单一模型。除官方已验收的 `Google Omni 1.2 Flash` 外，你也可以通过以下 3 种标准接口自由接入任意开源或闭源生视频模型自行测试横评（统一复用 9 态提示词、首尾锁边、双门禁与视觉审片闭环）：
-- **零代码本地导入（`local_import`）**：在任意平台、本地 GPU 工作流或 ComfyUI 生成 9 条首尾同图闭唇静音竖屏视频，放进目录直接套用 [`examples/project.local_import.yaml`](../skills/avatar-pack/examples/project.local_import.yaml)；
+国内直连 `DASHSCOPE_API_KEY`，内置的白西装展厅 9 态（`demo-avatar-qwen-showroom`）与美妆直播 8 态（`demo-avatar-qwen-livestream`）均由该路线端到端实测产出：
+
+1. **Step 0 定妆**：默认 `wan2.7-image-pro` 2K 异步接口 + 方案 B 2-Ref 严格角色隔离（兼容切 `qwen-image-3.0-pro`），内置 `state/jobs.json` 异步账本断点续查不重扣；
+2. **Step 1 首尾帧生视频**：默认 `wan2.7-i2v`（`4s / 1080P`），内置**清醒睁眼锁（`awake-eyes`）**、纯中文正向无反激发词闭嘴模板，并在 `build` / `rebuild` 自动执行 **`[3:-1]` 首尾亮度跳变裁边**；
+3. 复制 [`skills/avatar-pack/examples/project.aliyun_dashscope.yaml`](../skills/avatar-pack/examples/project.aliyun_dashscope.yaml)（支持 `--framing full_body | three_quarter | half_body` 与 `green_screen` 等全部背景预设）执行干跑与生成。
+
+#### 开放基座扩展路线：自由接入任意开源 / 闭源生视频模型横评
+
+`skills/avatar-pack` 是**模型无关的多态数字人基座包**，除上述双主推路线外，仍可通过以下 3 种标准接口自由接入任意开源或闭源生视频模型自行测试横评（统一复用提示词、首尾锁边、双门禁与视觉审片闭环）：
+- **零代码本地导入（`local_import`）**：在任意平台、本地 GPU 工作流或 ComfyUI 生成首尾同图静音竖屏视频，直接套用 [`examples/project.local_import.yaml`](../skills/avatar-pack/examples/project.local_import.yaml)；
 - **通用 HTTP 模板网关（`http_template`）**：改写 [`examples/project.http_template.yaml`](../skills/avatar-pack/examples/project.http_template.yaml) 中的 `endpoint_url`、`api_key_env` 与请求字段，对接任意外部 API 网关；
-- **自定义 Python Provider（`VideoGenProvider`）**：实现标准 Protocol 即可无缝复用全部建包、质检、适配与烘焙能力。
+- **自定义 Python Provider（`VideoGenProvider`）**：实现标准 Protocol 即可无缝复用全部建包、质检、适配与烘焙能力（含实验性 `Wan2.1-VACE-14B` 与 `MiniMax-H3` 参考实现）。
 
-> 完整实验性 / 社区可扩展模型矩阵（待最终画质验收，含开源本地 GPU 与闭源云端 API 生态）与许可边界，请查阅 [`skills/avatar-pack/SKILL.md`](../skills/avatar-pack/SKILL.md)。
-
-> 🔜 **下版本预告**：即将上线经实机画质终审验收的 **「开源 + 闭源」多模型稳定版 `avatar-pack` Skill 预设**（覆盖本地开源模型与主流商业云端 API，1 张照片稳定开箱即用；各具体型号将在完成实机画质终审后正式纳入稳定预设）。
+> 完整模型适配矩阵、各预设参数与许可边界，请查阅 [`skills/avatar-pack/SKILL.md`](../skills/avatar-pack/SKILL.md)（若后续走非商用 `QuickTalk` 烘焙，建议采用 SCRFD `det_10g` 精准 5 点关键点以防点头帧嘴部偏移）。
 
 ---
 
@@ -189,15 +197,20 @@ avatar-pack verify-adapter --pack-dir ./dist/my_avatar_v1 --avatar-id my_avatar 
 
 按你的硬件环境选择以下任一种方式挂载生效：
 
-#### 方式 5A：无 GPU 笔记本 Web Mock 预览替换（立即在浏览器看效果）
+#### 方式 5A：无 GPU 笔记本 Web Mock 预览与后台直接导入（立即在浏览器看效果）
 
-> **内置双官方样例包**：仓库现已内置**两套官方免版权 9 态样例底片包**——默认女主播 [`assets/demo-avatar/`](../assets/demo-avatar/manifest.json) 与通过本 `avatar-pack` Skill 端到端实测复现产出的男主播 [`assets/demo-avatar-male/`](../assets/demo-avatar-male/manifest.json)（2.01 MB，含真动态 `idle`），可直接对比效果或直接替换体验。
+> **内置 6 套官方免版权示例形象包**：仓库现已内置 **6 套**完整示例包（全部含 `manifest.json`、`SHA256SUMS` 与 `5` 条 `showcase/*.mp4` 有声演示片）：
+> 1. [`assets/demo-avatar/`](../assets/demo-avatar/manifest.json)（展厅女顾问 · `realistic` / `closed_lips` / 25fps / **9 态**）
+> 2. [`assets/demo-avatar-male/`](../assets/demo-avatar-male/manifest.json)（展厅男顾问 · `realistic` / `closed_lips` / 25fps / **9 态**）
+> 3. [`assets/demo-avatar-3d/`](../assets/demo-avatar-3d/manifest.json)（3D 卡通形象 · `stylized_3d` / `animated_talk` / 25fps / **9 态**，免 GPU 烘焙）
+> 4. [`assets/demo-avatar-gflow-livestream/`](../assets/demo-avatar-gflow-livestream/manifest.json)（暖光桌播主播 · `realistic` / `closed_lips` / 25fps / **8 态**）
+> 5. [`assets/demo-avatar-qwen-showroom/`](../assets/demo-avatar-qwen-showroom/manifest.json)（白西装讲解员 · `realistic` / `closed_lips` / 25fps / **9 态**）
+> 6. [`assets/demo-avatar-qwen-livestream/`](../assets/demo-avatar-qwen-livestream/manifest.json)（美妆种草主播 · `realistic` / `closed_lips` / 25fps / **8 态**）
 
-如果你想先在普通电脑上用 `LIPSYNC_BACKEND=mock` 预览自己的 9 态数字人：
+如果你想先在普通电脑上用 `LIPSYNC_BACKEND=mock` 预览自己的数字人：
 
-1. 备份仓库默认的 `assets/demo-avatar/`（可选）；
-2. 将 `./dist/my_avatar_v1/adapters/livetalking/clips_25fps/` 下的 9 条 `25fps` 视频复制到 `assets/demo-avatar/`（如果 `character_id` 不是 `demo`，可同步更新 `assets/demo-avatar/manifest.json` 中 `states.<state>.video` 文件名，或直接将文件命名为 `demo_<state>.mp4`）；
-3. 启动 `./scripts/quickstart.sh`（Windows 运行 `.\scripts\quickstart.bat`），打开 `http://localhost:8000` 点击 **「本地演练」** 即可看到你的专属 9 态形象无缝切态。
+1. **推荐**：启动 `./scripts/quickstart.sh`（Windows 运行 `.\scripts\quickstart.bat`），打开 `http://127.0.0.1:8000/admin#avatars` 点击 **「导入形象包」**，直接上传打包好的 `.zip` 形象包（若选用了 `green_screen` 绿幕预设，可在形象配置工作台开启 **WebGL2 实时抠像换背景**）；
+2. **或本地目录替换**：备份 `assets/demo-avatar/`（可选），将 `./dist/my_avatar_v1/adapters/livetalking/clips_25fps/` 下的 `25fps` 视频复制到 `assets/demo-avatar/` 并同步 `manifest.json`，打开 `http://localhost:8000` 即可预览。
 
 #### 方式 5B：NVIDIA GPU 生产烘焙与正式挂载（MuseTalk 1.5 25fps 实时口型）
 

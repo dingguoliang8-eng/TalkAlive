@@ -120,7 +120,7 @@ class BaseAvatar:
         self._auto_choreography_enabled = True
         self._reset_index_pending = False
         self._pending_avatar_target = None
-        self._idle_reset_seconds = 5.0
+        self._idle_reset_seconds = max(0.0, float(os.environ.get("IDLE_RESET_SECONDS", "0.4")))
         self._idle_reset_deadline = None
         self._base_frame_hw = None
         self.__loadcustom()

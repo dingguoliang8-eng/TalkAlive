@@ -95,9 +95,11 @@ avatar-pack images --spec ./project.aliyun_anchor.yaml --confirm-brief
    - 提示词采用**无主体词骨架**（去掉 `The young woman` / `The man` 与 `smile`，直接以 `Static camera ... Stays wide awake...` 开头）规避 `PUBLIC_ERROR_PROMINENT_PEOPLE_FILTER_FAILED`。
    - `welcome` 显式锁头（`zero nodding and zero bowing`）；`nod` 强制使用**零微笑、不低头的超轻微平视点头**（`chin moves down only about 1 centimeter`，压低鼻尖纵向位移避免 2D 口型发软）。
    - `explain_left` / `explain_right` 必须使用画面坐标原生单侧出片（`Only the arm on the left/right side of the image...`），**严禁镜像 `hflip`**（会反转摄影棚打光方向）。
-   - QuickTalk 烘焙优先采用 **SCRFD `det_10g` 精准 5 点关键点** + 较紧追踪平滑（`0.90/0.10`），避免刚性检测框估算在点头/表情帧出现嘴部偏移。
+   - QuickTalk 烘焙默认采用 **SCRFD `det_10g` 精准 5 点关键点** + 较紧追踪平滑（`0.90/0.10`，`--smooth-alpha 0.90`），避免刚性检测框估算在点头/表情帧出现嘴部偏移（仍兼容显式 `landmark3_fn`）。
+   - `google_gflow` 通道默认显式透传 `--resolution 720p`；无参考照（`anchor_mode: cast`）走 `image t2i`，CLI 支持 `avatar-pack images --candidates 4` 输出候选四宫格与 `grid.jpg` 拍板；`green_screen` 背景下自动执行 `check_green_screen_corners` 非阻断四角均匀度质检。
+   - 展厅无 `thinking` 场景可直接选用内置预设 `--scene-preset showroom_explain`（含 `idle / welcome / explain_base_a / explain_base_b / explain_base_c / explain_left / explain_right / nod / happy` 9 态，已支持 `green_screen`）。
 4. **`wan2.7-i2v` 默认 `[3:-1]` 亮度跳变裁边**：实测 `wan2.7-i2v` 原片首尾帧（`f0..f2` / `f_last`）自带约 `+3.1` 亮度跳变，流水线 `build` / `rebuild` 在 `video_model == "wan2.7-i2v"` 且 `nb_frames >= 24` 且未显式覆盖 trim 参数时自动执行 `[3:-1]` 裁边（可将首尾 MAD 从 `3.00–3.83` 降至 `0.06–0.62`）；可通过 `auto_edge_trim=False` 或显式 `trim_start`/`trim_end` 关闭/覆写。
-5. **多段编排与 `seamlock` 口径**：先拼接 `idle→idle` 长底片再一次性烘焙口型 / `1.0×` 原速对齐时长，严禁把半途举手片段强压进 `0.4s` 尾巴。`seamlock.py` 默认使用逐像素运动门控 + `DEFAULT_BLEND_FRAMES = 3` 防双臂重影；仅对已自然回正底片推荐 `seam_lock_frames=10`（`blend_frames=10`）获得更柔和过渡。
+5. **多段编排与 `seamlock` 口径**：先拼接 `idle→idle` 长底片再一次性烘焙口型 / `1.0×` 原速对齐时长，严禁把半途举手片段强压进 `0.4s` 尾巴。`seamlock.py` 默认使用逐像素运动门控 + `DEFAULT_BLEND_FRAMES = 3` 防双臂重影；仅对已自然回正底片推荐 `seam_lock_frames=10`（YAML `seam_lock_frames: 10` / CLI `--seam-lock-frames 10` / `blend_frames=10`）获得更柔和过渡。
 6. **`SHA256SUMS` 强制含 `manifest.json`**：打包与发布统一调用 `avatar_pack.manifest.write_sha256sums` / `verify_sha256sums`，强制将 `manifest.json` 纳入 `SHA256SUMS`（防止漏写触发 CI 校验失败）。
 7. **Demo / 虚拟角色高颜值选角铁律（四层解耦架构 + 4 选 1 闸门）**：零原照新建角色（Q4=`cast`）时，统一使用 `prompts_9states.json` 的四层解耦结构，经 `demo_casting_prompt(prompts, archetype, background_preset=..., pose_preset=..., pose_description=..., subject_description=...)` 编译——严禁把纯黑背景、侧身歪头姿势或单一服装写死，也严禁让 Agent 自由发挥丢掉技术底线：
    - **① `demo_casting_hard_base`（不可删硬底座）**：`9:16` 竖幅、85mm 3:1 立体光、去疲态细腻肤质（防塑料假面）、正脸直视、闭唇零露齿、**裸手腕且严禁手表/智能表/手链/戒指/项链/胸针**、无文字/Logo/水印。
@@ -314,13 +316,20 @@ avatar-pack rebuild --spec ./skills/avatar-pack/examples/project.local_import.ya
 # 4. 全部过审后复核适配器并执行烘焙（支持 --dry-run 校验全部 SHA-256 闸门）
 avatar-pack verify-adapter --pack-dir ./dist/demo_v1 --avatar-id demo --engine musetalk
 avatar-pack bake --pack-dir ./dist/demo_v1 --avatar-id demo --engine musetalk --dry-run
+
+# 5. 一键导出 TalkAlive Studio 后台形象导入包（build/rebuild 默认自动产出，亦可单独重打或加 --no-talkalive-zip 跳过）
+avatar-pack export-talkalive ./dist/demo_v1 --display-name "展厅顾问"
+# 将产出的 ./dist/demo_v1/demo_talkalive_import.zip 直接拖入 TalkAlive Studio 后台「数字人形象 (#avatars) → 导入形象」弹窗，
+# 后台会自动识别元数据、显示 poster.jpg 封面、无损直通 25fps CFR 视频并装载完整情绪槽位，直接点击导入即可。
 ```
 
 ## 六、输出目录结构 (`<character_id>_v1/`)
 
 ```text
 demo_v1/
-├── manifest.json                         # 权威清单（含各态 sha256 与规格校验摘要）
+├── manifest.json                         # 权威清单（含各态 sha256、规格摘要与 talkalive_import_zip）
+├── SHA256SUMS                            # 完整校验清单（含 manifest.json 与一键导入 .zip）
+├── demo_talkalive_import.zip             # TalkAlive 后台一键导入包（平铺 ZIP_STORED：manifest.json + poster.jpg + 25fps CFR *.mp4，<=200 MiB）
 ├── anchors/common_anchor.png             # 冻结定妆锚点（1080×1920）
 ├── clips/demo_<state>.mp4                # 9 条 24fps/96f 无缝母带
 ├── qa/
@@ -333,3 +342,11 @@ demo_v1/
     ├── avatar_emotions.fragment.json     # TalkAlive 情绪路由片段
     └── adapter_manifest.json             # 适配器清单与 sha256
 ```
+
+### 一键导入包（`<character_id>_talkalive_import.zip`）规格
+
+- **平铺结构、零禁用后缀、严格 `<= 200 MiB`**，严禁混入 `SHA256SUMS`、`qa/`、24fps 重复片或 `.yaml`：
+  - `manifest.json`（`ZIP_STORED` 首位写入，供后台前端毫秒级直读）：`schema_version: "1.2"`、`talkalive_import_bundle: true`、`prebuilt_25fps_cfr: true`、`avatar_pack`、`character_id`、`avatar_key`、`display_name`、`scene` / `scene_preset`（`showroom_explain` 自动映射为 `showroom_presenter`）及 `raw_scene_preset`、`avatar_style`、`lip_mode`、`lip_sync_required`、`background_preset`（`green_screen` 自动附 `chroma_key_recommended: true` 与 `default_key_color: "#00FF00"`）、`fps: 25`、`resolution`、`frame_count`、`duration_ms`、`seam_lock_frames`、`poster: "poster.jpg"`、dict 格式 `states`、`emotion_routing` 与完整 `emotion_slots` / `default_profile`。
+  - `poster.jpg`：从 `anchors/common_anchor.png` 导出（quality=90，`<= 1080×1920`），导入后立即作为 `#avatars` 卡片封面展示。
+  - `<character_id>_<state>.mp4`：优先取 `adapters/livetalking/clips_25fps/` 的 25fps CFR 无音轨 H.264 成片（无 adapter 时回退 `clips/`），后台导入自动无损直通跳过重编码。
+- **后台导入步骤**：打开 TalkAlive Studio `#avatars` → 点击「导入形象」→ 拖入 `<character_id>_talkalive_import.zip` → 确认绿色提示「已识别 TalkAlive 标准形象包」且字段已自动回填 → 直接点击导入即可。

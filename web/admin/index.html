@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TalkAlive Studio</title>
+  <link rel="icon" type="image/svg+xml" href="/admin/static/favicon.svg?v=43" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/admin/static/apple-touch-icon-180.png" />
+  <link rel="stylesheet" href="/admin/static/styles.css?v=43" />
+</head>
+<body>
+  <div class="studio-shell">
+    <aside class="sidebar" id="sidebarNav" aria-label="Navigation">
+      <div class="sidebar-brand">
+        <a href="#roles" class="brand-link" aria-label="TalkAlive Studio">
+          <span class="brand-logo" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <rect width="64" height="64" rx="16" fill="#000000"/>
+              <g transform="translate(11.5 11.5) scale(0.64)" fill="#FFFFFF">
+                <rect x="6" y="14" width="7.2" height="19" rx="2.4"/>
+                <rect x="17.2" y="10" width="7.2" height="35" rx="2.4"/>
+                <rect x="28.4" y="6" width="7.2" height="52" rx="2.4"/>
+                <rect x="39.6" y="10" width="7.2" height="35" rx="2.4"/>
+                <rect x="50.8" y="14" width="7.2" height="19" rx="2.4"/>
+              </g>
+            </svg>
+          </span>
+          <span class="brand">TalkAlive</span>
+          <span class="brand-sub" id="brandSub">Studio</span>
+        </a>
+      </div>
+
+      <nav class="sidebar-nav" aria-label="Primary">
+        <div class="nav-group" data-group="workspace">
+          <div class="nav-group-label" id="navGroupWorkspace">工作台</div>
+          <div class="nav-group-items">
+            <button type="button" class="nav-item active" data-view="roles" id="navRoles">
+              <svg class="nav-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 19.5a7 7 0 0 1 14 0"/></svg>
+              <span class="nav-label">角色管理</span>
+            </button>
+            <button type="button" class="nav-item" data-view="avatars" id="navAvatars">
+              <svg class="nav-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="3"/><circle cx="12" cy="10.2" r="2.6"/><path d="M7.5 17.5a5.2 5.2 0 0 1 9 0"/></svg>
+              <span class="nav-label">数字人形象</span>
+            </button>
+            <button type="button" class="nav-item" data-view="kb" id="navKb">
+              <svg class="nav-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4.5h9.5A2.5 2.5 0 0 1 17 7v12.5H7.5A2.5 2.5 0 0 0 5 22V4.5Z"/><path d="M17 7h1.5A1.5 1.5 0 0 1 20 8.5V19h-3"/><path d="M8.5 9.5h5M8.5 13h4"/></svg>
+              <span class="nav-label">知识库</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="nav-group" data-group="integrations">
+          <div class="nav-group-label" id="navGroupIntegrations">集成</div>
+          <div class="nav-group-items">
+            <button type="button" class="nav-item" data-view="models" id="navModels">
+              <svg class="nav-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 3.5V7M14 3.5V7M10 17v3.5M14 17v3.5M3.5 10H7M3.5 14H7M17 10h3.5M17 14h3.5"/></svg>
+              <span class="nav-label">模型与插件</span>
+            </button>
+            <button type="button" class="nav-item" data-view="devices" id="navDevices">
+              <svg class="nav-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="13" rx="2"/><path d="M8 20.5h8M12 17.5v3"/></svg>
+              <span class="nav-label">设备与状态</span>
+            </button>
+          </div>
+        </div>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="runtime-status" id="runtimeModeBadge">
+          <span class="dot"></span>
+          <span id="runtimeModeText">检测中…</span>
+        </div>
+        <a href="/" target="_blank" rel="noopener" class="sidebar-action-btn" id="navTestPage">打开前台演练 ↗</a>
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button type="button" class="lang-btn active" id="langZhBtn">中文</button>
+          <button type="button" class="lang-btn" id="langEnBtn">EN</button>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main-area" id="viewRoot"></main>
+  </div>
+
+  <div id="demoLightboxSlot"></div>
+  <div id="modalRoot"></div>
+  <div class="toast-root" id="toastRoot"></div>
+
+  <script type="module" src="/admin/static/app.js?v=43"></script>
+</body>
+</html>

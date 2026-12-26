@@ -150,6 +150,9 @@ ENABLE_QUICKTALK=1 python backends/livetalking/tools/bake_avatar.py \
 
 `docker-compose.yml` 自动将宿主机 `./weights` 挂载为容器 `/app/models:ro`，将 `./data/avatars` 挂载为 `/app/data/avatars`。
 
+> **数据持久化与镜像打包提醒（`data/`）**：
+> 当前仓库 `docker-compose.yml` 通过 `.:/app` 整目录挂载覆盖容器工作区（`data/talkalive.db`、上传知识库文档与导入形象均落盘于宿主机 `./data/`）。若改为基于构建镜像部署（不挂载源码目录 `.:/app`），**必须**显式添加独立挂载 `- ./data:/app/data`（或 named volume），避免重建容器丢失角色、设备 Token 哈希与知识库数据；同时严禁把 `./data/` 打入公开镜像。
+
 ```bash
 # 准备环境变量（也可写入同目录 .env 文件）
 export OPENAI_BASE_URL="https://api.openai.com/v1"
@@ -188,16 +191,28 @@ docker compose --profile gpu down
      --listenport 8010
    ```
 
-2. **启动 TalkAlive Runtime（默认端口 `8000`）**：
+2. **启动 TalkAlive Runtime（默认端口 `8000`，`/admin` 默认开启）**：
    ```bash
    # 回到仓库根目录
    source .venv/bin/activate
+
+   # 推荐方式 A：仅监听本机回环（免登录，配合 SSH 隧道或反代使用）
    LIPSYNC_BACKEND=musetalk-1.5 \
    LIVETALKING_URL="http://127.0.0.1:8010" \
    TTS_PROVIDER=edge_tts \
    EDGE_TTS_VOICE="zh-CN-XiaoxiaoNeural" \
    OPENAI_API_KEY="sk-your-key" \
-   uvicorn runtime.server:app --host 0.0.0.0 --port 8000
+   python -m runtime.server --host 127.0.0.1 --port 8000
+
+   # 方式 B：非回环监听（0.0.0.0）—— 必须设置 TALKALIVE_ADMIN_TOKEN
+   export TALKALIVE_ADMIN_TOKEN="$(openssl rand -hex 24)"
+   LIPSYNC_BACKEND=musetalk-1.5 \
+   LIVETALKING_URL="http://127.0.0.1:8010" \
+   python -m runtime.server --host 0.0.0.0 --port 8000
+
+   # 若必须使用 uvicorn 命令启动，请显式传入 TALKALIVE_HOST 与 TALKALIVE_ADMIN_TOKEN：
+   # TALKALIVE_HOST=0.0.0.0 TALKALIVE_ADMIN_TOKEN="$TALKALIVE_ADMIN_TOKEN" \
+   #   uvicorn runtime.server:app --host 0.0.0.0 --port 8000
    ```
 
 ---
@@ -230,9 +245,19 @@ curl -fsS -X POST "http://127.0.0.1:8000/api/v1/demo/rehearsal?lang=en"
 | `ASR_PROVIDER` / `ASR_ENABLED` | `off` / `false` | `off`、`openai_whisper`、`sensevoice_local` |
 | `TTS_PROVIDER` / `TTS_ENABLED` | `edge_tts` / `true` | `edge_tts`、`openai_tts`、`off` |
 | `EDGE_TTS_VOICE` | `zh-CN-XiaoxiaoNeural` | 默认中文主语音；英文可设 `en-US-AriaNeural` 或 `en-US-GuyNeural` |
-| `OPENAI_BASE_URL` / `OPENAI_API_KEY` / `OPENAI_MODEL` | `https://api.openai.com/v1` / 空 / `gpt-4o-mini` | 统一注入 OpenAI 兼容 LLM、Whisper ASR 与 OpenAI TTS |
+| `OPENAI_BASE_URL` / `OPENAI_API_KEY` / `OPENAI_MODEL` | `https://api.openai.com/v1` / 空 / `gpt-4o-mini` | 统一注入 OpenAI 兼容 LLM、Whisper ASR 与 OpenAI TTS（`docker-compose.yml` 已不再默认透传 `OPENAI_BASE_URL`，以免同时覆盖三槽位） |
 | `ENABLE_MUSETALK` / `ENABLE_QUICKTALK` | `1` / `0` | GPU Worker 引擎门禁；`quicktalk` 默认禁用，仅非商用研究时设 `1` |
 | `PCM_ALLOWED_MODELS` | `wav2lip,musetalk,quicktalk` | 允许接入 PCM v1 音频流的 Worker 模型白名单 |
+| `TALKALIVE_HOST` / `TALKALIVE_PORT` | `127.0.0.1` / `8000` | 监听地址与端口；非回环地址须配套 `TALKALIVE_ADMIN_TOKEN` |
+| `TALKALIVE_ADMIN_TOKEN` | 空 | 非回环暴露 `/admin` 与热改接口时的单 Token 护栏 |
+| `TALKALIVE_ALLOW_UNAUTHENTICATED_PUBLIC` | `false` | 不推荐；仅内网隔离测试时允许无 Token 暴露非回环 |
+| `TALKALIVE_DB_PATH` / `DATABASE_URL` | `data/talkalive.db` | SQLite 路径；`DATABASE_URL` 当前仅支持 `sqlite:///` |
+| `TALKALIVE_COOKIE_SECURE` | `false` | HTTPS 反代下建议设为 `true` |
+| `TALKALIVE_DEVICE_OFFLINE_S` | `90` | 设备心跳离线判定阈值（秒，最低 `15`） |
+| `TALKALIVE_MAX_SESSIONS` | `16` | 单进程最大并发会话数（超限返回 `429` / WS `1013`） |
+| `TALKALIVE_SESSION_IDLE_TTL_S` | `600` | 会话空闲自动回收秒数（最低 `30`） |
+| `KNOWLEDGE_TIMEOUT_S` | `2.0` | 单轮知识库检索超时预算（秒） |
+| `F5_TTS_ALLOW_PRIVATE_HOSTS` / `QWEN3_TTS_ALLOW_PRIVATE_HOSTS` | `false` | 本地/内网克隆端点须显式设 `true` 或配置 `allowed_hosts` |
 
 ---
 

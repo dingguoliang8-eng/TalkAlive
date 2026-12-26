@@ -2,10 +2,23 @@
 # Copy to config/talkalive.local.yaml or override fields via environment variables.
 
 server:
-  host: "0.0.0.0"
+  host: "127.0.0.1"
   port: 8000
   cors_origins:
     - "*"
+  # 并发会话与空闲回收说明：当前通过环境变量控制（不经过 YAML）：
+  #   TALKALIVE_MAX_SESSIONS=16           （默认 16；超出后 /api/v1/session 返回 HTTP 429，/ws/chat/{session_id} 以 1013 关闭）
+  #   TALKALIVE_SESSION_IDLE_TTL_S=600    （默认 600 秒，最低 30 秒）
+
+# TalkAlive Studio 管理后台（默认挂载并开启于 /admin）
+admin:
+  # 绑定非回环地址（如 0.0.0.0）时必填；回环地址 127.0.0.1 可留空免登录直进
+  admin_token: "${TALKALIVE_ADMIN_TOKEN:-}"
+  # 强烈不建议在公网开启；仅内网隔离测试时可显式设 true
+  allow_unauthenticated_public: false
+  db_path: "${TALKALIVE_DB_PATH:-data/talkalive.db}"
+  device_offline_seconds: 90          # ENV: TALKALIVE_DEVICE_OFFLINE_S（最低 15 秒）
+  cookie_secure: false                # ENV: TALKALIVE_COOKIE_SECURE（HTTPS 反代下建议设 true）
 
 emotions:
   profile_path: "config/emotions.default.json"
@@ -26,26 +39,40 @@ asr:
 
 # 2. LLM — singleton connection pool; supports any OpenAI-compatible endpoint
 llm:
-  provider: "openai_compat"           # openai_compat (OpenAI / DeepSeek / Qwen / Ollama / vLLM)
+  provider: "openai_compat"           # openai_compat | anthropic_messages | dify
   openai_compat:
     base_url: "${OPENAI_BASE_URL:-https://api.openai.com/v1}"
     api_key: "${OPENAI_API_KEY:-}"
     model: "${OPENAI_MODEL:-gpt-4o-mini}"
     temperature: 0.7
     timeout_s: 30.0
+    max_tokens: 1024                  # 0 表示不向服务端传 max_tokens
+    # Thinking 开关（实时数字人默认关闭以降低首字延迟并避免思考过程进入 TTS）
+    thinking_mode: "off"              # off | on | auto（强制思考模型若报 400 请改 auto）
+    thinking_dialect: "auto"          # auto | passthrough | enable_thinking | thinking_object | chat_template_kwargs | openai_effort | openrouter_reasoning
+    thinking_effort: "default"        # default | low | medium | high（仅 thinking_mode=on 且方言支持时生效）
     system_prompt: >
       你是 TalkAlive 实时数字人助手，回答简洁自然、富有口语感。
       默认使用中文回复；当用户使用英文提问时，请自然地用英文回复。
+      遇到时间或日期查询时，必须先调用 get_current_time 工具，禁止凭空猜测日期。
 
 # 3. TTS (Text-to-Speech) — per-turn fresh instance; set enabled: false for silent subtitles
 tts:
   enabled: true                       # ENV: TTS_ENABLED / TTS_PROVIDER=off
-  provider: "edge_tts"                # edge_tts | openai_tts | f5_tts | qwen3_tts | off
+  provider: "edge_tts"                # edge_tts | kokoro_local | openai_tts | f5_tts | qwen3_tts | off
   edge_tts:
     # 默认主语音为中文 (zh-CN-XiaoxiaoNeural / zh-CN-YunxiNeural)；
     # 如需英文语音，可通过环境变量 EDGE_TTS_VOICE=en-US-AriaNeural（或 en-US-GuyNeural）切换
     voice: "${EDGE_TTS_VOICE:-zh-CN-XiaoxiaoNeural}"
     rate: "+0%"
+  kokoro_local:
+    # 轻量离线 CPU TTS（需安装可选依赖：pip install -e ".[kokoro]" 或 pip install sherpa-onnx；约 140 MB 权重、0 显存、零联网）
+    # 权重来源：https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models
+    # 下载解压 kokoro-int8-multi-lang-v1_1.tar.bz2 至 weights/kokoro-onnx/（可用 python scripts/download_weights.py --engine kokoro-local --check 校验）
+    model_dir: "${KOKORO_MODEL_DIR:-weights/kokoro-onnx/kokoro-int8-multi-lang-v1_1}"
+    voice: "${KOKORO_VOICE:-zf_001}"  # 中文女 zf_001/zf_002/zf_003，中文男 zm_009/zm_010，英文 af_maple/bf_vale
+    speed: 1.0
+    num_threads: 4
   openai_tts:
     base_url: "${OPENAI_BASE_URL:-https://api.openai.com/v1}"
     api_key: "${OPENAI_API_KEY:-}"
@@ -65,6 +92,7 @@ tts:
     allowed_hosts: []
     allow_private_hosts: "${F5_TTS_ALLOW_PRIVATE_HOSTS:-false}"  # 本地 127.0.0.1 / 内网端点需显式设 true 或加入 allowed_hosts
     endpoint_path: "/v1/tts"
+    pcm_sample_rate: 24000
   qwen3_tts:
     # 声音克隆插件（零权重入仓）：连接自建或远程 Qwen3-TTS HTTP 端点
     base_url: "${QWEN3_TTS_BASE_URL:-}"
@@ -81,23 +109,32 @@ tts:
     allowed_hosts: []
     allow_private_hosts: "${QWEN3_TTS_ALLOW_PRIVATE_HOSTS:-false}"  # 本地 127.0.0.1 / 内网端点需显式设 true 或加入 allowed_hosts
     endpoint_path: "/v1/audio/speech"
+    pcm_sample_rate: 24000
 
 # 4. LipSync — defaults to CPU-only mock for 60s zero-GPU quickstart
 lipsync:
-  backend: "${LIPSYNC_BACKEND:-mock}" # mock | musetalk-1.5 | quicktalk | wav2lip-256 | wav2lip-384
+  backend: "${LIPSYNC_BACKEND:-mock}" # mock | auto | musetalk-1.5 | quicktalk | wav2lip-256 | wav2lip-384
   livetalking:
     base_url: "${LIVETALKING_URL:-http://127.0.0.1:8010}"
     pcm_v1_enabled: true
     ice_servers:
       - urls: ["stun:stun.l.google.com:19302"]
 
-# 5. Knowledge — lightweight local Markdown/JSON retrieval (zero external DB)
+# 5. Knowledge — 支持 local_docs 与 ragflow（两者互斥，同一时间只启用一种）
 knowledge:
   enabled: true                       # ENV: KNOWLEDGE_ENABLED
-  provider: "local_docs"              # local_docs | off
+  provider: "local_docs"              # local_docs | ragflow | off
+  timeout_s: 2.0                      # ENV: KNOWLEDGE_TIMEOUT_S（每轮检索超时预算，秒）
   local_docs:
     docs_dir: "examples/knowledge"
     top_k: 3
+  ragflow:
+    base_url: "http://127.0.0.1:9380"
+    api_key: "${RAGFLOW_API_KEY:-}"
+    dataset_ids: []                   # YAML 数组；留空则仅作探测或由后台按角色绑定数据集
+    similarity_threshold: 0.2
+    top_k: 3
+    timeout_s: 10.0
 
 # 6. Tools — function calling (thinking_trigger_ms=0 disables auto-timeout; set >0 to trigger thinking cue on slow tools)
 tools:
@@ -107,6 +144,20 @@ tools:
     get_current_time:
       enabled: true
       timezone: "Asia/Shanghai"
+    web_search:
+      enabled: true
+      provider: "auto"                # auto | duckduckgo | tavily | metaso | bocha | searxng
+      searxng_url: ""                 # 仅 searxng 模式需要（受 SSRF 防护）
+      timeout_s: 10.0
+    get_weather:
+      enabled: true
+      provider: "open_meteo"          # open_meteo（免 Key）| qweather（需 Key + api_host）
+      api_host: ""
+      timeout_s: 8.0
+    get_news:
+      enabled: true
+      rss_url: ""                     # 留空默认使用中新网官方分频道 RSS（受 SSRF 防护）
+      timeout_s: 8.0
     http_webhook:
       enabled: false
       allowed_hosts: []

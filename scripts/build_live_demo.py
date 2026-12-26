@@ -111,7 +111,7 @@ def build_live_demo(out_dir: Path, repo_root: Path = REPO_ROOT) -> dict[str, obj
     # 2. Reuse zero-build ES Modules from web/
     web_out = out_dir / "web"
     web_out.mkdir(parents=True, exist_ok=True)
-    for name in ("emotion-controller.js", "webrtc-client.js"):
+    for name in ("emotion-controller.js", "webrtc-client.js", "chroma-key.js", "bg-carousel.js"):
         src = web_src / name
         if not src.is_file():
             raise FileNotFoundError(f"Missing web module: {src}")
@@ -122,6 +122,8 @@ def build_live_demo(out_dir: Path, repo_root: Path = REPO_ROOT) -> dict[str, obj
     home_ver = _file_version(out_dir / "home.js")
     ec_ver = _file_version(web_out / "emotion-controller.js")
     wc_ver = _file_version(web_out / "webrtc-client.js")
+    ck_ver = _file_version(web_out / "chroma-key.js")
+    bgc_ver = _file_version(web_out / "bg-carousel.js")
     cat_ver = _file_version(out_dir / "catalog.js")
     vad_ver = _file_version(out_dir / "vad.js")
 
@@ -135,6 +137,8 @@ def build_live_demo(out_dir: Path, repo_root: Path = REPO_ROOT) -> dict[str, obj
     live_js_text = live_js_path.read_text(encoding="utf-8")
     live_js_text = re.sub(r"\./web/emotion-controller\.js(?=['\"])", f"./web/emotion-controller.js?v={ec_ver}", live_js_text)
     live_js_text = re.sub(r"\./web/webrtc-client\.js(?=['\"])", f"./web/webrtc-client.js?v={wc_ver}", live_js_text)
+    live_js_text = re.sub(r"\./web/chroma-key\.js(?=['\"])", f"./web/chroma-key.js?v={ck_ver}", live_js_text)
+    live_js_text = re.sub(r"\./web/bg-carousel\.js(?=['\"])", f"./web/bg-carousel.js?v={bgc_ver}", live_js_text)
     live_js_text = re.sub(r"\./catalog\.js(?=['\"])", f"./catalog.js?v={cat_ver}", live_js_text)
     live_js_text = re.sub(r"\./voice-session\.js(?=['\"])", f"./voice-session.js?v={voice_ver}", live_js_text)
     live_js_path.write_text(live_js_text, encoding="utf-8")
@@ -157,7 +161,7 @@ def build_live_demo(out_dir: Path, repo_root: Path = REPO_ROOT) -> dict[str, obj
     cfg_out.mkdir(parents=True, exist_ok=True)
     shutil.copy2(config_src, cfg_out / "emotions.default.json")
 
-    # 4. Copy all 6 interactive demo avatar packs (preserving legacy female/male/3d keys)
+    # 4. Copy all 10 interactive demo avatar packs (preserving legacy female/male/3d keys)
     pack_specs = [
         ("female", "assets/demo-avatar"),
         ("male", "assets/demo-avatar-male"),
@@ -165,6 +169,10 @@ def build_live_demo(out_dir: Path, repo_root: Path = REPO_ROOT) -> dict[str, obj
         ("gflow_livestream", "assets/demo-avatar-gflow-livestream"),
         ("qwen_showroom", "assets/demo-avatar-qwen-showroom"),
         ("qwen_livestream", "assets/demo-avatar-qwen-livestream"),
+        ("showroom_female", "assets/demo-avatar-showroom-female"),
+        ("showroom_male", "assets/demo-avatar-showroom-male"),
+        ("greenscreen_female", "assets/demo-avatar-greenscreen-female"),
+        ("greenscreen_male", "assets/demo-avatar-greenscreen-male"),
     ]
     female_info = _copy_avatar_pack(avatar_src, out_dir / "assets" / "demo-avatar")
     avatars: dict[str, dict[str, object]] = {"female": female_info}

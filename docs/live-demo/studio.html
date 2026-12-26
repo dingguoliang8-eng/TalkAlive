@@ -37,9 +37,14 @@
     <div id="stageView" class="studio-grid">
       <!-- Left: 9:16 Cinema Frame -->
       <section class="studio-stage-col" aria-label="数字人舞台">
-        <div class="cinema-frame studio-cinema" style="background-image:url('./previews/gflow/showroom/demo/welcome.webp');background-size:cover;background-position:top center;">
-          <video id="avatarVideo" poster="./previews/gflow/showroom/demo/welcome.webp" autoplay loop muted playsinline></video>
+        <div id="stageCinemaFrame" class="cinema-frame studio-cinema" style="background-image:url('./previews/gflow/showroom/demo/welcome.webp');background-size:cover;background-position:top center;">
+          <div id="stageBgLayer" class="stage-bg-layer hidden" aria-hidden="true">
+            <div class="stage-bg-slot" data-stage-bg-slot="a"></div>
+            <div class="stage-bg-slot" data-stage-bg-slot="b"></div>
+          </div>
+          <video id="avatarVideo" poster="./previews/gflow/showroom/demo/welcome.webp" crossorigin="anonymous" autoplay loop muted playsinline></video>
           <canvas id="avatarCanvas" class="hidden" width="720" height="1280"></canvas>
+          <canvas id="chromaCanvas" class="chroma-canvas hidden" width="540" height="960"></canvas>
           <img id="previewPosterImg" class="hidden" alt="Action preview frame" />
           <video id="previewClipVideo" class="hidden" autoplay loop muted playsinline></video>
 
@@ -51,6 +56,18 @@
           <button id="soundToggleBtn" class="icon-circle-btn stage-sound" type="button" aria-label="声音开关" aria-pressed="true" title="声音已开启（点击静音）">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
           </button>
+        </div>
+
+        <div id="gsBgBar" class="gs-bg-bar hidden" aria-label="绿幕实时换景">
+          <div class="gs-bg-bar-head">
+            <span id="gsBgBarTitle" class="gs-bg-bar-title">绿幕实时换景（WebGL2）</span>
+            <button id="gsBgAutoBtn" class="gs-bg-auto-btn" type="button" aria-pressed="false">自动轮播</button>
+          </div>
+          <div id="gsBgThumbs" class="gs-bg-thumbs"></div>
+          <div class="gs-bg-status">
+            <span id="gsBgActiveLabel">原纯绿</span>
+            <span id="gsBgEngineLabel">WebGL2 实时抠像</span>
+          </div>
         </div>
 
         <span id="clipBadge" class="sr-only"></span>

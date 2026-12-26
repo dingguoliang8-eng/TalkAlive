@@ -73,6 +73,9 @@ def _env_flag(name: str, default: str = "0") -> bool:
     return os.environ.get(name, default).strip().lower() in ("1", "true", "yes", "on")
 
 
+DEFAULT_ALLOWED_ORIGINS = ("http://127.0.0.1:8000", "http://localhost:8000")
+
+
 def is_musetalk_enabled() -> bool:
     return _env_flag("ENABLE_MUSETALK", "1")
 
@@ -81,14 +84,27 @@ def is_quicktalk_enabled() -> bool:
     return _env_flag("ENABLE_QUICKTALK", "0")
 
 
+def is_wav2lip_enabled() -> bool:
+    return _env_flag("ENABLE_WAV2LIP", "0")
+
+
 def enabled_dual_models() -> tuple[str, ...]:
     models = []
     if is_musetalk_enabled():
         models.append("musetalk")
     if is_quicktalk_enabled():
         models.append("quicktalk")
-    models.append("wav2lip")
+    if is_wav2lip_enabled():
+        models.append("wav2lip")
     return tuple(models)
+
+
+def resolve_allowed_origins() -> tuple[str, ...]:
+    raw = os.environ.get("ALLOWED_ORIGINS", "").strip()
+    if not raw:
+        return DEFAULT_ALLOWED_ORIGINS
+    origins = tuple(item.strip() for item in raw.split(",") if item.strip())
+    return origins or DEFAULT_ALLOWED_ORIGINS
 
 
 def emit_compliance_notice(model_type: str) -> str:
@@ -128,14 +144,39 @@ def flag_as_bool(value, default: bool = True) -> bool:
     return default
 
 
+def _allowed_avatar_roots() -> tuple[Path, ...]:
+    raw = os.environ.get("AVATAR_ALLOWED_ROOTS", "").strip()
+    if not raw:
+        return ()
+    roots = []
+    for part in raw.split(os.pathsep):
+        text = part.strip()
+        if not text:
+            continue
+        p = Path(text).resolve()
+        if p.is_dir():
+            roots.append(p)
+    return tuple(roots)
+
+
 def avatar_directory(avatar_id: str, avatar_root: Path | None = None) -> Path:
     root = avatar_root if avatar_root is not None else AVATAR_ROOT
     if not isinstance(avatar_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", avatar_id):
         raise ValueError("Invalid avatar ID")
     folder = root / avatar_id
-    if folder.resolve().parent != root.resolve():
-        raise ValueError("Invalid avatar directory")
-    return folder
+    resolved_root = root.resolve()
+    resolved = folder.resolve()
+    if resolved.parent == resolved_root:
+        return folder
+    if folder.is_symlink() and resolved.is_dir():
+        for allowed_root in _allowed_avatar_roots():
+            if resolved != allowed_root and resolved.is_relative_to(allowed_root):
+                return folder
+    raise ValueError(
+        f"Invalid avatar directory for '{avatar_id}': target escapes '{resolved_root}'. "
+        "Use a real subdirectory under data/avatars with internal symlinks, "
+        "or add the target parent directory to AVATAR_ALLOWED_ROOTS."
+    )
 
 
 def detect_avatar_model(avatar_id: str, avatar_root: Path | None = None) -> str:
@@ -271,11 +312,16 @@ async def on_shutdown(_app):
 
 
 def create_web_app(opt_obj, rtc_mgr, avatar_root: Path | None = None) -> web.Application:
-    appasync = web.Application(client_max_size=1024**2 * 100)
+    from tools.bake_avatar import cleanup_staging_dirs
+
+    appasync = web.Application(client_max_size=1024**2 * 210)
     appasync["opt"] = opt_obj
     appasync["rtc_manager"] = rtc_mgr
     root = avatar_root if avatar_root is not None else AVATAR_ROOT
+    cleanup_staging_dirs(root)
     appasync["avatar_root"] = root
+    appasync["global_avatars"] = global_avatars
+    appasync["avatar_cache_lock"] = avatar_cache_lock
     appasync["detect_avatar_model"] = lambda aid: detect_avatar_model(aid, avatar_root=root)
 
     appasync.on_shutdown.append(on_shutdown)
@@ -285,16 +331,16 @@ def create_web_app(opt_obj, rtc_mgr, avatar_root: Path | None = None) -> web.App
     try:
         import aiohttp_cors
 
-        cors = aiohttp_cors.setup(
-            appasync,
-            defaults={
-                "*": aiohttp_cors.ResourceOptions(
-                    allow_credentials=True,
-                    expose_headers="*",
-                    allow_headers="*",
-                )
-            },
-        )
+        allowed_origins = resolve_allowed_origins()
+        cors_defaults = {
+            origin: aiohttp_cors.ResourceOptions(
+                allow_credentials=(origin != "*"),
+                expose_headers="*",
+                allow_headers="*",
+            )
+            for origin in allowed_origins
+        }
+        cors = aiohttp_cors.setup(appasync, defaults=cors_defaults)
         for route in list(appasync.router.routes()):
             cors.add(route)
     except ImportError:
@@ -362,8 +408,9 @@ def main():
     rtc_manager = RTCManager(opt)
     appasync = create_web_app(opt, rtc_manager)
 
-    logger.info("Starting TalkAlive LiveTalking GPU worker on http://0.0.0.0:%d", opt.listenport)
-    web.run_app(appasync, host="0.0.0.0", port=opt.listenport)
+    listen_host = (getattr(opt, "listenhost", None) or os.environ.get("LISTEN_HOST", "127.0.0.1")).strip() or "127.0.0.1"
+    logger.info("Starting TalkAlive LiveTalking GPU worker on http://%s:%d", listen_host, opt.listenport)
+    web.run_app(appasync, host=listen_host, port=opt.listenport)
 
 
 if __name__ == "__main__":

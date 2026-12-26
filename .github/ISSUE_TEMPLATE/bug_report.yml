@@ -1,0 +1,106 @@
+name: Bug Report
+description: Report a reproducible bug in TalkAlive runtime, Studio (/admin), lip-sync worker, or avatar-pack.
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! Please fill in the fields below and **redact all API keys, tokens, and internal/private IPs** before submitting.
+
+  - type: dropdown
+    id: run_mode
+    attributes:
+      label: Run Mode (CPU / GPU)
+      description: How are you running TalkAlive?
+      options:
+        - CPU / Zero-GPU Mock Rehearsal (quickstart.sh / quickstart.bat)
+        - NVIDIA CUDA GPU (LiveTalking Worker + MuseTalk 1.5 / Wav2Lip / QuickTalk)
+        - Apple Silicon MPS (macOS)
+        - Docker Compose (--profile mock / --profile gpu)
+        - Pinokio 1-Click Installer
+        - Browser Live Demo (GitHub Pages)
+        - avatar-pack CLI / Skill
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: TalkAlive Version / Commit SHA
+      description: Output of `git rev-parse --short HEAD` or the release tag (e.g., `v1.0.0`).
+      placeholder: "v1.0.0"
+    validations:
+      required: true
+
+  - type: input
+    id: os_hardware
+    attributes:
+      label: OS & Hardware
+      description: Include OS version, CPU/GPU model, VRAM or unified memory, Python version, and Node.js/browser version.
+      placeholder: "e.g., Ubuntu 24.04 / RTX 4090 24GB / Python 3.12 / Chrome 131 (or macOS 15 / Apple M5 32GB)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: providers
+    attributes:
+      label: Active Provider Combination (6 Slots)
+      description: List the active provider and model for each slot (leave defaults or `off` if unused).
+      value: |
+        - ASR: off (or sensevoice_local / openai_whisper / ...)
+        - LLM: openai_compat (model: ...)
+        - TTS: edge_tts (or kokoro_local / openai_tts / ...)
+        - LipSync: mock (or livetalking / musetalk-1.5)
+        - Knowledge: local_docs (or ragflow / off)
+        - Tools: default (or off)
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      description: Exact commands, UI clicks, or API requests needed to trigger the bug.
+      placeholder: |
+        1. Start TalkAlive with `./scripts/quickstart.sh`
+        2. Open `http://127.0.0.1:8000/admin#avatars`
+        3. Click ...
+        4. Observe error ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_vs_actual
+    attributes:
+      label: Expected vs. Actual Behavior
+      description: Describe what you expected to happen and what actually happened.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs / Traceback
+      description: Paste redacted terminal output, FastAPI/Worker logs, or browser console errors.
+      render: shell
+    validations:
+      required: false
+
+  - type: textarea
+    id: extra_context
+    attributes:
+      label: Screenshots / Additional Context
+      description: Optional screenshots, screen recordings, or notes (e.g. whether `/api/v1/health` or `python -m runtime.providers.check --all` passes).
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: hygiene_checklist
+    attributes:
+      label: Pre-Submission Checklist
+      options:
+        - label: I have redacted all API keys, Bearer/admin tokens, local private IPs, and sensitive data from the logs above.
+          required: true
+        - label: I searched existing issues and checked `docs/deployment*.md` / `docs/usage*.md` to confirm this is not a known configuration issue.
+          required: true

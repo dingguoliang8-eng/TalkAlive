@@ -126,7 +126,7 @@ class ToolResult:
     duration_ms: float = 0.0
 
 
-LLMEventKind = Literal["delta", "tool_call", "completed", "error"]
+LLMEventKind = Literal["delta", "reasoning", "tool_call", "completed", "error"]
 
 
 @dataclass(frozen=True)
@@ -137,6 +137,7 @@ class LLMEvent:
     text: str = ""
     tool_call: ToolCall | None = None
     error: str | None = None
+    usage: dict[str, int] | None = None
 
 
 AgentEventKind = Literal[
@@ -160,6 +161,7 @@ class AgentRequest:
     deadline: float | None = None
     emotion_profile: Any | None = None
     history: list[dict[str, Any]] = field(default_factory=list)
+    lang: str | None = None
 
 
 @dataclass(frozen=True)

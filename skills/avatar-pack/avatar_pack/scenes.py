@@ -320,6 +320,8 @@ def _lookup_template_file(
     if not isinstance(templates, dict):
         return None
     entry = templates.get(framing)
+    if entry is None and framing == "three_quarter":
+        entry = templates.get("half_body")
     rel: str | None = None
     if isinstance(entry, str) and entry.strip():
         rel = entry.strip()
@@ -534,11 +536,13 @@ def render_scene_anchor_prompt(
     pose_cfg = poses[pose]
     prompt_key = "prompt_3ref" if use_3ref else "prompt_2ref"
     framing_prompts = preset.get("framing_prompts")
-    framing_cfg = (
-        framing_prompts.get(framing)
-        if framing != "full_body" and isinstance(framing_prompts, dict) and isinstance(framing_prompts.get(framing), dict)
-        else None
-    )
+    framing_cfg = None
+    if framing != "full_body" and isinstance(framing_prompts, dict):
+        raw_cfg = framing_prompts.get(framing)
+        if raw_cfg is None and framing == "three_quarter":
+            raw_cfg = framing_prompts.get("half_body")
+        if isinstance(raw_cfg, dict):
+            framing_cfg = raw_cfg
 
     if framing_cfg is not None:
         positive = str(framing_cfg.get(prompt_key) or "").strip()
@@ -550,7 +554,7 @@ def render_scene_anchor_prompt(
             override = str(bg_directives[background].get(mode_key) or "").strip()
             if override:
                 positive = _replace_background_section(positive, override)
-        if background in {"studio_light", "studio_white", "custom_background"} and (
+        if background in {"studio_light", "studio_white", "custom_background", "green_screen"} and (
             framing_cfg.get("negative_prompt_light_bg") or preset.get("negative_prompt_light_bg")
         ):
             negative = str(
@@ -558,6 +562,9 @@ def render_scene_anchor_prompt(
             ).strip()
         else:
             negative = str(framing_cfg.get("negative_prompt") or preset.get("negative_prompt") or "").strip()
+        if background == "green_screen":
+            gs_neg = "绿幕褶皱，渐变绿，亮面反光绿幕，脚底绿影，发丝泛绿，绿边溢色，绿色衣服，青色反光，半透明边缘"
+            negative = f"{negative}；{gs_neg}".strip("；")
     else:
         positive = str(pose_cfg.get(prompt_key) or "").strip()
         if not positive:
@@ -572,10 +579,13 @@ def render_scene_anchor_prompt(
             if override:
                 positive = _replace_background_section(positive, override)
 
-        if background in {"studio_light", "studio_white", "custom_background"} and preset.get("negative_prompt_light_bg"):
+        if background in {"studio_light", "studio_white", "custom_background", "green_screen"} and preset.get("negative_prompt_light_bg"):
             negative = str(preset["negative_prompt_light_bg"]).strip()
         else:
             negative = str(pose_cfg.get("negative_prompt") or preset.get("negative_prompt") or "").strip()
+        if background == "green_screen":
+            gs_neg = "绿幕褶皱，渐变绿，亮面反光绿幕，脚底绿影，发丝泛绿，绿边溢色，绿色衣服，青色反光，半透明边缘"
+            negative = f"{negative}；{gs_neg}".strip("；")
 
     resolved_template = resolve_standard_template(
         preset["id"],

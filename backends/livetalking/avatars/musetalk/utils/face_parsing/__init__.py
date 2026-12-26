@@ -28,6 +28,7 @@ import torch
 import torchvision.transforms as transforms
 
 from .model import BiSeNet
+from utils.device import initialize_device
 
 
 class FaceParsing:
@@ -43,7 +44,7 @@ class FaceParsing:
         self.device = (
             torch.device(device)
             if device is not None
-            else torch.device("cuda" if torch.cuda.is_available() else "cpu")
+            else initialize_device()
         )
         self.net = self.model_init(
             resnet_path=self.models_dir / "face-parse-bisent" / "resnet18-5c106cde.pth",
@@ -97,7 +98,7 @@ class FaceParsing:
         if not model_pth.is_file():
             raise FileNotFoundError(f"FaceParsing BiSeNet weight not found: {model_pth}")
         net = BiSeNet(str(resnet_path))
-        state = torch.load(str(model_pth), map_location="cpu")
+        state = torch.load(str(model_pth), map_location="cpu", weights_only=False)
         net.load_state_dict(state)
         net.to(self.device)
         net.eval()

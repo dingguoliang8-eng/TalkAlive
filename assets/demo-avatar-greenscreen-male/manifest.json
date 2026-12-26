@@ -1,0 +1,285 @@
+{
+  "schema_version": "1.2",
+  "avatar_pack": "greenscreen_male_v4",
+  "display_code": "Flagship GS-M v4",
+  "display_name": "旗舰绿幕男主播",
+  "scene": "showroom_presenter",
+  "scene_preset": "showroom_presenter",
+  "avatar_style": "realistic",
+  "lip_mode": "closed_lips",
+  "lip_sync_required": true,
+  "background_preset": "green_screen",
+  "chroma_key_recommended": true,
+  "description": "Flagship GS-M v4 (aliyun/greenscreen) compact 540x960 25fps H.264 High web interactive pack; source master: 1080p 原生 (1080x1920).",
+  "fps": 25,
+  "frame_count": 100,
+  "duration_ms": 4000,
+  "resolution": [
+    540,
+    960
+  ],
+  "source_resolution": [
+    1080,
+    1920
+  ],
+  "source_res_tag": "1080p 原生",
+  "source_res_tag_en": "Native 1080p",
+  "codec": {
+    "name": "h264",
+    "profile": "High",
+    "pix_fmt": "yuv420p",
+    "has_audio": false,
+    "faststart": true
+  },
+  "color": {
+    "matrix": "bt709",
+    "primaries": "bt709",
+    "transfer": "bt709",
+    "range": "tv"
+  },
+  "idle_source": "raw_dynamic",
+  "seam_lock_frames": 10,
+  "states": {
+    "idle": {
+      "avatar_id": "greenscreen_male_v4_idle",
+      "video": "greenscreen_male_v4_idle.mp4",
+      "label": "呼吸待机",
+      "label_zh": "呼吸待机",
+      "label_en": "Idle breathing",
+      "sha256": "de751924a46902873c1a8d937352d43f45e9367f56a6dbeb266ba51d34692a98"
+    },
+    "welcome": {
+      "avatar_id": "greenscreen_male_v4_welcome",
+      "video": "greenscreen_male_v4_welcome.mp4",
+      "label": "欢迎开场",
+      "label_zh": "欢迎开场",
+      "label_en": "Welcome / greeting",
+      "sha256": "43f58b4439ae3b891b36445777e568852de205f9acabdc6b750506c037033563"
+    },
+    "thinking": {
+      "avatar_id": "greenscreen_male_v4_thinking",
+      "video": "greenscreen_male_v4_thinking.mp4",
+      "label": "思考查询",
+      "label_zh": "思考查询",
+      "label_en": "Thinking / lookup",
+      "sha256": "13f3276b07a472645c4f2074f56598e71a7e586c8b9310d138922137f73f2ee7"
+    },
+    "explain_base": {
+      "avatar_id": "greenscreen_male_v4_explain_base",
+      "video": "greenscreen_male_v4_explain_base.mp4",
+      "label": "基础讲解",
+      "label_zh": "基础讲解",
+      "label_en": "Explain — base",
+      "sha256": "d32fd0076f37ad0f9ab9a4e841b3d875078dbea324294b01e41da47470f17e43"
+    },
+    "explain_left": {
+      "avatar_id": "greenscreen_male_v4_explain_left",
+      "video": "greenscreen_male_v4_explain_left.mp4",
+      "label": "左向讲解",
+      "label_zh": "左向讲解",
+      "label_en": "Explain — gesture left",
+      "sha256": "c1104ec17fabca3eebccaceeadd61b053827686ce20c308404b6f7a484eec969"
+    },
+    "explain_right": {
+      "avatar_id": "greenscreen_male_v4_explain_right",
+      "video": "greenscreen_male_v4_explain_right.mp4",
+      "label": "右向讲解",
+      "label_zh": "右向讲解",
+      "label_en": "Explain — gesture right",
+      "sha256": "2e998b4826e734b8c34cb5dad7eb70f463f562d555e6de38333c405b05816299"
+    },
+    "explain": {
+      "avatar_id": "greenscreen_male_v4_explain",
+      "video": "greenscreen_male_v4_explain.mp4",
+      "label": "强调讲解",
+      "label_zh": "强调讲解",
+      "label_en": "Explain — emphasis",
+      "sha256": "5de133e2d8225fb6cd0108e1791318c7b01a9fcde81d2e7cdaed5bd690386d02"
+    },
+    "happy": {
+      "avatar_id": "greenscreen_male_v4_happy",
+      "video": "greenscreen_male_v4_happy.mp4",
+      "label": "开心微笑",
+      "label_zh": "开心微笑",
+      "label_en": "Happy smile",
+      "sha256": "4fe3ba4488704d43266d4db402f13fcc977a3a40d96473e9ba825b7f690e7b21"
+    },
+    "nod": {
+      "avatar_id": "greenscreen_male_v4_nod",
+      "video": "greenscreen_male_v4_nod.mp4",
+      "label": "点头认可",
+      "label_zh": "点头认可",
+      "label_en": "Nod / acknowledge",
+      "sha256": "90d7a77ba891ac83f824417e1a4a95bac3802b0d3dc0fc571dde96488de8899e"
+    }
+  },
+  "emotion_slots": {
+    "neutral": {
+      "description": "自然呼吸待机或平稳回应",
+      "primary": "greenscreen_male_v4_idle",
+      "variants": [
+        "greenscreen_male_v4_idle"
+      ],
+      "repeat_mode": "loop_idle",
+      "aliases": [
+        "idle",
+        "calm"
+      ],
+      "enabled": true
+    },
+    "welcome": {
+      "description": "热情欢迎、开场问候或道别",
+      "primary": "greenscreen_male_v4_welcome",
+      "variants": [
+        "greenscreen_male_v4_welcome"
+      ],
+      "repeat_mode": "once_then_explain",
+      "aliases": [
+        "greet",
+        "greeting",
+        "farewell"
+      ],
+      "short_text_fallback": "welcome",
+      "enabled": true
+    },
+    "explain": {
+      "description": "日常讲解、介绍、引导与重点强调（自动轮换多变体）",
+      "primary": "greenscreen_male_v4_explain_base",
+      "variants": [
+        "greenscreen_male_v4_explain_base",
+        "greenscreen_male_v4_explain_left",
+        "greenscreen_male_v4_explain_right",
+        "greenscreen_male_v4_explain"
+      ],
+      "repeat_mode": "alternate_variants",
+      "aliases": [
+        "explain_base",
+        "explain_left",
+        "explain_right",
+        "present",
+        "guide",
+        "serious"
+      ],
+      "short_text_fallback": "nod",
+      "rotation_emotions": [
+        "nod"
+      ],
+      "enabled": true
+    },
+    "nod": {
+      "description": "点头认可、简短确认或专注倾听",
+      "primary": "greenscreen_male_v4_nod",
+      "variants": [
+        "greenscreen_male_v4_nod"
+      ],
+      "repeat_mode": "once_then_explain",
+      "aliases": [
+        "agree",
+        "ack",
+        "listening"
+      ],
+      "enabled": true
+    },
+    "happy": {
+      "description": "开心微笑、感谢、鼓励或分享好消息",
+      "primary": "greenscreen_male_v4_happy",
+      "variants": [
+        "greenscreen_male_v4_happy"
+      ],
+      "repeat_mode": "once_then_explain",
+      "aliases": [
+        "smile",
+        "thanks",
+        "encourage",
+        "surprised"
+      ],
+      "short_text_fallback": "happy",
+      "enabled": true
+    },
+    "thinking": {
+      "description": "思考分析、工具查询或致歉共情",
+      "primary": "greenscreen_male_v4_thinking",
+      "variants": [
+        "greenscreen_male_v4_thinking"
+      ],
+      "repeat_mode": "once_then_explain",
+      "aliases": [
+        "ponder",
+        "wait",
+        "apologetic"
+      ],
+      "short_text_fallback": "thinking",
+      "optional": true,
+      "thinking_trigger_ms": 0,
+      "enabled": true
+    }
+  },
+  "showcase_clips": [
+    {
+      "id": "zh_rehearsal_1_welcome",
+      "state": "welcome",
+      "emo": "welcome",
+      "file": "zh_rehearsal_1_welcome.mp4",
+      "text_zh": "你好，纯绿幕男主播，随时准备换景。",
+      "duration_ms": 4608,
+      "sha256": "6d43494690fb40c61b86ba92ffdc885043a5871e2f3150a222ef8a0720ce3b93"
+    },
+    {
+      "id": "zh_rehearsal_2_explain",
+      "state": "explain_base",
+      "emo": "explain",
+      "file": "zh_rehearsal_2_explain.mp4",
+      "text_zh": "一套纯绿幕底片，即可无限换背景。看左侧，展厅、书房与演播厅一键轮切；看右侧，暗发不溢绿，衣领边缘干净。",
+      "duration_ms": 12010,
+      "sha256": "904a006b368f239cb92cde14689ef70dd773493002b60aae2fa732855f557f11"
+    },
+    {
+      "id": "zh_rehearsal_3_thinking",
+      "state": "thinking",
+      "emo": "thinking",
+      "file": "zh_rehearsal_3_thinking.mp4",
+      "text_zh": "等一下，我查一下现在几点。",
+      "duration_ms": 4010,
+      "sha256": "b9ffe9aaa8e79f32b7635bcbc40c8c8f0b30a0ec45c7f54fbca47987aafd05d5",
+      "tool": "get_current_time"
+    },
+    {
+      "id": "zh_rehearsal_4_nod",
+      "state": "nod",
+      "emo": "nod",
+      "file": "zh_rehearsal_4_nod.mp4",
+      "text_zh": "时间已核实，实时抠像很稳。",
+      "duration_ms": 4010,
+      "sha256": "3ceea414afc1d8a5f237d882ea57f2e99721d5006c859808e6bb59e7c7887391"
+    },
+    {
+      "id": "zh_rehearsal_5_happy",
+      "state": "happy",
+      "emo": "happy",
+      "file": "zh_rehearsal_5_happy.mp4",
+      "text_zh": "一底片多场景，欢迎接入你的舞台。",
+      "duration_ms": 4000,
+      "sha256": "2c6b150633ee3433fb6b8223dffdd5e0483ec48388975f088c617006de1c9ef2"
+    }
+  ],
+  "default_profile": {
+    "default_speaking_emo": "explain",
+    "default_idle_emo": "neutral",
+    "tool_only_emo": "thinking"
+  },
+  "languages": {
+    "default_locale": "zh-CN",
+    "default_voice_locale": "zh-CN",
+    "primary_language": "zh-CN",
+    "supported_locales": [
+      "zh-CN",
+      "en-US"
+    ],
+    "voice": {
+      "engine": "edge_tts",
+      "primary": "zh-CN",
+      "primary_voice": "zh-CN-YunxiNeural"
+    }
+  },
+  "default_key_color": "#00FF00"
+}

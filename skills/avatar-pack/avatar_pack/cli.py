@@ -39,6 +39,7 @@ from .spec import (
     SUPPORTED_ENGINES,
     load_spec,
 )
+from .talkalive_bundle import export_talkalive_bundle
 from .verify import verify_pack
 
 
@@ -137,7 +138,13 @@ def precheck(image: str, mode: str, state: str, skip_cv: bool, avatar_style: str
     default=None,
     help=f"Step 0 background preset when no background_image is provided (default: {DEFAULT_BACKGROUND_PRESET})",
 )
-@click.option("--anchor-mode", type=click.Choice(["auto", "upload", "generate"]), default=None, help="Step 0 routing mode (auto | upload | generate)")
+@click.option("--anchor-mode", type=click.Choice(["auto", "upload", "generate", "cast"]), default=None, help="Step 0 routing mode (auto | upload | generate | cast)")
+@click.option("--casting-archetype", type=click.Choice(["showroom_female", "showroom_male", "livestream_female", "stylized_3d_adult"]), default=None, help="zero-photo cast archetype preset")
+@click.option("--casting-pose", default=None, help="zero-photo cast pose preset (e.g. full_body_natural, three_quarter_natural, half_body_desk)")
+@click.option("--casting-pose-description", default=None, help="custom 1-sentence pose override for cast mode")
+@click.option("--casting-subject", default=None, help="custom 1-sentence subject description for cast mode")
+@click.option("--casting-background", default=None, help="decoupled background key for cast mode (e.g. showroom_bright, studio_light, studio_white, green_screen, hologram_pure_black)")
+@click.option("--casting-framing-ratios", default=None, help="headroom,fill,footroom ratios summing to 1.0 (e.g. 0.04,0.92,0.04)")
 @click.option(
     "--scene-preset",
     default=None,
@@ -174,6 +181,12 @@ def anchor_prompt_cmd(
     anchor_pose: str | None,
     use_standard_template: bool | None,
     avatar_style: str | None,
+    casting_archetype: str | None,
+    casting_pose: str | None,
+    casting_pose_description: str | None,
+    casting_subject: str | None,
+    casting_background: str | None,
+    casting_framing_ratios: str | None,
     as_json: bool,
 ) -> None:
     """Emit deterministic Step 0 anchor-preparation routing, reference order, and fixed prompts."""
@@ -215,6 +228,15 @@ def anchor_prompt_cmd(
         width = spec.width if spec else 1080
         height = spec.height if spec else 1920
 
+        parsed_ratios: tuple[float, float, float] | None = spec.casting_framing_ratios if spec else None
+        if casting_framing_ratios is not None:
+            parts = [p.strip() for p in casting_framing_ratios.split(",") if p.strip()]
+            if len(parts) != 3:
+                raise InputError("--casting-framing-ratios must have 3 comma-separated floats summing to 1.0")
+            try:
+                parsed_ratios = (float(parts[0]), float(parts[1]), float(parts[2]))
+            except ValueError:
+                raise InputError("--casting-framing-ratios must contain numeric values") from None
         if portrait_finish and not (spec and spec.uses_dashscope_anchor):
             raise InputError("--portrait-finish requires the guided DashScope Qwen reference-edit spec")
         plan = build_anchor_prompt_plan(
@@ -235,6 +257,12 @@ def anchor_prompt_cmd(
             width=width,
             height=height,
             avatar_style=(avatar_style or (spec.avatar_style if spec else "realistic")),  # type: ignore[arg-type]
+            casting_archetype=casting_archetype or (spec.casting_archetype if spec else None),
+            casting_pose=casting_pose or (spec.casting_pose if spec else None),
+            casting_pose_description=casting_pose_description or (spec.casting_pose_description if spec else None),
+            casting_subject=casting_subject or (spec.casting_subject if spec else None),
+            casting_background=casting_background or (spec.casting_background if spec else None),
+            casting_framing_ratios=parsed_ratios,
         )
         if as_json:
             _emit(plan, 0)
@@ -404,6 +432,7 @@ def presets_cmd(as_json: bool) -> None:
 @click.option("--confirm-anchor", is_flag=True, help="mark Step 0 anchor facial review as confirmed")
 @click.option("--generate-state-images", is_flag=True, help="also generate 9 per-state keyframes (default: Step 0 anchor only)")
 @click.option("--max-cost-usd", default=None, type=float, help="hard budget ceiling in USD before remote image calls")
+@click.option("--candidates", default=1, type=click.IntRange(1, 4), help="zero-photo cast only: generate 1-4 candidate anchors + grid.jpg")
 def images(
     spec_path: str,
     output_dir: str | None,
@@ -415,6 +444,7 @@ def images(
     confirm_anchor: bool,
     generate_state_images: bool,
     max_cost_usd: float | None,
+    candidates: int,
 ) -> None:
     """Prepare Step 0 anchor (default: anchor-only) via configured VideoGenProvider."""
 
@@ -430,6 +460,7 @@ def images(
             confirm_anchor=confirm_anchor,
             generate_state_images=generate_state_images,
             max_cost_usd=max_cost_usd,
+            candidates=candidates,
         )
         _emit(report, 0 if report.get("status") in {"PASS", "DRY_RUN", "AWAITING_ANCHOR_REVIEW"} else 3)
 
@@ -480,6 +511,8 @@ def videos(
 @click.option("--engine", type=click.Choice(SUPPORTED_ENGINES), default=None)
 @click.option("--no-demo", is_flag=True)
 @click.option("--skip-adapter/--with-adapter", default=None, help="skip or force 25fps LiveTalking adapter export (default: auto-skipped when lip_sync_required=false)")
+@click.option("--seam-lock-frames", default=None, type=click.IntRange(0, 30), help="cosine seam-lock blend frames (default: spec.seam_lock_frames=3; use 10 for naturally-returned clips)")
+@click.option("--no-talkalive-zip", is_flag=True, help="skip auto-exporting <character_id>_talkalive_import.zip")
 def build(
     spec_path: str,
     output_dir: str | None,
@@ -487,8 +520,10 @@ def build(
     engine: str | None,
     no_demo: bool,
     skip_adapter: bool | None,
+    seam_lock_frames: int | None,
+    no_talkalive_zip: bool,
 ) -> None:
-    """Normalize, freeze anchor, seam-lock, verify ffprobe/keyframe specs, and export 25fps adapter."""
+    """Normalize, freeze anchor, seam-lock, verify specs, export 25fps adapter, and package TalkAlive .zip."""
 
     @_guard
     def _run():
@@ -498,6 +533,8 @@ def build(
             make_demo=not no_demo,
             engine=engine,
             skip_adapter=skip_adapter,
+            blend_frames=seam_lock_frames,
+            export_talkalive_zip=not no_talkalive_zip,
         )
         _emit(report, 0 if report.get("status") == "PASS" else 3)
 
@@ -509,11 +546,15 @@ def build(
 @click.option("--output-dir", default=None, type=click.Path(file_okay=False))
 @click.option("--only-states", required=True, help="comma-separated states to rebuild")
 @click.option("--engine", type=click.Choice(SUPPORTED_ENGINES), default=None)
+@click.option("--seam-lock-frames", default=None, type=click.IntRange(0, 30), help="cosine seam-lock blend frames (default: spec.seam_lock_frames=3; use 10 for naturally-returned clips)")
+@click.option("--no-talkalive-zip", is_flag=True, help="skip auto-exporting <character_id>_talkalive_import.zip")
 def rebuild(
     spec_path: str,
     output_dir: str | None,
     only_states: str,
     engine: str | None,
+    seam_lock_frames: int | None,
+    no_talkalive_zip: bool,
 ) -> None:
     """Rebuild selected states while strictly reusing frozen common_anchor.png."""
 
@@ -524,6 +565,40 @@ def rebuild(
         report = Pipeline(spec, output_dir=output_dir).stage_rebuild(
             only_states=states,
             engine=engine,
+            blend_frames=seam_lock_frames,
+            export_talkalive_zip=not no_talkalive_zip,
+        )
+        _emit(report, 0 if report.get("status") == "PASS" else 3)
+
+    _run()
+
+
+@main.command("export-talkalive")
+@click.argument("pack_dir", type=click.Path(exists=True, file_okay=False))
+@click.option("--out", "out_zip", default=None, type=click.Path(dir_okay=False), help="output zip path (default: <pack_dir>/<character_id>_talkalive_import.zip)")
+@click.option("--avatar-id", default=None, help="override character_id / avatar_key inside the exported bundle")
+@click.option("--display-name", default=None, help="display name shown in TalkAlive Studio")
+@click.option("--scene", default=None, help="override raw scene_preset (e.g. showroom_explain, livestream_host, stylized_3d)")
+@click.option("--background-preset", default=None, help="override background preset (green_screen | real_scene)")
+def export_talkalive_cmd(
+    pack_dir: str,
+    out_zip: str | None,
+    avatar_id: str | None,
+    display_name: str | None,
+    scene: str | None,
+    background_preset: str | None,
+) -> None:
+    """Package a built avatar pack into a flat one-click TalkAlive Studio import .zip."""
+
+    @_guard
+    def _run():
+        report = export_talkalive_bundle(
+            pack_dir,
+            out_zip=out_zip,
+            avatar_id=avatar_id,
+            display_name=display_name,
+            scene=scene,
+            background_preset=background_preset,
         )
         _emit(report, 0 if report.get("status") == "PASS" else 3)
 

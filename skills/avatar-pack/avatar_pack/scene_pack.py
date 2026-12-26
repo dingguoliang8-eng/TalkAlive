@@ -39,9 +39,16 @@ MAX_FILES = 200
 SCENE_ID_RE = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
 STATE_ID_RE = re.compile(r"^[a-z][a-z0-9_]{1,31}$")
 
-FRAMINGS = ("half_body", "full_body")
+FRAMINGS = ("half_body", "three_quarter", "full_body")
 POSES = ("natural_hands", "folded_hands")
-BACKGROUNDS = ("hologram_pure_black", "hologram_dark", "studio_light", "studio_white", "custom_background")
+BACKGROUNDS = (
+    "hologram_pure_black",
+    "hologram_dark",
+    "studio_light",
+    "studio_white",
+    "custom_background",
+    "green_screen",
+)
 TEMPLATE_SOURCES = ("synthetic", "licensed", "owner_authorized")
 MAX_REGEX_LEN = 200
 

@@ -1,7 +1,7 @@
 {
   "$schema": "./catalog.schema.json",
   "schema_version": "catalog/1",
-  "generated_at": "2026-12-22",
+  "generated_at": "2026-12-26",
   "defaults": {
     "model": "gflow",
     "scene": "showroom",
@@ -97,6 +97,28 @@
       ]
     },
     {
+      "id": "greenscreen",
+      "preset_id": "green_screen",
+      "label_zh": "绿幕换景",
+      "label_en": "Green Screen",
+      "aliases": [
+        "greenscreen",
+        "green_screen",
+        "chroma"
+      ],
+      "states": [
+        { "id": "idle", "label_zh": "呼吸待机", "label_en": "Idle" },
+        { "id": "welcome", "label_zh": "欢迎开场", "label_en": "Welcome" },
+        { "id": "thinking", "label_zh": "思考", "label_en": "Thinking" },
+        { "id": "explain_base", "label_zh": "讲解·基础", "label_en": "Explain Base" },
+        { "id": "explain_left", "label_zh": "讲解·向左", "label_en": "Explain Left" },
+        { "id": "explain_right", "label_zh": "讲解·向右", "label_en": "Explain Right" },
+        { "id": "explain", "label_zh": "讲解", "label_en": "Explain" },
+        { "id": "happy", "label_zh": "开心", "label_en": "Happy" },
+        { "id": "nod", "label_zh": "点头", "label_en": "Nod" }
+      ]
+    },
+    {
       "id": "livestream",
       "preset_id": "livestream_host",
       "label_zh": "带货直播",
@@ -174,6 +196,84 @@
       "label_en": "Livestream Host",
       "style": "realistic",
       "voice_zh": "zh-CN-XiaoxiaoNeural"
+    },
+    {
+      "id": "showroom_female_v4",
+      "key": "flagship_female",
+      "scene": "showroom",
+      "label_zh": "旗舰展厅女顾问",
+      "label_en": "Flagship Showroom Female",
+      "style": "realistic",
+      "voice_zh": "zh-CN-XiaoxiaoNeural"
+    },
+    {
+      "id": "showroom_male_v4",
+      "key": "flagship_male",
+      "scene": "showroom",
+      "label_zh": "旗舰展厅男顾问",
+      "label_en": "Flagship Showroom Male",
+      "style": "realistic",
+      "voice_zh": "zh-CN-YunxiNeural"
+    },
+    {
+      "id": "greenscreen_female_v4",
+      "key": "female",
+      "scene": "greenscreen",
+      "label_zh": "旗舰绿幕女主播",
+      "label_en": "Flagship Green-Screen Female",
+      "style": "realistic",
+      "voice_zh": "zh-CN-XiaoxiaoNeural"
+    },
+    {
+      "id": "greenscreen_male_v4",
+      "key": "male",
+      "scene": "greenscreen",
+      "label_zh": "旗舰绿幕男主播",
+      "label_en": "Flagship Green-Screen Male",
+      "style": "realistic",
+      "voice_zh": "zh-CN-YunxiNeural"
+    }
+  ],
+  "greenscreen_backgrounds": [
+    {
+      "id": "bg_official_01",
+      "label_zh": "明亮现代展厅",
+      "label_en": "Modern Showroom",
+      "url": "./previews/backgrounds/bg_01_modern_showroom.webp",
+      "width": 540,
+      "height": 960
+    },
+    {
+      "id": "bg_official_02",
+      "label_zh": "深色科技演播厅",
+      "label_en": "Dark Tech Studio",
+      "url": "./previews/backgrounds/bg_02_dark_tech_studio.webp",
+      "width": 540,
+      "height": 960
+    },
+    {
+      "id": "bg_official_03",
+      "label_zh": "现代通透办公空间",
+      "label_en": "Open Office",
+      "url": "./previews/backgrounds/bg_03_open_office.webp",
+      "width": 540,
+      "height": 960
+    },
+    {
+      "id": "bg_official_04",
+      "label_zh": "温暖知识书房",
+      "label_en": "Warm Study",
+      "url": "./previews/backgrounds/bg_04_warm_study.webp",
+      "width": 540,
+      "height": 960
+    },
+    {
+      "id": "bg_official_05",
+      "label_zh": "暖调质感直播间",
+      "label_en": "Livestream Room",
+      "url": "./previews/backgrounds/bg_05_warm_livestream.webp",
+      "width": 540,
+      "height": 960
     }
   ],
   "cli_templates": {
@@ -473,6 +573,176 @@
       },
       "notes_zh": "千问 / 万相 v2 带货直播：8 态直播动作与 5 条真实有声口型演示（母源 1080p 原生，Web 交互包 540×960）。",
       "notes_en": "Qwen / Wan v2 livestream host: 8-state motion with 5 voiced lip-sync clips (native 1080p source)."
+    },
+    {
+      "id": "aliyun.showroom.showroom_female_v4",
+      "model": "aliyun",
+      "scene": "showroom",
+      "character": "showroom_female_v4",
+      "status": "interactive",
+      "display_code": "Flagship SR-F v4",
+      "badge_zh": "1080p 原生",
+      "badge_en": "Native 1080p",
+      "spec_label": "1080p 原生 · 旗舰展厅女",
+      "poster": "previews/aliyun/showroom/showroom_female_v4/welcome.webp",
+      "preview": "previews/aliyun/showroom/showroom_female_v4/welcome.mp4",
+      "showcase_hd": {
+        "res_tag": "1080p 原生",
+        "native": true,
+        "host": "github_release",
+        "voiced": true,
+        "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v2/showroom_female_v4_voiced_1080p.mp4"
+      },
+      "lipsync": {
+        "backend": "musetalk-1.5",
+        "label_zh": "MuseTalk 1.5",
+        "label_en": "MuseTalk 1.5"
+      },
+      "stage": {
+        "mode": "interactive",
+        "manifest_url": "./assets/demo-avatar-showroom-female/manifest.json"
+      },
+      "counts": {
+        "total": 9,
+        "ready": 9,
+        "voiced": 5
+      },
+      "states_fill": "from_manifest",
+      "cli_template": "aliyun",
+      "cli_vars": {
+        "scene_preset": "showroom_presenter",
+        "character_id": "showroom_female_v4"
+      },
+      "notes_zh": "旗舰展厅女顾问 v4：原生 1080p 9 态闭唇动作与 5 条有声口型演示。",
+      "notes_en": "Flagship Showroom Female v4: native 1080p 9-state closed-lip motion with 5 voiced lip-sync clips."
+    },
+    {
+      "id": "aliyun.showroom.showroom_male_v4",
+      "model": "aliyun",
+      "scene": "showroom",
+      "character": "showroom_male_v4",
+      "status": "interactive",
+      "display_code": "Flagship SR-M v4",
+      "badge_zh": "1080p 原生",
+      "badge_en": "Native 1080p",
+      "spec_label": "1080p 原生 · 旗舰展厅男",
+      "poster": "previews/aliyun/showroom/showroom_male_v4/welcome.webp",
+      "preview": "previews/aliyun/showroom/showroom_male_v4/welcome.mp4",
+      "showcase_hd": {
+        "res_tag": "1080p 原生",
+        "native": true,
+        "host": "github_release",
+        "voiced": true,
+        "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v2/showroom_male_v4_voiced_1080p.mp4"
+      },
+      "lipsync": {
+        "backend": "musetalk-1.5",
+        "label_zh": "MuseTalk 1.5",
+        "label_en": "MuseTalk 1.5"
+      },
+      "stage": {
+        "mode": "interactive",
+        "manifest_url": "./assets/demo-avatar-showroom-male/manifest.json"
+      },
+      "counts": {
+        "total": 9,
+        "ready": 9,
+        "voiced": 5
+      },
+      "states_fill": "from_manifest",
+      "cli_template": "aliyun",
+      "cli_vars": {
+        "scene_preset": "showroom_presenter",
+        "character_id": "showroom_male_v4"
+      },
+      "notes_zh": "旗舰展厅男顾问 v4：原生 1080p 9 态闭唇动作与 5 条有声口型演示。",
+      "notes_en": "Flagship Showroom Male v4: native 1080p 9-state closed-lip motion with 5 voiced lip-sync clips."
+    },
+    {
+      "id": "aliyun.greenscreen.greenscreen_female_v4",
+      "model": "aliyun",
+      "scene": "greenscreen",
+      "character": "greenscreen_female_v4",
+      "status": "interactive",
+      "display_code": "Flagship GS-F v4",
+      "badge_zh": "1080p 绿幕",
+      "badge_en": "1080p Chroma",
+      "spec_label": "1080p 原生 · 实时换景",
+      "poster": "previews/aliyun/greenscreen/greenscreen_female_v4/welcome.webp",
+      "preview": "previews/aliyun/greenscreen/greenscreen_female_v4/welcome.mp4",
+      "greenscreen": true,
+      "showcase_hd": {
+        "res_tag": "1080p 原生",
+        "native": true,
+        "host": "github_release",
+        "voiced": true,
+        "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v2/greenscreen_female_v4_showcase_autoswitch_1080p.mp4"
+      },
+      "lipsync": {
+        "backend": "musetalk-1.5",
+        "label_zh": "MuseTalk 1.5",
+        "label_en": "MuseTalk 1.5"
+      },
+      "stage": {
+        "mode": "interactive",
+        "manifest_url": "./assets/demo-avatar-greenscreen-female/manifest.json"
+      },
+      "counts": {
+        "total": 9,
+        "ready": 9,
+        "voiced": 5
+      },
+      "states_fill": "from_manifest",
+      "cli_template": "aliyun",
+      "cli_vars": {
+        "scene_preset": "green_screen",
+        "character_id": "greenscreen_female_v4"
+      },
+      "notes_zh": "旗舰绿幕女主播 v4：纯绿幕原生 1080p 9 态底片，支持浏览器 WebGL2 实时抠像与 5 景自动轮播。",
+      "notes_en": "Flagship Green-Screen Female v4: pure green-screen 9-state pack with real-time WebGL2 chroma-keying and 5-scene auto-cycle."
+    },
+    {
+      "id": "aliyun.greenscreen.greenscreen_male_v4",
+      "model": "aliyun",
+      "scene": "greenscreen",
+      "character": "greenscreen_male_v4",
+      "status": "interactive",
+      "display_code": "Flagship GS-M v4",
+      "badge_zh": "1080p 绿幕",
+      "badge_en": "1080p Chroma",
+      "spec_label": "1080p 原生 · 实时换景",
+      "poster": "previews/aliyun/greenscreen/greenscreen_male_v4/welcome.webp",
+      "preview": "previews/aliyun/greenscreen/greenscreen_male_v4/welcome.mp4",
+      "greenscreen": true,
+      "showcase_hd": {
+        "res_tag": "1080p 原生",
+        "native": true,
+        "host": "github_release",
+        "voiced": true,
+        "url": "https://github.com/dingguoliang8-eng/TalkAlive/releases/download/demo-assets-v2/greenscreen_male_v4_showcase_autoswitch_1080p.mp4"
+      },
+      "lipsync": {
+        "backend": "musetalk-1.5",
+        "label_zh": "MuseTalk 1.5",
+        "label_en": "MuseTalk 1.5"
+      },
+      "stage": {
+        "mode": "interactive",
+        "manifest_url": "./assets/demo-avatar-greenscreen-male/manifest.json"
+      },
+      "counts": {
+        "total": 9,
+        "ready": 9,
+        "voiced": 5
+      },
+      "states_fill": "from_manifest",
+      "cli_template": "aliyun",
+      "cli_vars": {
+        "scene_preset": "green_screen",
+        "character_id": "greenscreen_male_v4"
+      },
+      "notes_zh": "旗舰绿幕男主播 v4：纯绿幕原生 1080p 9 态底片，支持浏览器 WebGL2 实时抠像与 5 景自动轮播。",
+      "notes_en": "Flagship Green-Screen Male v4: pure green-screen 9-state pack with real-time WebGL2 chroma-keying and 5-scene auto-cycle."
     }
   ]
 }

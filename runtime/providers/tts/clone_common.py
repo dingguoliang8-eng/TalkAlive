@@ -8,6 +8,7 @@ import base64
 import io
 import ipaddress
 import os
+import re
 import shutil
 import socket
 import sys
@@ -20,20 +21,22 @@ from urllib.parse import urlparse
 import httpx
 
 from runtime.contracts import AudioChunk, PCMFormat
+from runtime.providers.base import (
+    BLOCKED_METADATA_HOSTS,
+    URLValidationError,
+    default_resolve_host,
+    is_disallowed_ip,
+    try_parse_ip_literal,
+    validate_safe_http_url,
+)
 
 ALLOWED_REF_AUDIO_SUFFIXES = frozenset({".wav", ".mp3", ".flac", ".ogg", ".m4a"})
 DEFAULT_MAX_REF_AUDIO_BYTES = 10 * 1024 * 1024  # 10 MiB
 DEFAULT_MAX_RESPONSE_BYTES = 16 * 1024 * 1024  # 16 MiB
 DEFAULT_FFMPEG_TIMEOUT_S = 15.0
 
-_BLOCKED_METADATA_HOSTS = frozenset(
-    {
-        "169.254.169.254",
-        "metadata.google.internal",
-        "metadata.goog",
-        "metadata.azure.com",
-    }
-)
+_BLOCKED_METADATA_HOSTS = BLOCKED_METADATA_HOSTS
+_try_parse_ip_literal = try_parse_ip_literal
 
 
 class TTSProviderError(RuntimeError):
@@ -80,32 +83,7 @@ def resolve_api_key(*, api_key: str = "", api_key_env: str = "") -> str:
 
 
 def _default_resolve_host(host: str) -> list[str]:
-    infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
-    ips: list[str] = []
-    for info in infos:
-        sockaddr = info[4]
-        if sockaddr and sockaddr[0]:
-            ip_text = str(sockaddr[0]).split("%", 1)[0]
-            if ip_text not in ips:
-                ips.append(ip_text)
-    return ips
-
-
-def _try_parse_ip_literal(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
-    """Parse standard IPv4/IPv6 plus legacy octal/hex/integer IPv4 forms (e.g. 0177.0.0.1, 2130706433)."""
-    try:
-        ip = ipaddress.ip_address(host)
-        return getattr(ip, "ipv4_mapped", None) or ip
-    except ValueError:
-        pass
-    # socket.inet_aton parses dotted octal/hex/short-form/integer IPv4 literals on POSIX & Windows
-    if host and all(ch in "0123456789abcdefABCDEFxX." for ch in host):
-        try:
-            packed = socket.inet_aton(host)
-            return ipaddress.IPv4Address(packed)
-        except OSError:
-            pass
-    return None
+    return default_resolve_host(host)
 
 
 def _check_ip_safety(
@@ -116,7 +94,7 @@ def _check_ip_safety(
     host_explicitly_allowed: bool,
 ) -> None:
     normalized = getattr(ip, "ipv4_mapped", None) or ip
-    if normalized.is_link_local or normalized.is_multicast or normalized.is_unspecified or normalized.is_reserved:
+    if is_disallowed_ip(normalized):
         raise TTSProviderError(
             code="ssrf_blocked",
             provider=provider,
@@ -139,104 +117,21 @@ def validate_endpoint_url(
     resolve_host: Callable[[str], list[str]] | None = None,
 ) -> str:
     """Validate TTS endpoint URL against scheme, credential, allowlist, and DNS-backed SSRF rules."""
-    raw = str(base_url or "").strip().rstrip("/")
-    if not raw:
-        raise TTSProviderError(
-            code="invalid_config",
-            provider=provider,
-            message=f"{provider} base_url is required.",
-        )
-
-    parsed = urlparse(raw)
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-        raise TTSProviderError(
-            code="invalid_config",
-            provider=provider,
-            message=f"{provider} base_url must use http:// or https:// with a valid hostname.",
-        )
-    if parsed.username or parsed.password:
-        raise TTSProviderError(
-            code="invalid_config",
-            provider=provider,
-            message=f"{provider} base_url must not contain embedded credentials.",
-        )
-
-    host = parsed.hostname.strip().lower().rstrip(".")
-    if host in _BLOCKED_METADATA_HOSTS:
-        raise TTSProviderError(
-            code="ssrf_blocked",
-            provider=provider,
-            message="Cloud metadata endpoint is blocked.",
-        )
-
-    allow_set = {h.strip().lower().rstrip(".") for h in (allowed_hosts or []) if h and h.strip()}
-    if allow_set and host not in allow_set:
-        raise TTSProviderError(
-            code="ssrf_blocked",
-            provider=provider,
-            message=f"{provider} host '{host}' is not in allowed_hosts.",
-        )
-    host_explicitly_allowed = host in allow_set
-
-    if (host == "localhost" or host.endswith(".localhost")) and not (allow_private_hosts or host_explicitly_allowed):
-        raise TTSProviderError(
-            code="ssrf_blocked",
-            provider=provider,
-            message="Loopback hostname 'localhost' blocked by default; set allow_private_hosts=true or add host to allowed_hosts.",
-        )
-
-    literal_ip = _try_parse_ip_literal(host)
-    if literal_ip is not None:
-        _check_ip_safety(
-            literal_ip,
-            provider=provider,
-            allow_private_hosts=allow_private_hosts,
-            host_explicitly_allowed=host_explicitly_allowed,
-        )
-        return raw
-
-    resolver = resolve_host or _default_resolve_host
     try:
-        resolved_list = list(resolver(host) or [])
-    except OSError as exc:
-        raise TTSProviderError(
-            code="ssrf_blocked",
-            provider=provider,
-            message=f"DNS resolution failed for {provider} host ({exc.__class__.__name__}); request rejected (fail-closed).",
-        ) from exc
-
-    if not resolved_list:
-        raise TTSProviderError(
-            code="ssrf_blocked",
-            provider=provider,
-            message=f"DNS resolution returned no addresses for {provider} host; request rejected (fail-closed).",
-        )
-
-    checked_any = False
-    for ip_text in resolved_list:
-        parsed_ip = _try_parse_ip_literal(str(ip_text).split("%", 1)[0])
-        if parsed_ip is None:
-            raise TTSProviderError(
-                code="ssrf_blocked",
-                provider=provider,
-                message=f"DNS resolution returned invalid IP for {provider} host; request rejected (fail-closed).",
-            )
-        _check_ip_safety(
-            parsed_ip,
-            provider=provider,
+        return validate_safe_http_url(
+            base_url,
+            label=provider,
+            allowed_hosts=allowed_hosts,
             allow_private_hosts=allow_private_hosts,
-            host_explicitly_allowed=host_explicitly_allowed,
+            require_allowlist=False,
+            resolve_host=resolve_host,
         )
-        checked_any = True
-
-    if not checked_any:
+    except URLValidationError as exc:
         raise TTSProviderError(
-            code="ssrf_blocked",
+            code=exc.code,
             provider=provider,
-            message=f"DNS resolution produced no verifiable IP for {provider} host.",
-        )
-
-    return raw
+            message=exc.message,
+        ) from exc
 
 
 def validate_speed(speed: float, *, provider: str) -> float:
@@ -248,6 +143,59 @@ def validate_speed(speed: float, *, provider: str) -> float:
             message=f"{provider} speed must be between 0.5 and 2.0.",
         )
     return val
+
+
+def detect_ref_audio_magic(raw: bytes, ext: str) -> bool:
+    """Perform lightweight container/header magic-byte validation for reference audio uploads."""
+    clean_ext = str(ext or "").strip().lower()
+    if clean_ext not in ALLOWED_REF_AUDIO_SUFFIXES or len(raw) < 4:
+        return False
+    if clean_ext == ".wav":
+        return len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WAVE"
+    if clean_ext == ".mp3":
+        return raw[:3] == b"ID3" or (len(raw) >= 2 and raw[0] == 0xFF and (raw[1] & 0xE0) == 0xE0)
+    if clean_ext == ".flac":
+        return raw[:4] == b"fLaC"
+    if clean_ext == ".ogg":
+        return raw[:4] == b"OggS"
+    if clean_ext == ".m4a":
+        return len(raw) >= 12 and raw[4:8] == b"ftyp"
+    return False
+
+
+def safe_ref_audio_file_path(ref_audio_root: str | Path, filename: str, *, provider: str = "tts_clone") -> Path:
+    """Resolve a stored reference-audio basename strictly inside ref_audio_root."""
+    raw = str(filename or "").strip()
+    if (
+        not raw
+        or "\x00" in raw
+        or "/" in raw
+        or "\\" in raw
+        or ".." in raw
+        or Path(raw).is_absolute()
+        or Path(raw).name != raw
+    ):
+        raise TTSProviderError(
+            code="invalid_ref_audio",
+            provider=provider,
+            message="参考音频文件名非法或包含路径穿越。",
+        )
+    ext = Path(raw).suffix.lower()
+    if ext not in ALLOWED_REF_AUDIO_SUFFIXES:
+        raise TTSProviderError(
+            code="invalid_ref_audio",
+            provider=provider,
+            message=f"不支持的参考音频格式 '{ext}'。",
+        )
+    root_resolved = Path(ref_audio_root).resolve()
+    candidate = (root_resolved / raw).resolve()
+    if candidate.parent != root_resolved or not candidate.is_relative_to(root_resolved):
+        raise TTSProviderError(
+            code="invalid_ref_audio",
+            provider=provider,
+            message="参考音频路径越界，已拒绝访问。",
+        )
+    return candidate
 
 
 def validate_ref_audio_path(
@@ -380,12 +328,63 @@ def _resample_linear(samples: array.array, src_rate: int, dst_rate: int) -> arra
     return out
 
 
+_RATE_PARAM_RE = re.compile(r"(?:^|;)\s*rate\s*=\s*(\d+)", re.IGNORECASE)
+_TRANSIENT_RETRY_STATUS_CODES = frozenset({502, 503})
+_TRANSIENT_500_MARKERS = (
+    "did not emit codec eos",
+    "token budget",
+    "eos not emitted",
+)
+
+
+def _is_retryable_tts_error(exc: TTSProviderError) -> bool:
+    if exc.code != "http_error":
+        return False
+    if exc.status_code in _TRANSIENT_RETRY_STATUS_CODES:
+        return True
+    if exc.status_code == 500:
+        msg_low = (exc.message or "").lower()
+        return any(marker in msg_low for marker in _TRANSIENT_500_MARKERS)
+    return False
+
+
+def _parse_pcm_sample_rate(
+    content_type: str,
+    *,
+    headers: dict[str, str] | None = None,
+    default_rate: int = 16000,
+) -> int:
+    """Resolve raw PCM sample rate from response headers, Content-Type rate=, or default."""
+    if headers:
+        lower_headers = {str(k).lower(): str(v).strip() for k, v in headers.items()}
+        for key in ("x-sample-rate", "x-audio-sample-rate"):
+            raw = lower_headers.get(key, "")
+            if raw:
+                try:
+                    rate = int(float(raw))
+                    if 8000 <= rate <= 192000:
+                        return rate
+                except ValueError:
+                    pass
+    match = _RATE_PARAM_RE.search(str(content_type or ""))
+    if match:
+        try:
+            rate = int(match.group(1))
+            if 8000 <= rate <= 192000:
+                return rate
+        except ValueError:
+            pass
+    return default_rate if 8000 <= default_rate <= 192000 else 16000
+
+
 async def normalize_audio_to_pcm16le(
     audio_bytes: bytes,
     *,
     content_type: str,
     target_format: PCMFormat,
     provider: str,
+    headers: dict[str, str] | None = None,
+    pcm_sample_rate: int | None = None,
     ffmpeg_timeout_s: float = DEFAULT_FFMPEG_TIMEOUT_S,
 ) -> bytes:
     """Normalize raw PCM, WAV, or compressed audio (via ffmpeg) to 16 kHz mono PCM16LE."""
@@ -415,8 +414,17 @@ async def normalize_audio_to_pcm16le(
             return resampled.tobytes()
 
     if "audio/pcm" in ctype or "audio/l16" in ctype or "application/octet-stream" in ctype:
+        default_rate = int(pcm_sample_rate) if pcm_sample_rate else target_format.sample_rate
+        src_rate = _parse_pcm_sample_rate(content_type, headers=headers, default_rate=default_rate)
         aligned_len = (len(audio_bytes) // target_format.frame_size) * target_format.frame_size
-        return audio_bytes[:aligned_len]
+        pcm_slice = audio_bytes[:aligned_len]
+        if src_rate != target_format.sample_rate:
+            mono = _pcm16_to_mono(pcm_slice, 1)
+            resampled = _resample_linear(mono, src_rate, target_format.sample_rate)
+            if sys.byteorder != "little":
+                resampled.byteswap()
+            return resampled.tobytes()
+        return pcm_slice
 
     ffmpeg_bin = shutil.which("ffmpeg")
     if not ffmpeg_bin:
@@ -548,6 +556,92 @@ def iter_pcm_chunks(pcm_bytes: bytes, fmt: PCMFormat, frame_ms: int = 20) -> lis
     return chunks
 
 
+async def post_tts_request_with_headers(
+    *,
+    url: str,
+    headers: dict[str, str],
+    payload: dict[str, Any],
+    timeout_s: float,
+    api_key: str,
+    provider: str,
+    max_response_bytes: int = DEFAULT_MAX_RESPONSE_BYTES,
+    max_retries: int = 0,
+    retry_delay_s: float = 0.2,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> tuple[bytes, str, dict[str, str]]:
+    """Streaming HTTP POST with redirects disabled, size cap, secret redaction, and bounded 502/503 retry."""
+    allowed_retries = max(0, min(1, int(max_retries)))
+    for attempt in range(allowed_retries + 1):
+        try:
+            async with httpx.AsyncClient(
+                timeout=timeout_s,
+                transport=transport,
+                follow_redirects=False,
+            ) as client:
+                async with client.stream("POST", url, headers=headers, json=payload) as resp:
+                    if 300 <= resp.status_code < 400:
+                        raise TTSProviderError(
+                            code="ssrf_blocked",
+                            provider=provider,
+                            status_code=resp.status_code,
+                            message=f"{provider} endpoint returned disallowed HTTP redirect ({resp.status_code}).",
+                        )
+                    if resp.status_code >= 400:
+                        err_buf = bytearray()
+                        async for chunk in resp.aiter_bytes():
+                            err_buf.extend(chunk)
+                            if len(err_buf) >= 2048:
+                                break
+                        detail = mask_secret_value(err_buf[:240].decode("utf-8", errors="replace"), api_key)
+                        raise TTSProviderError(
+                            code="http_error",
+                            provider=provider,
+                            status_code=resp.status_code,
+                            message=f"{provider} returned HTTP {resp.status_code}: {detail}",
+                        )
+                    content_length = resp.headers.get("content-length")
+                    if content_length:
+                        try:
+                            if int(content_length) > max_response_bytes:
+                                raise TTSProviderError(
+                                    code="response_too_large",
+                                    provider=provider,
+                                    message=f"{provider} response Content-Length exceeds limit ({max_response_bytes} bytes).",
+                                )
+                        except ValueError:
+                            pass
+                    body = bytearray()
+                    async for chunk in resp.aiter_bytes():
+                        body.extend(chunk)
+                        if len(body) > max_response_bytes:
+                            raise TTSProviderError(
+                                code="response_too_large",
+                                provider=provider,
+                                message=f"{provider} response exceeded maximum allowed size ({max_response_bytes} bytes).",
+                            )
+                    resp_headers = {k.lower(): v for k, v in resp.headers.items()}
+                    return bytes(body), resp.headers.get("content-type", ""), resp_headers
+        except TTSProviderError as exc:
+            if attempt < allowed_retries and _is_retryable_tts_error(exc):
+                if retry_delay_s > 0:
+                    await asyncio.sleep(retry_delay_s)
+                continue
+            raise
+        except httpx.TimeoutException as exc:
+            raise TTSProviderError(
+                code="timeout",
+                provider=provider,
+                message=mask_secret_value(f"{provider} request timed out after {timeout_s}s.", api_key),
+            ) from exc
+        except httpx.RequestError as exc:
+            raise TTSProviderError(
+                code="unreachable",
+                provider=provider,
+                message=mask_secret_value(f"{provider} endpoint unreachable ({exc.__class__.__name__}).", api_key),
+            ) from exc
+    raise TTSProviderError(code="http_error", provider=provider, message=f"{provider} request failed.")
+
+
 async def post_tts_request(
     *,
     url: str,
@@ -557,68 +651,21 @@ async def post_tts_request(
     api_key: str,
     provider: str,
     max_response_bytes: int = DEFAULT_MAX_RESPONSE_BYTES,
+    max_retries: int = 0,
+    retry_delay_s: float = 0.2,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> tuple[bytes, str]:
     """Perform streaming HTTP POST with redirects disabled, size cap, and secret-safe error mapping."""
-    try:
-        async with httpx.AsyncClient(
-            timeout=timeout_s,
-            transport=transport,
-            follow_redirects=False,
-        ) as client:
-            async with client.stream("POST", url, headers=headers, json=payload) as resp:
-                if 300 <= resp.status_code < 400:
-                    raise TTSProviderError(
-                        code="ssrf_blocked",
-                        provider=provider,
-                        status_code=resp.status_code,
-                        message=f"{provider} endpoint returned disallowed HTTP redirect ({resp.status_code}).",
-                    )
-                if resp.status_code >= 400:
-                    err_buf = bytearray()
-                    async for chunk in resp.aiter_bytes():
-                        err_buf.extend(chunk)
-                        if len(err_buf) >= 2048:
-                            break
-                    detail = mask_secret_value(err_buf[:240].decode("utf-8", errors="replace"), api_key)
-                    raise TTSProviderError(
-                        code="http_error",
-                        provider=provider,
-                        status_code=resp.status_code,
-                        message=f"{provider} returned HTTP {resp.status_code}: {detail}",
-                    )
-                content_length = resp.headers.get("content-length")
-                if content_length:
-                    try:
-                        if int(content_length) > max_response_bytes:
-                            raise TTSProviderError(
-                                code="response_too_large",
-                                provider=provider,
-                                message=f"{provider} response Content-Length exceeds limit ({max_response_bytes} bytes).",
-                            )
-                    except ValueError:
-                        pass
-                body = bytearray()
-                async for chunk in resp.aiter_bytes():
-                    body.extend(chunk)
-                    if len(body) > max_response_bytes:
-                        raise TTSProviderError(
-                            code="response_too_large",
-                            provider=provider,
-                            message=f"{provider} response exceeded maximum allowed size ({max_response_bytes} bytes).",
-                        )
-                return bytes(body), resp.headers.get("content-type", "")
-    except TTSProviderError:
-        raise
-    except httpx.TimeoutException as exc:
-        raise TTSProviderError(
-            code="timeout",
-            provider=provider,
-            message=mask_secret_value(f"{provider} request timed out after {timeout_s}s.", api_key),
-        ) from exc
-    except httpx.RequestError as exc:
-        raise TTSProviderError(
-            code="unreachable",
-            provider=provider,
-            message=mask_secret_value(f"{provider} endpoint unreachable ({exc.__class__.__name__}).", api_key),
-        ) from exc
+    body, content_type, _resp_headers = await post_tts_request_with_headers(
+        url=url,
+        headers=headers,
+        payload=payload,
+        timeout_s=timeout_s,
+        api_key=api_key,
+        provider=provider,
+        max_response_bytes=max_response_bytes,
+        max_retries=max_retries,
+        retry_delay_s=retry_delay_s,
+        transport=transport,
+    )
+    return body, content_type

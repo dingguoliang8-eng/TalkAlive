@@ -670,8 +670,28 @@ def test_offline_baker_three_engines_roundtrip_with_torch(tmp_path: Path, monkey
     assert qc_mt["status"] == "PASS"
     assert lt_app.detect_avatar_model("demo_mt", avatar_root=out_root) == "musetalk"
 
-    # 3. QuickTalk roundtrip (gated by ENABLE_QUICKTALK=1)
+    # 3. QuickTalk roundtrip (gated by ENABLE_QUICKTALK=1): 5-point SCRFD default + 3-point legacy compat
     monkeypatch.setenv("ENABLE_QUICKTALK", "1")
+    qc_qt5 = bake_avatar.bake_quicktalk(
+        frames_dir,
+        "demo_qt5",
+        out_root,
+        models_dir,
+        device="cpu",
+        expected_frames=4,
+        smooth_alpha=0.90,
+        landmark5_fn=lambda _rgb: np.array(
+            [[95.0, 110.0], [145.0, 110.0], [120.0, 138.0], [100.0, 165.0], [140.0, 165.0]],
+            dtype=np.float32,
+        ),
+    )
+    assert qc_qt5["status"] == "PASS"
+    assert qc_qt5["alignment_mode"] == "5pt_scrfd"
+    assert qc_qt5["smooth_alpha"] == 0.9
+    qt5_info = json.loads((out_root / "demo_qt5" / "avator_info.json").read_text(encoding="utf-8"))
+    assert qt5_info["alignment_mode"] == "5pt_scrfd" and qt5_info["smooth_alpha"] == 0.9
+    assert lt_app.detect_avatar_model("demo_qt5", avatar_root=out_root) == "quicktalk"
+
     qc_qt = bake_avatar.bake_quicktalk(
         frames_dir,
         "demo_qt",
@@ -682,6 +702,7 @@ def test_offline_baker_three_engines_roundtrip_with_torch(tmp_path: Path, monkey
         landmark3_fn=lambda _rgb: np.array([[95.0, 125.0], [145.0, 125.0], [120.0, 155.0]], dtype=np.float32),
     )
     assert qc_qt["status"] == "PASS"
+    assert qc_qt["alignment_mode"] == "3pt_legacy"
     assert lt_app.detect_avatar_model("demo_qt", avatar_root=out_root) == "quicktalk"
     loaded_bundle = torch.load(out_root / "demo_qt" / "quicktalk_bundle.pt", map_location="cpu", weights_only=True)
     assert tuple(loaded_bundle["faces_rgb"].shape) == (4, 256, 256, 3)
@@ -905,3 +926,335 @@ async def test_undrained_final_turn_reports_drained_without_client_cancel(tmp_pa
             await ws.close()
     finally:
         session_manager.remove_session(sid)
+
+
+def test_p0_1_enable_wav2lip_defaults_off_and_supports_explicit_modes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """P0-1: pure --model musetalk must not force-load wav2lip unless ENABLE_WAV2LIP=1."""
+    _make_avatar_dir(tmp_path, "demo_mt", "musetalk")
+    _make_avatar_dir(tmp_path, "demo_w2l", "wav2lip")
+
+    monkeypatch.delenv("ENABLE_WAV2LIP", raising=False)
+    monkeypatch.delenv("ENABLE_QUICKTALK", raising=False)
+    monkeypatch.setenv("ENABLE_MUSETALK", "1")
+
+    assert lt_app.is_wav2lip_enabled() is False
+    assert lt_app.enabled_dual_models() == ("musetalk",)
+
+    models_mt, def_mt = lt_app.resolve_startup_models("musetalk", "demo_mt", avatar_root=tmp_path)
+    assert models_mt == ("musetalk",)
+    assert def_mt == "musetalk"
+
+    # Wav2Lip avatar rejected when only musetalk is enabled
+    with pytest.raises(ValueError, match="not in enabled models"):
+        lt_app.resolve_startup_models("musetalk", "demo_w2l", avatar_root=tmp_path)
+
+    # Explicit --model wav2lip remains supported even without ENABLE_WAV2LIP=1
+    models_w2l, def_w2l = lt_app.resolve_startup_models("wav2lip", "demo_w2l", avatar_root=tmp_path)
+    assert models_w2l == ("wav2lip",)
+    assert def_w2l == "wav2lip"
+
+    # Explicit ENABLE_WAV2LIP=1 enables dual musetalk + wav2lip loading
+    monkeypatch.setenv("ENABLE_WAV2LIP", "1")
+    assert lt_app.is_wav2lip_enabled() is True
+    assert lt_app.enabled_dual_models() == ("musetalk", "wav2lip")
+    dual_models, dual_def = lt_app.resolve_startup_models("musetalk", "demo_mt", avatar_root=tmp_path)
+    assert dual_models == ("musetalk", "wav2lip")
+    assert dual_def == "musetalk"
+
+
+async def test_p1_4_worker_listenhost_and_cors_defaults(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """P1-4: worker binds 127.0.0.1 by default and restricts CORS instead of wildcard '*'."""
+    from config import parse_args
+
+    monkeypatch.delenv("LISTEN_HOST", raising=False)
+    monkeypatch.delenv("ALLOWED_ORIGINS", raising=False)
+
+    assert parse_args([]).listenhost == "127.0.0.1"
+    assert parse_args(["--listenhost", "0.0.0.0"]).listenhost == "0.0.0.0"
+
+    monkeypatch.setenv("LISTEN_HOST", "0.0.0.0")
+    assert parse_args([]).listenhost == "0.0.0.0"
+
+    monkeypatch.delenv("ALLOWED_ORIGINS", raising=False)
+    assert lt_app.resolve_allowed_origins() == ("http://127.0.0.1:8000", "http://localhost:8000")
+
+    monkeypatch.setenv("ALLOWED_ORIGINS", "https://studio.example.com, http://127.0.0.1:3000 ")
+    assert lt_app.resolve_allowed_origins() == ("https://studio.example.com", "http://127.0.0.1:3000")
+
+    monkeypatch.delenv("ALLOWED_ORIGINS", raising=False)
+    opt = SimpleNamespace(avatar_id="demo_mt", model="musetalk")
+    worker_app = lt_app.create_web_app(opt, SimpleNamespace(), avatar_root=tmp_path)
+    async with TestClient(TestServer(worker_app)) as client:
+        ok_resp = await client.get("/health", headers={"Origin": "http://127.0.0.1:8000"})
+        assert ok_resp.status == 200
+        assert ok_resp.headers.get("Access-Control-Allow-Origin") == "http://127.0.0.1:8000"
+
+        blocked_resp = await client.get("/health", headers={"Origin": "https://evil.example.com"})
+        assert blocked_resp.headers.get("Access-Control-Allow-Origin") is None
+
+
+def test_p1_6_avatar_symlink_validation_and_traversal_guard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """P1-6: escaping symlinks stay rejected by default with guidance; allowlisted root works."""
+    avatar_root = tmp_path / "avatars"
+    avatar_root.mkdir()
+    outside_root = tmp_path / "shared_assets"
+    outside_root.mkdir()
+    target_dir = _make_avatar_dir(outside_root, "boss_idle_r3a", "musetalk")
+
+    link_path = avatar_root / "boss_idle_r3a"
+    link_path.symlink_to(target_dir)
+
+    monkeypatch.delenv("AVATAR_ALLOWED_ROOTS", raising=False)
+    with pytest.raises(ValueError, match="AVATAR_ALLOWED_ROOTS"):
+        lt_app.avatar_directory("boss_idle_r3a", avatar_root=avatar_root)
+
+    # Real subdirectory containing internal symlinks is always allowed
+    real_dir = avatar_root / "boss_real"
+    real_dir.mkdir()
+    (real_dir / "full_imgs").symlink_to(target_dir / "full_imgs")
+    assert lt_app.avatar_directory("boss_real", avatar_root=avatar_root) == real_dir
+
+    # Controlled root allowlist permits valid direct symlink inside that root
+    monkeypatch.setenv("AVATAR_ALLOWED_ROOTS", str(outside_root))
+    assert lt_app.avatar_directory("boss_idle_r3a", avatar_root=avatar_root) == link_path
+
+    # Path traversal and non-allowlisted target remain blocked
+    etc_link = avatar_root / "evil_link"
+    unrelated_root = tmp_path / "unrelated"
+    unrelated_root.mkdir()
+    etc_link.symlink_to(unrelated_root)
+    with pytest.raises(ValueError, match="Invalid avatar directory"):
+        lt_app.avatar_directory("evil_link", avatar_root=avatar_root)
+    with pytest.raises(ValueError, match="Invalid avatar ID"):
+        lt_app.avatar_directory("../boss_idle_r3a", avatar_root=avatar_root)
+
+
+def test_face_detector_accepts_mps_device():
+    """FaceDetector base class must allow cpu, cuda, and mps devices while rejecting unknown ones."""
+    from avatars.wav2lip.face_detection.detection.core import FaceDetector
+
+    assert FaceDetector("cpu").device == "cpu"
+    assert FaceDetector("cuda:0").device == "cuda:0"
+    assert FaceDetector("mps").device == "mps"
+    assert FaceDetector("mps:0").device == "mps:0"
+
+    with pytest.raises(ValueError, match="mps"):
+        FaceDetector("tpu:0")
+
+
+def test_musetalk_preprocessing_mps_resize_mapping_and_batching(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """get_landmark_and_bbox keeps MPS, downscales >960px frames before S3FD, batches with halving, and maps coords back."""
+    import cv2
+    from avatars.musetalk.utils import preprocessing
+
+    # 1. High-res 1080x1920 frames -> downscaled to 540x960 (long side <= 960), batched by 8, mapped back accurately
+    hi_paths: list[str] = []
+    for i in range(10):
+        p = tmp_path / f"hi_{i:04d}.png"
+        img = np.full((1920, 1080, 3), 60 + i, dtype=np.uint8)
+        cv2.imwrite(str(p), img)
+        hi_paths.append(str(p))
+
+    seen_shapes: list[tuple[int, ...]] = []
+
+    class RecordingDetector:
+        def __init__(self, fail_over_bs: int = 999):
+            self.fail_over_bs = fail_over_bs
+
+        def get_detections_for_batch(self, batch: np.ndarray):
+            seen_shapes.append(tuple(batch.shape))
+            if batch.shape[0] > self.fail_over_bs:
+                raise RuntimeError("Simulated MPS/CUDA OOM")
+            # Return bbox in 540x960 space, including slight out-of-bounds value to verify clamping
+            return [(100, 200, 300, 500) for _ in range(batch.shape[0])]
+
+    coords, frames = preprocessing.get_landmark_and_bbox(
+        hi_paths,
+        upperbondrange=-10,
+        device="mps",
+        detector=RecordingDetector(),
+        skip_dlib=True,
+    )
+    assert len(frames) == 10
+    assert frames[0].shape == (1920, 1080, 3)
+    # 10 frames batched at batch_size=8 -> chunks of 8 and 2, each resized to (960, 540, 3)
+    assert seen_shapes == [(8, 960, 540, 3), (2, 960, 540, 3)]
+    # 2x scale back to 1080x1920 with upperbondrange=-10 -> (200, 390, 600, 1000)
+    assert coords[0] == (200, 390, 600, 1000)
+    assert all(c == (200, 390, 600, 1000) for c in coords)
+
+    # 2. Clamping and OOM batch-size halving (8 -> 4 -> 2)
+    seen_shapes.clear()
+
+    class ClampingHalvingDetector:
+        def get_detections_for_batch(self, batch: np.ndarray):
+            seen_shapes.append(tuple(batch.shape))
+            if batch.shape[0] > 2:
+                raise RuntimeError("MPS OOM")
+            return [(-5, 10, 600, 1000) for _ in range(batch.shape[0])]
+
+    coords_oom, _ = preprocessing.get_landmark_and_bbox(
+        hi_paths[:4],
+        device="mps",
+        detector=ClampingHalvingDetector(),
+        skip_dlib=True,
+    )
+    assert seen_shapes[0][0] == 4
+    assert seen_shapes[-1][0] == 2
+    assert coords_oom == [(0, 20, 1080, 1920)] * 4
+
+    # 3. Frame already <=960px (540x960) is passed at native resolution without resizing
+    lo_path = tmp_path / "lo_0000.png"
+    cv2.imwrite(str(lo_path), np.zeros((960, 540, 3), dtype=np.uint8))
+    seen_shapes.clear()
+    coords_lo, _ = preprocessing.get_landmark_and_bbox(
+        [str(lo_path)],
+        device="cpu",
+        detector=RecordingDetector(),
+        skip_dlib=True,
+    )
+    assert seen_shapes == [(1, 960, 540, 3)]
+    assert coords_lo == [(100, 200, 300, 500)]
+
+    # 4. MPS device is preferred first and falls back to CPU only when MPS init/inference fails
+    init_devices: list[str] = []
+
+    class FakeFAFallback:
+        def __init__(self, *args, device="cpu", **kwargs):
+            init_devices.append(device)
+            if device.startswith("mps"):
+                raise RuntimeError("mps init failed")
+
+        def get_detections_for_batch(self, batch: np.ndarray):
+            return [(50, 60, 150, 200) for _ in range(batch.shape[0])]
+
+    monkeypatch.setattr(preprocessing, "FaceAlignment", FakeFAFallback)
+    coords_fb, _ = preprocessing.get_landmark_and_bbox(
+        [str(lo_path)],
+        device="mps",
+        skip_dlib=True,
+    )
+    assert init_devices == ["mps", "cpu"]
+    assert coords_fb == [(50, 60, 150, 200)]
+
+
+def test_bake_musetalk_avoids_duplicate_full_img_png_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """bake_musetalk must not redundantly re-encode full_imgs/*.png already written by extract_frames_to_dir."""
+    torch = pytest.importorskip("torch")
+    import cv2
+    from PIL import Image
+    from tools import bake_avatar
+
+    frames_dir = tmp_path / "src_frames"
+    frames_dir.mkdir()
+    for i in range(4):
+        img = np.full((320, 240, 3), 90 + i * 5, dtype=np.uint8)
+        cv2.imwrite(str(frames_dir / f"{i:08d}.png"), img)
+
+    class StubVAE:
+        def get_latents_for_unet(self, _img):
+            return torch.zeros((1, 8, 32, 32), dtype=torch.float32)
+
+    def stub_fp(pil_img, mode="jaw"):
+        return Image.new("L", pil_img.size, 255)
+
+    real_imwrite = cv2.imwrite
+    full_img_writes: list[str] = []
+
+    def counting_imwrite(path, img, *args, **kwargs):
+        if "/full_imgs/" in str(path):
+            full_img_writes.append(str(path))
+        return real_imwrite(path, img, *args, **kwargs)
+
+    monkeypatch.setattr(bake_avatar.cv2, "imwrite", counting_imwrite)
+
+    out_root = tmp_path / "baked"
+    qc = bake_avatar.bake_musetalk(
+        frames_dir,
+        "demo_no_dup",
+        out_root,
+        tmp_path / "models",
+        device="cpu",
+        expected_frames=4,
+        vae_model=StubVAE(),
+        face_parser=stub_fp,
+        landmark_fn=lambda paths, _shift: ([(40, 50, 180, 210)] * len(paths), [cv2.imread(p) for p in paths]),
+    )
+    assert qc["status"] == "PASS"
+    # Exactly 4 writes (once during extract_frames_to_dir), NOT 8!
+    assert len(full_img_writes) == 4
+
+
+@pytest.mark.asyncio
+async def test_bake_routes_job_deadline_starts_after_lock_and_default_timeouts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Queued bake jobs must not burn job_timeout_s while waiting for the single-concurrency lock."""
+    import time as _time
+    from server import bake_routes
+
+    assert bake_routes.DEFAULT_STATE_TIMEOUT_S == 300.0
+    assert bake_routes.DEFAULT_JOB_TIMEOUT_S == 1800.0
+
+    monkeypatch.setenv("BAKE_STATE_TIMEOUT_S", "420")
+    monkeypatch.setenv("BAKE_JOB_TIMEOUT_S", "2400")
+    env_mgr = bake_routes.BakeJobManager(avatar_root=tmp_path / "env_av")
+    assert env_mgr.state_timeout_s == 420.0
+    assert env_mgr.job_timeout_s == 2400.0
+
+    def slow_then_fast_runner(**kwargs):
+        if kwargs["job_id"] == "job_blocker":
+            _time.sleep(0.45)
+        else:
+            _time.sleep(0.02)
+        return {"ok": True, "qc": {"status": "PASS"}, "warnings": []}
+
+    mgr = bake_routes.BakeJobManager(
+        avatar_root=tmp_path / "queue_av",
+        models_dir=tmp_path / "models",
+        state_timeout_s=5.0,
+        job_timeout_s=0.30,
+        vram_probe_fn=lambda: 12000,
+        runner_fn=slow_then_fast_runner,
+    )
+
+    dummy_v = tmp_path / "dummy.mp4"
+    dummy_v.write_bytes(b"mp4")
+
+    rec_a = mgr.enqueue(
+        job_id="job_blocker",
+        avatar_key="av_a",
+        engine="musetalk",
+        states=[{"state_id": "idle", "avatar_id": "av_a_idle", "video_path": str(dummy_v), "status": "queued", "progress": 0}],
+        work_dir=tmp_path / "work_a",
+    )
+    # Wait briefly so job_blocker definitely acquires self._lock first
+    await asyncio.sleep(0.03)
+    rec_b = mgr.enqueue(
+        job_id="job_queued_second",
+        avatar_key="av_b",
+        engine="musetalk",
+        states=[
+            {"state_id": "idle", "avatar_id": "av_b_idle", "video_path": str(dummy_v), "status": "queued", "progress": 0},
+            {"state_id": "nod", "avatar_id": "av_b_nod", "video_path": str(dummy_v), "status": "queued", "progress": 0},
+        ],
+        work_dir=tmp_path / "work_b",
+    )
+
+    assert rec_a.task is not None and rec_b.task is not None
+    await asyncio.gather(rec_a.task, rec_b.task)
+
+    assert rec_a.status == "ready"
+    # job_queued_second waited ~0.42s (> job_timeout_s=0.30s) in queue, yet its actual runtime is ~0.04s -> must succeed!
+    assert rec_b.status == "ready", f"Expected ready, got {rec_b.status}: {rec_b.error_code} {rec_b.error_message}"
+    assert all(s["status"] == "ready" for s in rec_b.states)

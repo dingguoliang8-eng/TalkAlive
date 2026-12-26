@@ -237,6 +237,7 @@ def test_vace_script_conditioning_and_dry_run(tmp_path: Path):
     assert len(res["plan"]["states"]) == 9
 
 
+@pytest.mark.slow
 def test_vace_720p_73f_full_build_verify_adapter_and_bake_closure():
     """End-to-end 720x1280 / 73f @ 24fps -> 76f @ 25fps closure with zero 96/100 hardcoding."""
     tmp_root = Path(tempfile.mkdtemp(prefix="talkalive-vace-720p-73f-"))

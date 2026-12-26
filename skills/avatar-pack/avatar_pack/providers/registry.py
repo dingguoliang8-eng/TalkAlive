@@ -110,6 +110,7 @@ def create_provider(
             image_model=cfg.image_model or "nano2",
             video_model=cfg.video_model or "omni-1.2-flash",
             aspect=cfg.aspect,
+            resolution=cfg.resolution,
             duration=cfg.duration,
             width=spec.width,
             height=spec.height,

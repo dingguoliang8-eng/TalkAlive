@@ -1,22 +1,28 @@
 services:
+  # 方式一：无 GPU 演示模式（默认纯演练 / Mock，零显卡、零 API Key）
+  # 启动：docker compose --profile mock up --build
   talkalive-mock:
-    image: python:3.12-slim
+    build: .
     profiles: ["mock"]
     working_dir: /app
     volumes:
-      - .:/app
+      - ./data:/app/data
+      - ./config:/app/config
     ports:
-      - "${TALKALIVE_PORT:-8000}:8000"
+      # 默认仅绑定回环地址；如需公网或局域网暴露，请同时设置 TALKALIVE_ADMIN_TOKEN
+      - "127.0.0.1:${TALKALIVE_PORT:-8000}:8000"
     environment:
-      LIPSYNC_BACKEND: mock
-      ASR_PROVIDER: "${ASR_PROVIDER:-off}"
-      TTS_PROVIDER: "${TTS_PROVIDER:-edge_tts}"
-      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
-      OPENAI_BASE_URL: "${OPENAI_BASE_URL:-https://api.openai.com/v1}"
-      OPENAI_MODEL: "${OPENAI_MODEL:-gpt-4o-mini}"
-    command: >
-      sh -c "pip install --no-cache-dir -e . &&
-      uvicorn runtime.server:app --host 0.0.0.0 --port 8000"
+      # 通过 TALKALIVE_START_MODE 选择启动基线（config/talkalive.example.yaml），
+      # 不强行注入 ASR_PROVIDER / TTS_PROVIDER / LIPSYNC_BACKEND，以免覆盖 /admin#models 持久化默认。
+      TALKALIVE_START_MODE: "${TALKALIVE_START_MODE:-cpu}"
+      TALKALIVE_HOST: "0.0.0.0"
+      # 容器内须监听 0.0.0.0 供 Docker 端口映射；宿主机 ports 默认仅绑定 127.0.0.1。
+      # 若将 ports 改为公网/局域网暴露，请务必设置 TALKALIVE_ADMIN_TOKEN 并设 TALKALIVE_ALLOW_UNAUTHENTICATED_PUBLIC=0。
+      TALKALIVE_ALLOW_UNAUTHENTICATED_PUBLIC: "${TALKALIVE_ALLOW_UNAUTHENTICATED_PUBLIC:-1}"
+      # 不再默认传入 OPENAI_BASE_URL，以免同时覆盖 LLM / ASR / TTS 三个槽位；
+      # 如需自定义端点，请在 config/talkalive.local.yaml 或管理后台按槽位配置。
+      TALKALIVE_ADMIN_TOKEN: "${TALKALIVE_ADMIN_TOKEN:-}"
+    command: ["python", "-m", "runtime.server", "--host", "0.0.0.0", "--port", "8000"]
 
   livetalking-worker:
     build:
@@ -24,16 +30,20 @@ services:
       dockerfile: Dockerfile
     profiles: ["gpu"]
     ports:
-      - "${LIVETALKING_PORT:-8010}:8010"
+      # 宿主机默认仅监听回环地址；容器内监听 0.0.0.0 以便 Docker 端口映射与内网服务互通
+      - "127.0.0.1:${LIVETALKING_PORT:-8010}:8010"
     volumes:
       - ./weights:/app/models:ro
       - ./data/avatars:/app/data/avatars
     environment:
       ENABLE_MUSETALK: "${ENABLE_MUSETALK:-1}"
       ENABLE_QUICKTALK: "${ENABLE_QUICKTALK:-0}"
+      ENABLE_WAV2LIP: "${ENABLE_WAV2LIP:-0}"
       QUICKTALK_ASSET_ROOT: "${QUICKTALK_ASSET_ROOT:-/app/models/quicktalk}"
       W2L384_MODEL_PATH: "${W2L384_MODEL_PATH:-/app/models/wav2lip384.pth}"
       PCM_ALLOWED_MODELS: "${PCM_ALLOWED_MODELS:-wav2lip,musetalk,quicktalk}"
+      # Worker 监听 0.0.0.0 时烘焙接口强校验 X-Worker-Token，与 talkalive-gpu 配对注入
+      WORKER_TOKEN: "${WORKER_TOKEN:-talkalive-compose-worker-token}"
     deploy:
       resources:
         reservations:
@@ -45,27 +55,39 @@ services:
       python app.py
       --model ${WORKER_MODEL:-musetalk}
       --avatar_id ${DEFAULT_AVATAR_ID:-demo_idle}
+      --listenhost 0.0.0.0
       --listenport 8010
 
+  # 方式二：GPU 启动（全开源免 Key 开箱：sensevoice_local + Ollama qwen3.5:4b + edge_tts + musetalk-1.5 + local_docs + default）
+  # 启动：docker compose --profile gpu up -d --build
   talkalive-gpu:
-    image: python:3.12-slim
+    build: .
     profiles: ["gpu"]
     depends_on:
       - livetalking-worker
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     working_dir: /app
     volumes:
-      - .:/app
+      - ./data:/app/data
+      - ./config:/app/config
       - ./weights:/app/weights:ro
     ports:
-      - "${TALKALIVE_PORT:-8000}:8000"
+      # 默认仅绑定回环地址；如需公网或局域网暴露，请同时设置 TALKALIVE_ADMIN_TOKEN
+      - "127.0.0.1:${TALKALIVE_PORT:-8000}:8000"
     environment:
-      LIPSYNC_BACKEND: "${LIPSYNC_BACKEND:-musetalk-1.5}"
+      # 通过 TALKALIVE_START_MODE=gpu 加载 config/talkalive.gpu.yaml 基线，
+      # 保留 /admin#models 的 SQLite 默认优先级高于启动模式基线。
+      TALKALIVE_START_MODE: "${TALKALIVE_START_MODE:-gpu}"
       LIVETALKING_URL: "${LIVETALKING_URL:-http://livetalking-worker:8010}"
-      ASR_PROVIDER: "${ASR_PROVIDER:-off}"
-      TTS_PROVIDER: "${TTS_PROVIDER:-edge_tts}"
-      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
-      OPENAI_BASE_URL: "${OPENAI_BASE_URL:-https://api.openai.com/v1}"
-      OPENAI_MODEL: "${OPENAI_MODEL:-gpt-4o-mini}"
-    command: >
-      sh -c "pip install --no-cache-dir -e . &&
-      uvicorn runtime.server:app --host 0.0.0.0 --port 8000"
+      TALKALIVE_WORKER_TOKEN: "${WORKER_TOKEN:-talkalive-compose-worker-token}"
+      OLLAMA_BASE_URL: "${OLLAMA_BASE_URL:-http://host.docker.internal:11434/v1}"
+      SENSEVOICE_URL: "${SENSEVOICE_URL:-http://host.docker.internal:50000/api/v1/asr}"
+      TALKALIVE_HOST: "0.0.0.0"
+      # 容器内须监听 0.0.0.0 供 Docker 端口映射；宿主机 ports 默认仅绑定 127.0.0.1。
+      # 若将 ports 改为公网/局域网暴露，请务必设置 TALKALIVE_ADMIN_TOKEN 并设 TALKALIVE_ALLOW_UNAUTHENTICATED_PUBLIC=0。
+      TALKALIVE_ALLOW_UNAUTHENTICATED_PUBLIC: "${TALKALIVE_ALLOW_UNAUTHENTICATED_PUBLIC:-1}"
+      # 不再默认传入 OPENAI_BASE_URL，以免同时覆盖 LLM / ASR / TTS 三个槽位；
+      # 如需自定义端点，请在 config/talkalive.local.yaml 或管理后台按槽位配置。
+      TALKALIVE_ADMIN_TOKEN: "${TALKALIVE_ADMIN_TOKEN:-}"
+    command: ["python", "-m", "runtime.server", "--host", "0.0.0.0", "--port", "8000"]

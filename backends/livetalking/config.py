@@ -96,6 +96,12 @@ def parse_args(argv=None):
         default="http://localhost:1985/rtc/v1/whip/?app=live&stream=livestream",
     )
     parser.add_argument("--max_session", type=int, default=5)
+    parser.add_argument(
+        "--listenhost",
+        type=str,
+        default=os.environ.get("LISTEN_HOST", "127.0.0.1"),
+        help="HTTP/WS listen host (default 127.0.0.1; override via LISTEN_HOST or --listenhost 0.0.0.0)",
+    )
     parser.add_argument("--listenport", type=int, default=8010, help="HTTP/WS listen port")
 
     if _has_yaml:
