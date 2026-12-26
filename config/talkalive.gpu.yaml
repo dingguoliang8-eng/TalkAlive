@@ -110,7 +110,15 @@ lipsync:
     base_url: "${LIVETALKING_URL:-http://127.0.0.1:8010}"
     pcm_v1_enabled: true
     ice_servers:
-      - urls: ["stun:stun.l.google.com:19302"]
+      - urls:
+          - "stun:stun.miwifi.com:3478"
+          - "stun:stun.qq.com:3478"
+          - "stun:stun.l.google.com:19302"
+    # Optional TURN relay (also configurable via TALKALIVE_TURN_URLS / TALKALIVE_TURN_USERNAME /
+    # TALKALIVE_TURN_CREDENTIAL or TALKALIVE_ICE_SERVERS_JSON; see docs/turn-setup.md)
+    turn_urls: []
+    turn_username: "${TALKALIVE_TURN_USERNAME:-}"
+    turn_credential: "${TALKALIVE_TURN_CREDENTIAL:-}"
 
 # 5. Knowledge — Local Markdown/JSON BM25
 knowledge:

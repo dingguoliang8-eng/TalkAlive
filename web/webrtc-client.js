@@ -5,6 +5,8 @@
  * - LiveTalking GPU mode: negotiates WebRTC SDP via /api/v1/session/{id}/offer and attaches remote stream.
  */
 
+import { WebRTCDiagnosticsController } from './ice-diagnostics.js';
+
 const STATE_PALETTE = {
   demo_idle: { label: 'idle · 呼吸待机', labelEn: 'idle · Breathing', accent: '#38bdf8', glow: 'rgba(56,189,248,0.22)', mouth: 0.08, tilt: 0, handL: 0, handR: 0 },
   demo_welcome: { label: 'welcome · 热情欢迎', labelEn: 'welcome · Greeting', accent: '#34d399', glow: 'rgba(52,211,153,0.28)', mouth: 0.45, tilt: -0.04, handL: 0.3, handR: 0.85 },
@@ -42,6 +44,9 @@ export class TalkAliveMediaClient {
     onAvatarApplied = null,
     onSpeakingEnded = null,
     onWebRTCStateChange = null,
+    onIceDiagnostic = null,
+    onWeakNetwork = null,
+    diagnosticsConfig = null,
     disconnectedGraceMs = 4000,
   }) {
     this.videoEl = videoEl;
@@ -54,6 +59,16 @@ export class TalkAliveMediaClient {
     this.onAvatarApplied = typeof onAvatarApplied === 'function' ? onAvatarApplied : null;
     this.onSpeakingEnded = typeof onSpeakingEnded === 'function' ? onSpeakingEnded : null;
     this.onWebRTCStateChange = typeof onWebRTCStateChange === 'function' ? onWebRTCStateChange : null;
+    this.onIceDiagnostic = typeof onIceDiagnostic === 'function' ? onIceDiagnostic : null;
+    this.onWeakNetwork = typeof onWeakNetwork === 'function' ? onWeakNetwork : null;
+    this._diagnostics = new WebRTCDiagnosticsController({
+      ...(diagnosticsConfig || {}),
+      onBlackscreenDiagnostic: (diag) => this.onIceDiagnostic?.(diag),
+      onWeakNetworkChange: (weak) => this.onWeakNetwork?.(weak),
+    });
+    this._autoplayBlocked = false;
+    this._hasRemoteDescription = false;
+    this._remoteSdpHasCandidates = true;
     this.disconnectedGraceMs = Number.isFinite(disconnectedGraceMs) && disconnectedGraceMs >= 0
       ? disconnectedGraceMs
       : 4000;
@@ -1159,6 +1174,7 @@ export class TalkAliveMediaClient {
     this._webrtcDropNotified = true;
     this._closingWebRTC = true;
     try {
+      this._diagnostics.stop();
       this._clearDisconnectGraceTimer();
       const cleanup = this._pcCleanup;
       this._pcCleanup = null;
@@ -1183,6 +1199,9 @@ export class TalkAliveMediaClient {
     this.pc = pc;
     this._webrtcDropNotified = false;
     this._webrtcConnectedNotified = false;
+    this._autoplayBlocked = false;
+    this._hasRemoteDescription = false;
+    this._remoteSdpHasCandidates = true;
 
     let inGraceWait = false;
     const handlePeerStateChange = () => {
@@ -1301,7 +1320,10 @@ export class TalkAliveMediaClient {
         this.videoEl.srcObject = event.streams[0];
         this.videoEl.classList.remove('hidden');
         this.canvasEl.classList.add('hidden');
-        this.videoEl.play().catch(() => {});
+        this._autoplayBlocked = false;
+        this.videoEl.play().catch(() => {
+          this._autoplayBlocked = true;
+        });
         if (!this._webrtcConnectedNotified) {
           this._webrtcConnectedNotified = true;
           this.onWebRTCStateChange?.({
@@ -1364,14 +1386,51 @@ export class TalkAliveMediaClient {
       }
       const answer = await resp.json();
       abortIfStale();
+      this._remoteSdpHasCandidates = typeof answer?.sdp === 'string' && /a=candidate:/i.test(answer.sdp);
       await pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
       abortIfStale();
+      this._hasRemoteDescription = true;
+      this._diagnostics.startConnectWatch({
+        pc,
+        videoEl: this.videoEl,
+        iceServers: this.iceServers,
+        hasRemoteDescription: () => this._hasRemoteDescription,
+        remoteSdpHasCandidates: () => this._remoteSdpHasCandidates,
+        isAutoplayBlocked: () => this._autoplayBlocked,
+      });
       return answer;
     } catch (err) {
+      if (err?.name !== 'AbortError') {
+        this._diagnostics.reportOfferFailure(err, {
+          iceServers: this.iceServers,
+          videoEl: this.videoEl,
+        });
+      }
       if (this.pc === pc) {
         this.disconnectWebRTC({ reason: 'connect_failed', silent: true });
       }
       throw err;
+    }
+  }
+
+  async resumePlayback() {
+    const target = this.mode === 'livetalking' ? this.videoEl : (this.activeVideoEl || this.videoEl);
+    if (!target || typeof target.play !== 'function') return false;
+    target.muted = !this.soundEnabled;
+    try {
+      await target.play();
+      this._autoplayBlocked = false;
+      return true;
+    } catch {
+      target.muted = true;
+      try {
+        await target.play();
+        this._autoplayBlocked = false;
+        return true;
+      } catch {
+        this._autoplayBlocked = true;
+        return false;
+      }
     }
   }
 
@@ -1390,6 +1449,7 @@ export class TalkAliveMediaClient {
   disconnectWebRTC({ reason = 'manual', silent = false, snapToIdle = false } = {}) {
     this._closingWebRTC = true;
     try {
+      this._diagnostics.stop();
       this._clearDisconnectGraceTimer();
       const cleanup = this._pcCleanup;
       this._pcCleanup = null;

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from fastapi import Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from runtime.admin.backgrounds import enrich_background_config_for_client
@@ -17,6 +19,7 @@ from runtime.admin.security import (
     constant_time_equals,
     extract_admin_token,
     is_same_origin,
+    sha256_hex,
 )
 from runtime.providers.factory import tts_supports_voice_clone
 from runtime.providers.knowledge.local_docs import LocalDocsKnowledge
@@ -187,6 +190,94 @@ def check_admin_access(request: Request, state: Any) -> tuple[dict[str, Any] | N
     return {"auth_mode": state.auth_mode}, None
 
 
+def authenticate_client_credentials(
+    headers: Mapping[str, str],
+    cookies: Mapping[str, str],
+    query_params: Mapping[str, str] | None,
+    state: Any,
+    *,
+    allow_query_device_token: bool = False,
+) -> dict[str, Any] | None:
+    """Resolve an admin token or active tad_* device token for public-mode endpoints & WS."""
+    if state.auth_mode != "token":
+        return {
+            "kind": "anonymous",
+            "auth_mode": state.auth_mode,
+            "token_hash": None,
+            "device": None,
+            "device_id": None,
+            "locked_role_id": None,
+        }
+
+    supplied_admin, _from_query = extract_admin_token(headers, cookies, query_params)
+    if constant_time_equals(supplied_admin, state.admin_token):
+        return {
+            "kind": "admin",
+            "auth_mode": "token",
+            "token_hash": sha256_hex(state.admin_token),
+            "device": None,
+            "device_id": None,
+            "locked_role_id": None,
+        }
+
+    candidates: list[str] = []
+    auth_header = str(headers.get("authorization") or headers.get("Authorization") or "").strip()
+    if auth_header.lower().startswith("bearer "):
+        tok = auth_header[7:].strip()
+        if tok:
+            candidates.append(tok)
+    dev_header = str(headers.get("X-Device-Token") or headers.get("x-device-token") or "").strip()
+    if dev_header:
+        candidates.append(dev_header)
+    if allow_query_device_token and query_params is not None:
+        for key in ("device_token", "token"):
+            qtok = str(query_params.get(key) or "").strip()
+            if qtok:
+                candidates.append(qtok)
+
+    seen: set[str] = set()
+    for cand in candidates:
+        if cand in seen or not cand.startswith("tad_"):
+            continue
+        seen.add(cand)
+        dev = state.store.get_device_by_token(
+            cand, offline_after_seconds=state.config.admin.device_offline_seconds
+        )
+        if dev is not None:
+            bound_role = str(dev.get("role_id") or "").strip() or None
+            return {
+                "kind": "device",
+                "auth_mode": "token",
+                "token_hash": sha256_hex(cand),
+                "device": dev,
+                "device_id": dev["id"],
+                "locked_role_id": bound_role,
+            }
+
+    return None
+
+
+def check_client_access(request: Request, state: Any) -> tuple[dict[str, Any] | None, JSONResponse | None]:
+    """Fail-closed auth guard for public-mode runtime routes (Admin token OR active tad_* device token).
+
+    In loopback zero-config mode (`auth_mode == "none"`), passes immediately with zero configuration.
+    """
+    principal = authenticate_client_credentials(
+        request.headers,
+        request.cookies,
+        request.query_params,
+        state,
+        allow_query_device_token=False,
+    )
+    if principal is None:
+        return None, api_error(
+            401,
+            "AUTH_REQUIRED",
+            "公网模式需要有效的 TALKALIVE_ADMIN_TOKEN 或设备令牌 (tad_*)",
+        )
+    return principal, None
+
+
 def _authenticate_device(request: Request, state: Any) -> tuple[dict[str, Any] | None, JSONResponse | None]:
     auth_header = (request.headers.get("authorization") or "").strip()
     if not auth_header.lower().startswith("bearer "):
@@ -247,7 +338,6 @@ def _sanitize_role_for_client(role: dict[str, Any] | None, *, store: Any = None)
         "voice_language": role.get("voice_language", "zh"),
         "knowledge_base_id": role.get("knowledge_base_id"),
         "knowledge_base_name": role.get("knowledge_base_name"),
-        "system_prompt": role.get("system_prompt", ""),
         "opening_line": role.get("opening_line", ""),
         "emotion_profile": role.get("emotion_profile", "demo_9state"),
         "emotion_override_enabled": bool(role.get("emotion_override")),

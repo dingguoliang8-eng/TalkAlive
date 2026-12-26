@@ -2,15 +2,172 @@
 
 from __future__ import annotations
 
+import json
+import logging
 import os
 import re
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 import yaml
 from pydantic import BaseModel, Field
 
+logger = logging.getLogger(__name__)
+
+DEFAULT_STUN_URLS: tuple[str, ...] = (
+    "stun:stun.miwifi.com:3478",
+    "stun:stun.qq.com:3478",
+    "stun:stun.l.google.com:19302",
+)
+
 _ENV_EXPR = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-(.*?))?\}")
+_ICE_URL_SPLIT_RE = re.compile(r"[\s,;]+")
+
+
+def split_ice_urls(raw: str | list[str] | tuple[str, ...] | None) -> list[str]:
+    """Split comma/semicolon/whitespace-separated ICE URLs into a deduplicated list."""
+    if raw is None:
+        return []
+    tokens: list[str] = []
+    if isinstance(raw, str):
+        tokens = _ICE_URL_SPLIT_RE.split(raw.strip())
+    elif isinstance(raw, (list, tuple)):
+        for item in raw:
+            if isinstance(item, str):
+                tokens.extend(_ICE_URL_SPLIT_RE.split(item.strip()))
+    seen: set[str] = set()
+    out: list[str] = []
+    for tok in tokens:
+        clean = tok.strip()
+        if clean and clean not in seen:
+            seen.add(clean)
+            out.append(clean)
+    return out
+
+
+def normalize_ice_server_entry(entry: Any) -> dict[str, Any] | None:
+    """Validate and normalize a single WebRTC ICE server dict."""
+    if not isinstance(entry, dict):
+        return None
+    urls = split_ice_urls(entry.get("urls"))
+    if not urls:
+        return None
+    out: dict[str, Any] = {"urls": urls}
+    username = entry.get("username")
+    if isinstance(username, str) and username.strip():
+        out["username"] = username.strip()
+    credential = entry.get("credential")
+    if isinstance(credential, str) and credential.strip():
+        out["credential"] = credential.strip()
+    cred_type = entry.get("credentialType")
+    if isinstance(cred_type, str) and cred_type.strip():
+        out["credentialType"] = cred_type.strip()
+    return out
+
+
+def parse_ice_servers_json(
+    raw: str,
+    *,
+    env_name: str = "TALKALIVE_ICE_SERVERS_JSON",
+) -> list[dict[str, Any]] | None:
+    """Parse a JSON array of ICE server dicts without ever logging raw credential material."""
+    text = (raw or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        logger.warning("Ignoring invalid %s (malformed JSON)", env_name)
+        return None
+    if not isinstance(parsed, list):
+        logger.warning("Ignoring invalid %s (expected JSON array of ICE server objects)", env_name)
+        return None
+    normalized = [item for item in (normalize_ice_server_entry(x) for x in parsed) if item is not None]
+    if not normalized:
+        logger.warning("Ignoring %s (no valid ICE server entries with 'urls')", env_name)
+        return None
+    return normalized
+
+
+def merge_turn_ice_server(
+    ice_servers: list[dict[str, Any]],
+    *,
+    turn_urls: list[str],
+    username: str = "",
+    credential: str = "",
+) -> list[dict[str, Any]]:
+    """Return a copy of ice_servers with an explicit TURN entry merged if not already present."""
+    result: list[dict[str, Any]] = []
+    for item in ice_servers:
+        norm = normalize_ice_server_entry(item)
+        if norm is not None:
+            result.append(norm)
+    clean_urls = split_ice_urls(turn_urls)
+    if not clean_urls:
+        return result
+    turn_entry: dict[str, Any] = {"urls": clean_urls}
+    if username.strip():
+        turn_entry["username"] = username.strip()
+    if credential.strip():
+        turn_entry["credential"] = credential.strip()
+    for existing in result:
+        if existing.get("urls") == turn_entry["urls"] and existing.get("username") == turn_entry.get("username"):
+            return result
+    result.append(turn_entry)
+    return result
+
+
+def has_turn_server(ice_servers: list[dict[str, Any]] | None) -> bool:
+    """Return True when at least one turn: or turns: relay URL is configured."""
+    if not ice_servers:
+        return False
+    for entry in ice_servers:
+        if not isinstance(entry, dict):
+            continue
+        for url in split_ice_urls(entry.get("urls")):
+            low = url.lower()
+            if low.startswith("turn:") or low.startswith("turns:"):
+                return True
+    return False
+
+
+def _redact_ice_url(url: str) -> str:
+    parsed = urlsplit(url)
+    if "@" not in parsed.netloc:
+        return url
+    userinfo, hostport = parsed.netloc.rsplit("@", 1)
+    if ":" in userinfo:
+        user, _pw = userinfo.split(":", 1)
+        safe_netloc = f"{user}:***@{hostport}"
+    else:
+        safe_netloc = f"***@{hostport}"
+    return urlunsplit((parsed.scheme, safe_netloc, parsed.path, parsed.query, parsed.fragment))
+
+
+def redact_ice_servers(ice_servers: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """Return a deep-copied ICE server list safe for logs, CLI reports, and diagnostics."""
+    if not ice_servers:
+        return []
+    safe: list[dict[str, Any]] = []
+    for entry in ice_servers:
+        if not isinstance(entry, dict):
+            continue
+        item: dict[str, Any] = {}
+        raw_urls = entry.get("urls")
+        if isinstance(raw_urls, str):
+            item["urls"] = _redact_ice_url(raw_urls)
+        elif isinstance(raw_urls, list):
+            item["urls"] = [_redact_ice_url(str(u)) for u in raw_urls]
+        for key, value in entry.items():
+            if key == "urls":
+                continue
+            if key.lower() in {"credential", "password", "secret", "token"}:
+                item[key] = "***" if value else ""
+            else:
+                item[key] = value
+        safe.append(item)
+    return safe
 
 
 def _expand_env(value: Any) -> Any:
@@ -164,8 +321,11 @@ class LiveTalkingClientConfig(BaseModel):
     base_url: str = "http://127.0.0.1:8010"
     pcm_v1_enabled: bool = True
     ice_servers: list[dict[str, Any]] = Field(
-        default_factory=lambda: [{"urls": ["stun:stun.l.google.com:19302"]}]
+        default_factory=lambda: [{"urls": list(DEFAULT_STUN_URLS)}]
     )
+    turn_urls: list[str] = Field(default_factory=list)
+    turn_username: str = ""
+    turn_credential: str = ""
 
 
 class LipSyncConfig(BaseModel):
@@ -394,6 +554,24 @@ def load_config(path: str | Path | None = None) -> TalkAliveConfig:
         cfg.server.default_avatar = demo_avatar
     if livetalking_url := _env_str("LIVETALKING_URL"):
         cfg.lipsync.livetalking.base_url = livetalking_url
+
+    if ice_json := _env_str("TALKALIVE_ICE_SERVERS_JSON"):
+        parsed_ice = parse_ice_servers_json(ice_json, env_name="TALKALIVE_ICE_SERVERS_JSON")
+        if parsed_ice is not None:
+            cfg.lipsync.livetalking.ice_servers = parsed_ice
+    if turn_urls_env := _env_str("TALKALIVE_TURN_URLS"):
+        cfg.lipsync.livetalking.turn_urls = split_ice_urls(turn_urls_env)
+    if turn_user_env := _env_str("TALKALIVE_TURN_USERNAME"):
+        cfg.lipsync.livetalking.turn_username = turn_user_env
+    if turn_cred_env := _env_str("TALKALIVE_TURN_CREDENTIAL"):
+        cfg.lipsync.livetalking.turn_credential = turn_cred_env
+    if cfg.lipsync.livetalking.turn_urls:
+        cfg.lipsync.livetalking.ice_servers = merge_turn_ice_server(
+            cfg.lipsync.livetalking.ice_servers,
+            turn_urls=cfg.lipsync.livetalking.turn_urls,
+            username=cfg.lipsync.livetalking.turn_username,
+            credential=cfg.lipsync.livetalking.turn_credential,
+        )
 
     if "KNOWLEDGE_ENABLED" in os.environ:
         cfg.knowledge.enabled = _env_bool("KNOWLEDGE_ENABLED", cfg.knowledge.enabled)
