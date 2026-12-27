@@ -71,6 +71,7 @@ from runtime.registry import RuntimeRegistries
 from runtime.session_service import (
     SessionRecord,
     base_tts_params_from_config,
+    cancel_session_speak_queue,
     cleanup_sessions,
     close_session as _close_session_impl,
     get_session_or_404,
@@ -756,6 +757,7 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
             state,
             allow_query_device_token=False,
             allow_query_session_token=False,
+            request_method=request.method,
         )
         scoped_role_id: str | None = None
         if principal is not None and principal.get("kind") in {"device", "session_token"}:
@@ -920,33 +922,30 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
             return api_error(403, "SESSION_FORBIDDEN", "无权操作其他终端的会话")
         return None
 
-    @app.post("/api/v1/session")
-    async def create_session(request: Request, body: SessionCreateRequest | None = None) -> Any:
-        principal, err = check_client_access(
-            request,
-            state,
-            body_session_token=(body.session_token if body else None),
-        )
-        if err is not None:
-            return err
-        assert principal is not None
+    async def _open_session_for_principal(
+        principal: dict[str, Any],
+        *,
+        requested_backend: str,
+        requested_role_id: str | None = None,
+        requested_avatar_id: str | None = None,
+        requested_channel: str | None = None,
+    ) -> tuple[SessionRecord | None, Response | None]:
         await state.reap_idle_sessions()
         if len(state.sessions) >= state.max_sessions:
             raise HTTPException(429, f"Maximum concurrent sessions reached ({state.max_sessions}).")
-        requested_backend = (body.backend if body and body.backend else state.config.lipsync.backend).strip()
-        role_id = body.role_id if (body and body.role_id) else None
+        role_id = requested_role_id
         locked_role_id: str | None = None
         allowed_origins: list[str] = []
         expires_at: float | None = None
         allow_speak_inject: bool = True
-        channel: str = str((body.channel if body and body.channel else principal.get("channel")) or "stage").strip().lower()
+        channel: str = str(requested_channel or principal.get("channel") or "stage").strip().lower()
         session_token_hash: str | None = None
         st_rec = principal.get("session_token_record")
 
         if principal.get("kind") in {"device", "session_token"} and principal.get("locked_role_id"):
             locked_role_id = str(principal["locked_role_id"])
             if role_id is not None and role_id != locked_role_id:
-                return api_error(
+                return None, api_error(
                     403,
                     "ROLE_LOCKED",
                     "当前令牌已绑定固定角色，禁止切换到其他角色",
@@ -955,7 +954,7 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
             role_id = locked_role_id
         if principal.get("kind") == "session_token" and st_rec is not None:
             if st_rec.active_session_id and st_rec.active_session_id in state.sessions:
-                return api_error(
+                return None, api_error(
                     409,
                     "SESSION_CONCURRENCY_LIMIT",
                     "单短效会话令牌仅允许 1 个并发活跃会话，请先关闭旧会话",
@@ -968,16 +967,15 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
 
         if role_id is not None and state.store.get_role(role_id) is None:
             raise HTTPException(422, f"Unknown role_id: {role_id}")
-        avatar_id = (body.avatar_id if body and body.avatar_id else state.profile.idle_avatar_id)
+        avatar_id = requested_avatar_id or state.profile.idle_avatar_id
         if avatar_id not in state.valid_avatar_ids():
             raise HTTPException(422, f"Unknown avatar_id: {avatar_id}")
 
         provider = state.registries.create_lipsync("mock")
         ls_sess = await provider.open_session(avatar_id, pcm_v1=True)
-        webrtc_required = requested_backend != "mock"
-        if webrtc_required:
+        if requested_backend != "mock":
             ls_sess.backend = requested_backend
-        state.sessions[ls_sess.session_id] = SessionRecord(
+        rec = SessionRecord(
             session_id=ls_sess.session_id,
             lipsync=ls_sess,
             role_id=role_id,
@@ -991,14 +989,38 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
             channel=channel,
             session_token_hash=session_token_hash,
         )
+        state.sessions[ls_sess.session_id] = rec
         if st_rec is not None:
             st_rec.active_session_id = ls_sess.session_id
+        return rec, None
+
+    @app.post("/api/v1/session")
+    async def create_session(request: Request, body: SessionCreateRequest | None = None) -> Any:
+        principal, err = check_client_access(
+            request,
+            state,
+            body_session_token=(body.session_token if body else None),
+        )
+        if err is not None:
+            return err
+        assert principal is not None
+        requested_backend = (body.backend if body and body.backend else state.config.lipsync.backend).strip()
+        rec, open_err = await _open_session_for_principal(
+            principal,
+            requested_backend=requested_backend,
+            requested_role_id=(body.role_id if body and body.role_id else None),
+            requested_avatar_id=(body.avatar_id if body and body.avatar_id else None),
+            requested_channel=(body.channel if body and body.channel else None),
+        )
+        if open_err is not None:
+            return open_err
+        assert rec is not None
         return {
-            "session_id": ls_sess.session_id,
+            "session_id": rec.session_id,
             "backend": requested_backend,
-            "avatar_id": ls_sess.current_avatar_id,
-            "role_id": role_id,
-            "webrtc_required": webrtc_required,
+            "avatar_id": rec.lipsync.current_avatar_id,
+            "role_id": rec.role_id,
+            "webrtc_required": requested_backend != "mock",
             "ice_servers": state.config.lipsync.livetalking.ice_servers,
         }
 
@@ -1076,6 +1098,7 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
         owner_err = _check_session_owner(principal, rec)
         if owner_err is not None:
             return owner_err
+        await cancel_session_speak_queue(rec)
         leased_llm = None
         if rec.active_pipe is not None:
             target_pipe = rec.active_pipe
@@ -1097,10 +1120,10 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
         if err is not None:
             return err
         assert principal is not None
-        if principal.get("kind") == "device" and principal.get("locked_role_id"):
+        if principal.get("kind") in {"device", "session_token"} and principal.get("locked_role_id"):
             locked = str(principal["locked_role_id"])
             if role_id is not None and role_id != locked:
-                return api_error(403, "ROLE_LOCKED", "设备已绑定固定角色，禁止使用其他角色配置")
+                return api_error(403, "ROLE_LOCKED", "当前令牌已绑定固定角色，禁止使用其他角色配置")
             role_id = locked
         role = state.store.get_role(role_id) if role_id else state.store.get_default_role()
         asr_name, asr = state._resolve_asr_for_role(role)
@@ -1135,10 +1158,14 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
         if err is not None:
             return err
         assert principal is not None
-        if principal.get("kind") == "device" and principal.get("locked_role_id"):
+        effective_role_id = (body.role_id or "").strip() or None
+        if principal.get("kind") in {"device", "session_token"} and principal.get("locked_role_id"):
             locked = str(principal["locked_role_id"])
-            if body.role_id and body.role_id != locked:
-                return api_error(403, "ROLE_LOCKED", "设备已绑定固定角色，禁止预览其他角色")
+            if effective_role_id and effective_role_id != locked:
+                return api_error(403, "ROLE_LOCKED", "当前令牌已绑定固定角色，禁止预览其他角色")
+            if body.provider or body.voice or body.voice_id or body.tts_config_id:
+                return api_error(403, "ROLE_LOCKED", "当前令牌已绑定固定角色，禁止越权覆盖音色或 TTS 服务商")
+            effective_role_id = locked
         tts_name = (body.provider or "").strip()
         resolved_voice = (body.voice or "").strip()
         resolved_rate = (body.rate or "").strip() or None
@@ -1146,8 +1173,8 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
         resolved_voice_id = (body.voice_id or "").strip() or None
         voice_config: dict[str, Any] | None = None
 
-        if body.role_id:
-            role = state.store.get_role(body.role_id)
+        if effective_role_id:
+            role = state.store.get_role(effective_role_id)
             if role is not None:
                 if not resolved_tts_config_id and role.get("tts_config_id"):
                     resolved_tts_config_id = str(role["tts_config_id"]).strip() or None
@@ -1157,7 +1184,7 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
                     role_mc = state.resolve_slot_config("tts", resolved_tts_config_id)
                     if role_mc is not None:
                         tts_name = str(role_mc.get("provider_id") or "").strip()
-                if not tts_name and role.get("tts_provider"):
+                if not tts_name and role.get("tts_provider") and state.config.active_tts_provider != "off":
                     tts_name = str(role["tts_provider"]).strip()
                 if not resolved_voice and role.get("provider_voice"):
                     resolved_voice = str(role["provider_voice"]).strip()
@@ -1167,7 +1194,7 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
         if resolved_voice_id:
             vc = state.store.get_voice(resolved_voice_id)
             if vc is not None:
-                if not body.provider and not tts_name:
+                if not body.provider and not tts_name and state.config.active_tts_provider != "off":
                     tts_name = str(vc.get("provider") or "").strip()
                 elif body.voice_id and not body.provider:
                     tts_name = str(vc.get("provider") or tts_name).strip()
@@ -1305,36 +1332,45 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
 
     @app.post("/api/v1/demo/rehearsal")
     async def demo_rehearsal_http(request: Request, session_id: str | None = None, lang: str = "zh") -> Any:
-        principal: dict[str, Any] = {}
+        principal: dict[str, Any]
         if state.auth_mode == "token":
             checked, err = check_client_access(request, state)
             if err is not None:
                 return err
             assert checked is not None
             principal = checked
+        else:
+            checked = authenticate_client_credentials(
+                request.headers,
+                request.cookies,
+                request.query_params,
+                state,
+                allow_query_device_token=False,
+                allow_query_session_token=False,
+                request_method=request.method,
+            )
+            if checked is None:
+                return api_error(401, "AUTH_REQUIRED", "无效的会话令牌")
+            if checked.get("kind") == "session_token" and not checked.get("origin_allowed", True):
+                return api_error(403, "ORIGIN_NOT_ALLOWED", "请求来源 Origin 不在短效会话令牌白名单中")
+            principal = checked
+
         if session_id and session_id in state.sessions:
             rec = state.sessions[session_id]
-            owner_err = _check_session_owner(principal, rec) if principal else None
+            owner_err = _check_session_owner(principal, rec)
             if owner_err is not None:
                 return owner_err
-        elif session_id and state.auth_mode == "token":
-            # Public mode: never let a forged session_id mint a fresh session.
+        elif session_id and (state.auth_mode == "token" or principal.get("kind") in {"session_token", "device"}):
+            # Public/scoped mode: never let a forged session_id mint a fresh session.
             raise HTTPException(404, f"Session '{session_id}' not found")
         else:
-            if state.auth_mode == "token":
-                await state.reap_idle_sessions()
-                if len(state.sessions) >= state.max_sessions:
-                    raise HTTPException(429, f"Maximum concurrent sessions reached ({state.max_sessions}).")
-            provider = state.registries.create_lipsync("mock")
-            ls_sess = await provider.open_session(state.profile.idle_avatar_id, pcm_v1=True)
-            rec = SessionRecord(
-                session_id=ls_sess.session_id,
-                lipsync=ls_sess,
-                owner_kind=str(principal.get("kind") or "anonymous"),
-                owner_token_hash=principal.get("token_hash"),
-                device_id=principal.get("device_id"),
+            rec, open_err = await _open_session_for_principal(
+                principal,
+                requested_backend="mock",
             )
-            state.sessions[ls_sess.session_id] = rec
+            if open_err is not None:
+                return open_err
+            assert rec is not None
         turn_id = f"rehearsal-{secrets.token_hex(4)}"
         resolved_lang = _normalize_lang(lang)
         events = [
@@ -1373,8 +1409,16 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
     web_dir = resolve_repo_path("web")
 
     @app.get("/")
-    def index_page() -> FileResponse:
-        return FileResponse(web_dir / "index.html")
+    def index_page(request: Request) -> FileResponse:
+        resp = FileResponse(web_dir / "index.html")
+        if str(request.query_params.get("embed") or "").strip().lower() in {"1", "true"}:
+            req_role = str(request.query_params.get("role") or request.query_params.get("role_id") or "").strip()
+            role = state.store.get_role(req_role) if req_role else state.store.get_default_role()
+            origins = list(role.get("allowed_origins") or []) if role else []
+            if origins:
+                ancestors = " ".join(["'self'", *origins])
+                resp.headers["Content-Security-Policy"] = f"frame-ancestors {ancestors}"
+        return resp
 
     if web_dir.is_dir():
         app.mount("/", StaticFiles(directory=str(web_dir)), name="web")

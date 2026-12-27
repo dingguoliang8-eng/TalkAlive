@@ -156,3 +156,29 @@ test('webrtc-client _drawMockAvatar clears to true Alpha=0 when forceTransparent
   assert.match(rtcSrc, /this\.forceTransparent/);
   assert.match(rtcSrc, /ctx\.clearRect\(0,\s*0,\s*w,\s*h\)/);
 });
+
+test('P0/P1/P2 fixes: embed handshake avoids token deadlock, syncs dynamic roleName title, and polishes CSS', () => {
+  const embedSrc = fs.readFileSync(path.join(REPO_ROOT, 'web/talkalive-embed.js'), 'utf-8');
+  const stageSrc = fs.readFileSync(path.join(REPO_ROOT, 'web/stage-app.js'), 'utf-8');
+  const adminCss = fs.readFileSync(path.join(REPO_ROOT, 'web/admin/styles.css'), 'utf-8');
+  const stageV11Css = fs.readFileSync(path.join(REPO_ROOT, 'web/stage-v1-1.css'), 'utf-8');
+
+  // P0: talkalive-embed.js sends set_token on iframe load & bridge_ready / token_required (not only after ready)
+  assert.match(embedSrc, /talkalive:bridge_ready/);
+  assert.match(embedSrc, /talkalive:token_required/);
+  assert.match(embedSrc, /addEventListener\(\s*['"]load['"]/);
+  // P0: stage-app.js emits bridge_ready early, retries bootstrap on set_token, and sends X-TalkAlive-Embed-Origin
+  assert.match(stageSrc, /talkalive:bridge_ready/);
+  assert.match(stageSrc, /X-TalkAlive-Embed-Origin/);
+  assert.match(stageSrc, /X-TalkAlive-Surface/);
+  assert.match(stageSrc, /retryEmbedBootstrap/);
+
+  // P1: talkalive-embed.js does NOT hardcode '官网导购客服' and updates title dynamically from payload.roleName
+  assert.ok(!embedSrc.includes("'官网导购客服'"), 'talkalive-embed.js must not hardcode 官网导购客服');
+  assert.match(embedSrc, /payload\.roleName/);
+  assert.match(stageSrc, /roleName:/);
+
+  // P2: CSS code box wraps cleanly & kiosk prompt cards vertically center text
+  assert.match(adminCss, /\.ta-code-box[\s\S]*white-space:\s*pre-wrap[\s\S]*overflow-wrap:\s*anywhere/);
+  assert.match(stageV11Css, /\.ta-kiosk-prompt-card[\s\S]*justify-content:\s*center/);
+});

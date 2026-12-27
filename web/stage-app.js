@@ -238,6 +238,8 @@ let bridge = null;
 let kioskCtrl = null;
 let kioskChrome = null;
 let obsWarnTimer = null;
+let awaitingEmbedToken = false;
+let embedBootstrapInFlight = false;
 
 if (surfaceMode.hadQueryToken) {
   try {
@@ -266,11 +268,31 @@ if (surfaceMode.kiosk) {
 }
 
 function getRuntimeAuthHeaders(extra = {}) {
-  const hdrs = { ...extra };
+  const hdrs = {
+    'X-TalkAlive-Surface': surfaceMode.mode,
+    ...extra,
+  };
+  if (surfaceMode.parentOrigin) {
+    hdrs['X-TalkAlive-Embed-Origin'] = surfaceMode.parentOrigin;
+  }
   if (embedSessionToken) {
     hdrs.Authorization = `Bearer ${embedSessionToken}`;
   }
   return hdrs;
+}
+
+async function retryEmbedBootstrap() {
+  if (embedBootstrapInFlight || sessionId) return;
+  embedBootstrapInFlight = true;
+  awaitingEmbedToken = false;
+  try {
+    await bootstrap();
+  } catch (err) {
+    setConnection(false, 'connInitFailed');
+    appendMessage('error', `${t('initFailedPrefix')}: ${err.message}`);
+  } finally {
+    embedBootstrapInFlight = false;
+  }
 }
 
 function showObsNonGreenWarning() {
@@ -1098,6 +1120,7 @@ function connectWebSocket() {
   const wsParams = new URLSearchParams();
   if (currentRoleId && surfaceMode.allowWsRoleSwitch) wsParams.set('role_id', currentRoleId);
   if (embedSessionToken) wsParams.set('session_token', embedSessionToken);
+  if (surfaceMode.parentOrigin) wsParams.set('parent_origin', surfaceMode.parentOrigin);
   const roleQuery = wsParams.toString() ? `?${wsParams.toString()}` : '';
   const sock = new WebSocket(`${proto}//${location.host}/ws/chat/${encodeURIComponent(sessionId)}${roleQuery}`);
   ws = sock;
@@ -2474,12 +2497,17 @@ async function bootstrap() {
   if (surfaceMode.lang) currentLang = surfaceMode.lang;
   applyLanguage(currentLang);
 
-  if (surfaceMode.enableBridge && surfaceMode.parentOrigin) {
+  if (surfaceMode.enableBridge && surfaceMode.parentOrigin && !bridge) {
     bridge = new StagePostMessageBridge({
       expectedOrigin: surfaceMode.parentOrigin,
       onCommand: (cmd) => {
         if (cmd.type === 'set_token' && cmd.token) {
-          embedSessionToken = String(cmd.token).trim();
+          const nextTok = String(cmd.token).trim();
+          const changed = nextTok !== embedSessionToken;
+          embedSessionToken = nextTok;
+          if (!sessionId && (awaitingEmbedToken || changed)) {
+            void retryEmbedBootstrap();
+          }
         } else if (cmd.type === 'send_message' && cmd.text) {
           void sendChat(String(cmd.text));
         } else if (cmd.type === 'interrupt') {
@@ -2494,6 +2522,8 @@ async function bootstrap() {
       },
     });
     bridge.attach();
+    // Announce bridge readiness immediately BEFORE /status & /session to avoid token-mode deadlock
+    bridge.emit('talkalive:bridge_ready', { roleId: surfaceMode.roleId, mode: surfaceMode.mode });
   }
 
   if (surfaceMode.enableKiosk) {
@@ -2555,10 +2585,20 @@ async function bootstrap() {
   });
   if (!stResp.ok) {
     const errPayload = await stResp.json().catch(() => ({}));
+    if (stResp.status === 401 && surfaceMode.enableBridge) {
+      awaitingEmbedToken = true;
+      bridge?.emit('talkalive:token_required', { roleId: surfaceMode.roleId, status: 401 });
+      return;
+    }
     bridge?.emit('talkalive:error', { status: stResp.status, code: errPayload.code || 'STATUS_FAILED', message: errPayload.message || 'Unauthorized' });
     throw new Error(errPayload.message || `HTTP ${stResp.status}`);
   }
   const st = await stResp.json();
+  if (st.auth_mode === 'token' && surfaceMode.enableBridge && !embedSessionToken) {
+    awaitingEmbedToken = true;
+    bridge?.emit('talkalive:token_required', { roleId: surfaceMode.roleId, authMode: 'token' });
+    return;
+  }
   activeLipsyncBackend = st.active?.lipsync || 'mock';
   gpuLipsyncBackend = activeLipsyncBackend !== 'mock' ? activeLipsyncBackend : '';
   userForcedMock = activeLipsyncBackend === 'mock';
@@ -2685,6 +2725,7 @@ async function bootstrap() {
     },
   });
   media.setForceTransparent(surfaceMode.forceTransparent);
+  media.setAuthHeadersProvider(() => getRuntimeAuthHeaders());
   media.setSoundEnabled(ttsEnabled);
 
   renderSwitchMenu();
@@ -2704,6 +2745,11 @@ async function bootstrap() {
   });
   if (!sessResp.ok) {
     const errPayload = await sessResp.json().catch(() => ({}));
+    if (sessResp.status === 401 && surfaceMode.enableBridge) {
+      awaitingEmbedToken = true;
+      bridge?.emit('talkalive:token_required', { roleId: currentRoleId || surfaceMode.roleId, status: 401 });
+      return;
+    }
     bridge?.emit('talkalive:error', { status: sessResp.status, code: errPayload.code || 'SESSION_FAILED', message: errPayload.message || 'Session denied' });
     throw new Error(errPayload.message || `HTTP ${sessResp.status}`);
   }
@@ -2728,7 +2774,15 @@ async function bootstrap() {
   connectWebSocket();
   applyRoleBackgroundConfig(defaultRole?.background_config || null);
   if (shouldOpenBg) openBgPopover();
-  bridge?.emit('talkalive:ready', { sessionId, roleId: currentRoleId, mode: surfaceMode.mode });
+  const readyRoleName = defaultRole ? localizeSeedText(defaultRole.name, currentLang) : '';
+  const readyPosterUrl = getAvatarPosterUrl({ avatar_key: currentAvatarKey, manifest: initialManifest });
+  bridge?.emit('talkalive:ready', {
+    sessionId,
+    roleId: currentRoleId,
+    roleName: readyRoleName,
+    avatarPoster: readyPosterUrl,
+    mode: surfaceMode.mode,
+  });
 }
 
 // Background Strip Event Bindings (session-only temporary preview)

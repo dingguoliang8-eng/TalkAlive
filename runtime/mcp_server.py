@@ -29,7 +29,7 @@ from runtime.admin.security import (
     is_loopback_host,
 )
 from runtime.api_v1_ext import enqueue_speak
-from runtime.session_service import set_avatar_with_recovery
+from runtime.session_service import cancel_session_speak_queue, set_avatar_with_recovery
 
 MCP_PROTOCOL_VERSION = "2024-11-05"
 
@@ -235,10 +235,7 @@ async def handle_mcp_jsonrpc(state: Any, body: dict[str, Any]) -> dict[str, Any]
         await state.release_model_instance(leased_llm)
     if rec.active_task is not None and not rec.active_task.done():
         rec.active_task.cancel()
-    if rec.speak_worker_task is not None and not rec.speak_worker_task.done():
-        rec.speak_worker_task.cancel()
-    if getattr(rec, "speak_queue", None) is not None:
-        rec.speak_queue.clear()
+    await cancel_session_speak_queue(rec)
     return _jsonrpc_ok(
         req_id,
         _tool_result({"ok": True, "session_id": rec.session_id, "avatar_id": rec.lipsync.current_avatar_id}, is_error=False),

@@ -214,6 +214,9 @@ body.ta-mode-kiosk .prompt-card-grid {
 }
 body.ta-mode-kiosk .prompt-card,
 .ta-kiosk-prompt-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
   min-height: 76px;
   border-radius: 14px;
   padding: 16px 18px;

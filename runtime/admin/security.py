@@ -19,6 +19,8 @@ ADMIN_TOKEN_COOKIE_NAME = "talkalive_admin_token"
 ADMIN_TOKEN_HEADER_NAME = "X-Admin-Token"
 DEVICE_TOKEN_COOKIE_NAME = "talkalive_device_token"
 SESSION_TOKEN_HEADER_NAME = "X-Session-Token"
+EMBED_ORIGIN_HEADER_NAME = "X-TalkAlive-Embed-Origin"
+SURFACE_HEADER_NAME = "X-TalkAlive-Surface"
 
 _LOOPBACK_NAMES = {"localhost", "testclient"}
 _STRICT_ORIGIN_RE = re.compile(r"^https?://[^/\*\s\?#]+(?::\d{1,5})?$", re.IGNORECASE)
@@ -106,6 +108,73 @@ def is_origin_in_allowlist(origin_header: str | None, allowed_origins: list[str]
         return False
     allowed_set = {o for o in (normalize_origin(x) for x in allowed_origins) if o}
     return norm in allowed_set
+
+
+def is_origin_allowed_for_embed(
+    headers: Mapping[str, str],
+    allowed_origins: list[str],
+    *,
+    query_parent_origin: str | None = None,
+    allow_same_origin_get_without_origin: bool = False,
+) -> bool:
+    """Validate Origin against allowed_origins with TalkAlive same-origin iframe synergy.
+
+    Security contract:
+    1. If allowed_origins is empty, allow.
+    2. Direct cross-origin API calls: Origin must be present, non-'null', and in allowed_origins.
+    3. Cross-site <talkalive-stage> iframe (served from TalkAlive's own origin with CSP frame-ancestors):
+       browser sends Origin == TalkAlive Host (or omits Origin on same-origin GET) alongside
+       X-TalkAlive-Embed-Origin (or WS ?parent_origin=). Allowed ONLY when:
+       - embed_origin is strictly in allowed_origins, AND
+       - Origin is strictly same-origin with Host (or for same-origin GET without Origin, Referer/Sec-Fetch-Site proves same-origin embed iframe).
+    """
+    if not allowed_origins:
+        return True
+
+    origin_hdr = str(headers.get("origin") or headers.get("Origin") or "").strip()
+    if origin_hdr:
+        if origin_hdr.lower() == "null":
+            return False
+        if is_origin_in_allowlist(origin_hdr, allowed_origins):
+            return True
+        host_hdr = str(headers.get("host") or headers.get("Host") or "").strip()
+        embed_origin = str(
+            headers.get(EMBED_ORIGIN_HEADER_NAME)
+            or headers.get(EMBED_ORIGIN_HEADER_NAME.lower())
+            or query_parent_origin
+            or ""
+        ).strip()
+        if (
+            embed_origin
+            and is_same_origin(origin_hdr, None, host_hdr)
+            and is_origin_in_allowlist(embed_origin, allowed_origins)
+        ):
+            referer_hdr = str(headers.get("referer") or headers.get("Referer") or "").strip()
+            if referer_hdr and not is_same_origin(None, referer_hdr, host_hdr):
+                return False
+            return True
+        return False
+
+    # Missing Origin header: strictly rejected for all mutating/WS calls;
+    # for same-origin GET (browsers omit Origin on same-origin GET), require both same-origin iframe proof AND allowlisted embed origin.
+    if not allow_same_origin_get_without_origin:
+        return False
+    host_hdr = str(headers.get("host") or headers.get("Host") or "").strip()
+    embed_origin = str(
+        headers.get(EMBED_ORIGIN_HEADER_NAME)
+        or headers.get(EMBED_ORIGIN_HEADER_NAME.lower())
+        or query_parent_origin
+        or ""
+    ).strip()
+    if not embed_origin or not is_origin_in_allowlist(embed_origin, allowed_origins):
+        return False
+    referer_hdr = str(headers.get("referer") or headers.get("Referer") or "").strip()
+    sec_fetch_site = str(headers.get("sec-fetch-site") or headers.get("Sec-Fetch-Site") or "").strip().lower()
+    if referer_hdr and is_same_origin(None, referer_hdr, host_hdr) and "embed=1" in referer_hdr:
+        return True
+    if sec_fetch_site == "same-origin":
+        return True
+    return False
 
 
 def is_cross_origin_header_present(origin_header: str | None, host_header: str | None) -> bool:

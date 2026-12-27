@@ -84,6 +84,21 @@ class SessionRecord:
         self.last_active_at = utc_iso_now()
 
 
+async def cancel_session_speak_queue(rec: SessionRecord) -> int:
+    """Clear pending /speak queue items and cancel any running speak worker task."""
+    cleared = 0
+    q = getattr(rec, "speak_queue", None)
+    if q is not None:
+        cleared = len(q)
+        q.clear()
+    task = getattr(rec, "speak_worker_task", None)
+    if task is not None and not task.done():
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    rec.speak_worker_task = None
+    return cleared
+
+
 async def close_session(state: Any, session_id: str) -> bool:
     rec = state.sessions.pop(session_id, None)
     if rec is None:
@@ -98,10 +113,7 @@ async def close_session(state: Any, session_id: str) -> bool:
             logger.debug("close_session barge_in ignored for %s: %s", session_id, exc)
     if rec.active_task is not None and not rec.active_task.done():
         rec.active_task.cancel()
-    if rec.speak_worker_task is not None and not rec.speak_worker_task.done():
-        rec.speak_worker_task.cancel()
-    if getattr(rec, "speak_queue", None) is not None:
-        rec.speak_queue.clear()
+    await cancel_session_speak_queue(rec)
     if rec.session_token_hash and isinstance(getattr(state, "session_tokens", None), dict):
         tok_rec = state.session_tokens.get(rec.session_token_hash)
         if tok_rec is not None and getattr(tok_rec, "active_session_id", None) == session_id:
@@ -152,6 +164,7 @@ async def reset_session_context(
     if active_task is not None and not active_task.done():
         active_task.cancel()
         await asyncio.gather(active_task, return_exceptions=True)
+    await cancel_session_speak_queue(rec)
     rec.active_turn_id = None
     rec.active_pipe = None
     rec.history.clear()

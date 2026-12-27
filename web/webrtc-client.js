@@ -75,6 +75,7 @@ export class TalkAliveMediaClient {
 
     this.mode = 'mock';
     this.forceTransparent = false;
+    this._authHeadersProvider = null;
     this.currentAvatarId = this.getIdleAvatarId();
     this.pendingAvatarId = null;
     this._lastSpeakingAvatarId = null;
@@ -1068,9 +1069,11 @@ export class TalkAliveMediaClient {
       if (opts.voice) payload.voice = String(opts.voice);
     }
     try {
+      const extraHeaders = (opts && typeof opts.headers === 'object' && opts.headers) ? opts.headers : {};
       const resp = await fetch('/api/v1/tts/preview', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        headers: this._buildAuthHeaders({ 'Content-Type': 'application/json', ...extraHeaders }),
         body: JSON.stringify(payload),
       });
       if (token !== this._ttsToken) return false;
@@ -1499,6 +1502,15 @@ export class TalkAliveMediaClient {
       }
     };
     this.rafId = requestAnimationFrame(step);
+  }
+
+  setAuthHeadersProvider(fn) {
+    this._authHeadersProvider = typeof fn === 'function' ? fn : null;
+  }
+
+  _buildAuthHeaders(extra = {}) {
+    const provided = this._authHeadersProvider ? (this._authHeadersProvider() || {}) : {};
+    return { ...provided, ...extra };
   }
 
   setForceTransparent(enabled) {

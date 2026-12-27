@@ -17,10 +17,11 @@ from runtime.admin.security import (
     ADMIN_TOKEN_COOKIE_NAME,
     DEVICE_TOKEN_COOKIE_NAME,
     SESSION_TOKEN_HEADER_NAME,
+    SURFACE_HEADER_NAME,
     api_error,
     constant_time_equals,
     extract_admin_token,
-    is_origin_in_allowlist,
+    is_origin_allowed_for_embed,
     is_same_origin,
     sha256_hex,
 )
@@ -266,12 +267,23 @@ def authenticate_client_credentials(
     allow_query_device_token: bool = False,
     allow_query_session_token: bool = False,
     body_session_token: str | None = None,
+    request_method: str = "",
 ) -> dict[str, Any] | None:
     """Resolve admin token, active tast_* session token, or active tad_* device token (Header or HttpOnly Cookie).
 
     NOTE: `?device_token=` query parameter is intentionally disabled (security red line: never leak tad_* in URL query).
+    Surface isolation: a lingering Kiosk HttpOnly Cookie (`talkalive_device_token`) is ignored when the caller
+    explicitly declares a non-Kiosk surface (`X-TalkAlive-Surface: embed|obs|standard`), preventing cross-role hijack.
     """
     del allow_query_device_token  # Disabled by v1.1 security red line
+
+    surface_hdr = str(
+        headers.get(SURFACE_HEADER_NAME)
+        or headers.get(SURFACE_HEADER_NAME.lower())
+        or (query_params.get("surface") if query_params is not None else "")
+        or ""
+    ).strip().lower()
+    is_non_kiosk_surface = surface_hdr in {"embed", "obs", "standard"}
 
     supplied_admin, _from_query = extract_admin_token(headers, cookies, query_params)
     if state.auth_mode == "token" and constant_time_equals(supplied_admin, state.admin_token):
@@ -312,8 +324,13 @@ def authenticate_client_credentials(
         explicit_st_presented = True
         st_rec = _resolve_session_token_record(state, cand)
         if st_rec is not None:
-            origin_hdr = headers.get("origin") or headers.get("Origin")
-            origin_ok = is_origin_in_allowlist(origin_hdr, list(st_rec.allowed_origins or []))
+            q_parent = str(query_params.get("parent_origin") or "").strip() if query_params is not None else ""
+            origin_ok = is_origin_allowed_for_embed(
+                headers,
+                list(st_rec.allowed_origins or []),
+                query_parent_origin=q_parent or None,
+                allow_same_origin_get_without_origin=(request_method.upper() == "GET"),
+            )
             return {
                 "kind": "session_token",
                 "auth_mode": state.auth_mode,
@@ -331,16 +348,17 @@ def authenticate_client_credentials(
     if explicit_st_presented:
         return None
 
-    # 2. Check active tad_* device token (Header or HttpOnly Cookie — NEVER URL query)
+    # 2. Check active tad_* device token (Header always honored; HttpOnly Cookie isolated from non-Kiosk surfaces)
     dev_candidates: list[str] = []
     if bearer.startswith("tad_"):
         dev_candidates.append(bearer)
     dev_header = str(headers.get("X-Device-Token") or headers.get("x-device-token") or "").strip()
     if dev_header:
         dev_candidates.append(dev_header)
-    dev_cookie = str(cookies.get(DEVICE_TOKEN_COOKIE_NAME) or "").strip()
-    if dev_cookie:
-        dev_candidates.append(dev_cookie)
+    if not is_non_kiosk_surface:
+        dev_cookie = str(cookies.get(DEVICE_TOKEN_COOKIE_NAME) or "").strip()
+        if dev_cookie:
+            dev_candidates.append(dev_cookie)
 
     seen_dev: set[str] = set()
     for cand in dev_candidates:
@@ -395,6 +413,7 @@ def check_client_access(
         allow_query_device_token=False,
         allow_query_session_token=False,
         body_session_token=body_session_token,
+        request_method=request.method,
     )
     if principal is None:
         return None, api_error(

@@ -7757,7 +7757,9 @@ table.plp-table td:last-child { padding-right: 4px; }
   line-height: 1.55;
   color: var(--ta-heading);
   overflow-x: auto;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 .ta-embed-copy-row {
   margin-top: 10px;

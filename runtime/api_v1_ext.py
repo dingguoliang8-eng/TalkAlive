@@ -28,7 +28,7 @@ from runtime.contracts import AgentRequest
 from runtime.emotions import EmotionTextFilter
 from runtime.pipeline import _TurnAudioDelivery, sanitize_text_for_tts
 from runtime.providers.lipsync.mock import MockLipSyncSession
-from runtime.session_service import SessionRecord, get_session_or_404
+from runtime.session_service import SessionRecord, cancel_session_speak_queue, get_session_or_404
 from runtime.ws_handler import normalize_lang, serialize_event
 
 logger = logging.getLogger(__name__)
@@ -314,11 +314,7 @@ async def enqueue_speak(
         return None, resp
 
     if interrupt:
-        q.clear()
-        if rec.speak_worker_task is not None and not rec.speak_worker_task.done():
-            rec.speak_worker_task.cancel()
-            await asyncio.gather(rec.speak_worker_task, return_exceptions=True)
-            rec.speak_worker_task = None
+        await cancel_session_speak_queue(rec)
         if rec.active_task is not None and not rec.active_task.done():
             rec.active_task.cancel()
             await asyncio.gather(rec.active_task, return_exceptions=True)

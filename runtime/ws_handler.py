@@ -15,11 +15,16 @@ from runtime.admin.routers.deps import authenticate_client_credentials
 from runtime.admin.security import (
     constant_time_equals,
     extract_admin_token,
-    is_origin_in_allowlist,
+    is_origin_allowed_for_embed,
     is_same_origin,
 )
 from runtime.contracts import AgentEvent, AgentRequest
-from runtime.session_service import SessionRecord, reset_session_context, set_avatar_with_recovery
+from runtime.session_service import (
+    SessionRecord,
+    cancel_session_speak_queue,
+    reset_session_context,
+    set_avatar_with_recovery,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -242,7 +247,12 @@ async def handle_ws_chat(websocket: WebSocket, session_id: str, state: Any) -> N
             await websocket.close(code=4403, reason="Session forbidden")
             return
         if rec.allowed_origins and principal.get("kind") != "admin":
-            if not is_origin_in_allowlist(websocket.headers.get("origin"), rec.allowed_origins):
+            if not is_origin_allowed_for_embed(
+                websocket.headers,
+                rec.allowed_origins,
+                query_parent_origin=str(websocket.query_params.get("parent_origin") or "").strip() or None,
+                allow_same_origin_get_without_origin=False,
+            ):
                 await websocket.close(code=4403, reason="ORIGIN_NOT_ALLOWED")
                 return
         query_role_id = str(websocket.query_params.get("role_id") or "").strip() or None
@@ -389,6 +399,7 @@ async def handle_ws_chat(websocket: WebSocket, session_id: str, state: Any) -> N
                 )
             elif msg_type == "interrupt":
                 target_turn = msg.get("turn_id") or rec.active_turn_id
+                await cancel_session_speak_queue(rec)
                 leased_llm = None
                 if rec.active_pipe is not None:
                     target_pipe = rec.active_pipe

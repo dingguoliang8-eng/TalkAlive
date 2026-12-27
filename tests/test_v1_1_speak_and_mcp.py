@@ -171,6 +171,37 @@ def test_speak_queue_backpressure_and_interrupt(tmp_path: Path) -> None:
         assert inter.status_code == 202
 
 
+def test_p1_rest_and_ws_interrupt_clear_speak_queue_and_worker(tmp_path: Path) -> None:
+    app = create_app(_make_cfg(tmp_path))
+    with TestClient(app) as client:
+        state = app.state.runtime
+        sid = client.post("/api/v1/session", json={"backend": "mock"}).json()["session_id"]
+        rec = state.sessions[sid]
+        from runtime.api_v1_ext import ensure_session_speak_queue
+
+        # 1. REST POST /api/v1/session/{id}/interrupt MUST clear pending speak_queue
+        q = ensure_session_speak_queue(rec)
+        q.append({"turn_id": "t1", "text": "queued 1", "mode": "echo", "emo": "explain", "lang": "zh"})
+        q.append({"turn_id": "t2", "text": "queued 2", "mode": "echo", "emo": "explain", "lang": "zh"})
+        assert len(q) == 2
+
+        r_int = client.post(f"/api/v1/session/{sid}/interrupt")
+        assert r_int.status_code == 200
+        assert len(q) == 0
+        assert rec.speak_worker_task is None
+
+        # 2. WS {"type": "interrupt"} MUST also clear pending speak_queue
+        with client.websocket_connect(f"/ws/chat/{sid}") as ws:
+            q.append({"turn_id": "t3", "text": "queued 3", "mode": "echo", "emo": "explain", "lang": "zh"})
+            q.append({"turn_id": "t4", "text": "queued 4", "mode": "echo", "emo": "explain", "lang": "zh"})
+            assert len(q) == 2
+            ws.send_json({"type": "interrupt"})
+            ev = ws.receive_json()
+            assert ev["kind"] == "interrupted"
+            assert len(q) == 0
+            assert rec.speak_worker_task is None
+
+
 def test_mcp_http_disabled_by_default_and_3_tools_with_origin_guard(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

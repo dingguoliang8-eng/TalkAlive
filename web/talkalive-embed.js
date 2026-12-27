@@ -440,6 +440,8 @@ class TalkAliveStageElement extends BaseHTMLElement {
     this._speaking = false;
     this._errorMessage = '';
     this._iframeReady = false;
+    this._dynamicTitle = '';
+    this._dynamicAvatar = '';
     this._onWindowMessage = (ev) => this._handleMessage(ev);
     if (typeof this.attachShadow === 'function') {
       this._shadow = this.attachShadow({ mode: 'open' });
@@ -528,10 +530,24 @@ class TalkAliveStageElement extends BaseHTMLElement {
     const type = String(ev.data.type || '');
     const payload = ev.data.payload || {};
 
-    if (type === 'talkalive:ready') {
+    if (type === 'talkalive:bridge_ready' || type === 'talkalive:token_required') {
+      if (this._token) {
+        this._postToIframe('set_token', { token: this._token });
+      }
+    } else if (type === 'talkalive:ready') {
       this._iframeReady = true;
       this._status = 'online';
       this._errorMessage = '';
+      if (payload.roleName && !this.getAttribute('title')) {
+        this._dynamicTitle = String(payload.roleName).trim();
+        this._syncDynamicHeader();
+      }
+      if (payload.avatarPoster && !this.getAttribute('avatar')) {
+        const srv = this._serverOrigin();
+        const rawPoster = String(payload.avatarPoster).trim();
+        this._dynamicAvatar = rawPoster.startsWith('http') ? rawPoster : (srv && rawPoster.startsWith('/') ? `${srv}${rawPoster}` : rawPoster);
+        this._syncDynamicHeader();
+      }
       if (this._token) {
         this._postToIframe('set_token', { token: this._token });
       }
@@ -567,6 +583,19 @@ class TalkAliveStageElement extends BaseHTMLElement {
     }
   }
 
+  _syncDynamicHeader() {
+    const titleEl = this._shadow?.querySelector('.ta-embed-header-title');
+    if (titleEl && this._dynamicTitle && !this.getAttribute('title')) {
+      titleEl.textContent = this._dynamicTitle;
+    }
+    if (this._dynamicAvatar && !this.getAttribute('avatar')) {
+      const hdrImg = this._shadow?.querySelector('.ta-embed-header-avatar');
+      if (hdrImg) hdrImg.src = this._dynamicAvatar;
+      const fabImg = this._shadow?.querySelector('.ta-embed-fab-avatar');
+      if (fabImg) fabImg.src = this._dynamicAvatar;
+    }
+  }
+
   _syncErrorView() {
     const errBox = this._shadow?.querySelector('.ta-embed-error-view');
     const errMsg = this._shadow?.querySelector('.ta-embed-error-msg');
@@ -585,10 +614,10 @@ class TalkAliveStageElement extends BaseHTMLElement {
     const en = lang === 'en';
     const posLeft = (this.getAttribute('position') || 'bottom-right') === 'bottom-left';
     const theme = (this.getAttribute('theme') || 'light') === 'dark' ? 'dark' : 'light';
-    const title = this.getAttribute('title') || (en ? 'TalkAlive Assistant' : '官网导购客服');
+    const title = this.getAttribute('title') || this._dynamicTitle || (en ? 'TalkAlive' : 'TalkAlive 助手');
     const bubble = this.getAttribute('bubble') || (en ? 'Ask Assistant' : '问问 AI 助手');
     const server = this.getAttribute('server') || (typeof window !== 'undefined' ? window.location?.origin : '');
-    const avatarSrc = this.getAttribute('avatar') || (server ? `${server.replace(/\/+$/, '')}/admin/posters/demo_idle.jpg` : '');
+    const avatarSrc = this.getAttribute('avatar') || this._dynamicAvatar || (server ? `${server.replace(/\/+$/, '')}/admin/posters/demo_idle.jpg` : '');
     const iframeUrl = buildEmbedIframeUrl({
       server,
       role: this.getAttribute('role') || '',
@@ -665,6 +694,12 @@ class TalkAliveStageElement extends BaseHTMLElement {
     this._shadow.querySelector('[data-action="retry"]')?.addEventListener('click', () => {
       this._errorMessage = '';
       this._render();
+    });
+    const iframeEl = this._shadow.querySelector('.ta-embed-iframe');
+    iframeEl?.addEventListener('load', () => {
+      if (this._token) {
+        this._postToIframe('set_token', { token: this._token });
+      }
     });
   }
 }
