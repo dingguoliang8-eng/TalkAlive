@@ -1,0 +1,70 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "TalkAlive Digital Human Speak & Control Plugin",
+    "version": "1.1.0",
+    "description": "Drive a TalkAlive digital human session via REST /speak, /avatar, and /interrupt."
+  },
+  "servers": [
+    {
+      "url": "https://your-talkalive-host.example.com"
+    }
+  ],
+  "paths": {
+    "/api/v1/session/{session_id}/speak": {
+      "post": {
+        "operationId": "talkalive_speak",
+        "summary": "Make the digital human speak text (echo or chat)",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["text"],
+                "properties": {
+                  "text": { "type": "string", "minLength": 1, "maxLength": 2000 },
+                  "mode": { "type": "string", "enum": ["echo", "chat"], "default": "echo" },
+                  "emo": { "type": "string", "description": "Optional emotion name (welcome, explain, nod, happy, thinking)" },
+                  "interrupt": { "type": "boolean", "default": false },
+                  "priority": { "type": "string", "enum": ["normal", "high"], "default": "normal" },
+                  "lang": { "type": "string", "enum": ["zh", "en"], "default": "zh" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": { "description": "Speak request accepted and queued" },
+          "403": { "description": "Speak injection forbidden for this session" },
+          "429": { "description": "Speak queue full" }
+        }
+      }
+    },
+    "/api/v1/session/{session_id}/interrupt": {
+      "post": {
+        "operationId": "talkalive_interrupt",
+        "summary": "Interrupt active speech and return avatar to idle",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": { "description": "Interrupted" }
+        }
+      }
+    }
+  }
+}

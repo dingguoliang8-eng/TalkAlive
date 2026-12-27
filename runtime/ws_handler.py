@@ -15,10 +15,17 @@ from runtime.admin.routers.deps import authenticate_client_credentials
 from runtime.admin.security import (
     constant_time_equals,
     extract_admin_token,
+    is_origin_allowed_for_embed,
+    is_origin_in_allowlist,
     is_same_origin,
 )
 from runtime.contracts import AgentEvent, AgentRequest
-from runtime.session_service import SessionRecord, reset_session_context, set_avatar_with_recovery
+from runtime.session_service import (
+    SessionRecord,
+    cancel_session_speak_queue,
+    reset_session_context,
+    set_avatar_with_recovery,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -205,15 +212,24 @@ async def handle_ws_chat(websocket: WebSocket, session_id: str, state: Any) -> N
         websocket.cookies,
         websocket.query_params,
         state,
-        allow_query_device_token=True,
+        allow_query_device_token=False,
+        allow_query_session_token=True,
+        require_embed_referer=False,
     )
-    if state.auth_mode == "token" and principal is None:
+    if principal is None:
         await websocket.close(code=4401, reason="Authentication required")
         return
 
     rec = state.sessions.get(session_id)
     if rec is None:
-        if state.auth_mode == "token":
+        if principal.get("kind") == "session_token":
+            # Browser WS upgrades may omit Referer only when attaching to an established HTTP session.
+            # Without an existing session, reject non-allowlisted / same-origin synergy handshakes.
+            allowed_list = list(principal.get("allowed_origins") or [])
+            if allowed_list and not is_origin_in_allowlist(websocket.headers.get("origin"), allowed_list):
+                await websocket.close(code=4403, reason="ORIGIN_NOT_ALLOWED")
+                return
+        if state.auth_mode == "token" or principal.get("kind") in {"session_token", "device"}:
             await websocket.close(code=4404, reason="Session not found")
             return
         await state.reap_idle_sessions()
@@ -229,14 +245,38 @@ async def handle_ws_chat(websocket: WebSocket, session_id: str, state: Any) -> N
         state.sessions[session_id] = rec
     else:
         if (
-            state.auth_mode == "token"
-            and principal is not None
+            (state.auth_mode == "token" or rec.owner_kind == "session_token")
             and principal.get("kind") != "admin"
             and rec.owner_token_hash
             and not constant_time_equals(principal.get("token_hash"), rec.owner_token_hash)
         ):
             await websocket.close(code=4403, reason="Session forbidden")
             return
+        if principal.get("kind") == "session_token":
+            if (
+                rec.owner_kind != "session_token"
+                or rec.locked_role_id != principal.get("locked_role_id")
+                or list(rec.allowed_origins or []) != list(principal.get("allowed_origins") or [])
+            ):
+                await websocket.close(code=4403, reason="Session forbidden")
+                return
+            if not principal.get("origin_allowed", True):
+                await websocket.close(code=4403, reason="ORIGIN_NOT_ALLOWED")
+                return
+        if rec.allowed_origins and principal.get("kind") != "admin":
+            role_row = state.store.get_role(rec.locked_role_id) if rec.locked_role_id else None
+            role_allowed_origins = list(role_row.get("allowed_origins") or []) if role_row else []
+            if not is_origin_allowed_for_embed(
+                websocket.headers,
+                list(rec.allowed_origins),
+                query_parent_origin=str(websocket.query_params.get("parent_origin") or "").strip() or None,
+                allow_same_origin_get_without_origin=False,
+                expected_role_id=rec.locked_role_id,
+                role_allowed_origins=role_allowed_origins,
+                require_embed_referer=False,
+            ):
+                await websocket.close(code=4403, reason="ORIGIN_NOT_ALLOWED")
+                return
         query_role_id = str(websocket.query_params.get("role_id") or "").strip() or None
         if (
             query_role_id is not None
@@ -381,6 +421,7 @@ async def handle_ws_chat(websocket: WebSocket, session_id: str, state: Any) -> N
                 )
             elif msg_type == "interrupt":
                 target_turn = msg.get("turn_id") or rec.active_turn_id
+                await cancel_session_speak_queue(rec)
                 leased_llm = None
                 if rec.active_pipe is not None:
                     target_pipe = rec.active_pipe
@@ -426,6 +467,15 @@ async def handle_ws_chat(websocket: WebSocket, session_id: str, state: Any) -> N
                         }
                     )
             elif msg_type == "config":
+                if effective_locked_role:
+                    await _send(
+                        {
+                            "kind": "error",
+                            "text": "Runtime config update is forbidden for locked embed/device sessions.",
+                            "metadata": {"code": "CONFIG_FORBIDDEN"},
+                        }
+                    )
+                    continue
                 if state.auth_mode == "token":
                     ws_token, _from_query = extract_admin_token(
                         websocket.headers,

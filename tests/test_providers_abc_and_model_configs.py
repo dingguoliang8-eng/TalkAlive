@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from runtime.config import load_config
 from runtime.db.migrations_runner import apply_migrations
+from runtime.db.schema import SCHEMA_VERSION
 from runtime.db.store import StudioStore
 from runtime.providers.asr.base import BaseASRProvider
 from runtime.providers.asr.off import OffASRProvider
@@ -186,9 +187,9 @@ def test_sqlite_migrations_create_backup_for_existing_v1_db(tmp_path: Path):
     try:
         assert store.last_migration_backup is not None
         assert store.last_migration_backup.exists()
-        assert store.get_setting("schema_version") == 5
+        assert store.get_setting("schema_version") == SCHEMA_VERSION
         migs = store.list_migrations()
-        assert [m["version"] for m in migs] == [1, 2, 3, 4, 5]
+        assert [m["version"] for m in migs] == list(range(1, SCHEMA_VERSION + 1))
     finally:
         store.close()
 
@@ -296,7 +297,7 @@ def test_model_configs_crud_memory_secret_and_role_bindings(tmp_path: Path, monk
         # Verify migrations endpoint
         mig_resp = client.get("/api/v1/admin/migrations")
         assert mig_resp.status_code == 200
-        assert [m["version"] for m in mig_resp.json()["migrations"]] == [1, 2, 3, 4, 5]
+        assert [m["version"] for m in mig_resp.json()["migrations"]] == list(range(1, SCHEMA_VERSION + 1))
 
         # SSRF metadata URL rejected on test-draft
         ssrf_draft = client.post(

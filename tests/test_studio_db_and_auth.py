@@ -19,6 +19,7 @@ from runtime.admin.security import (
     sha256_hex,
     validate_listen_host_security,
 )
+from runtime.db.schema import SCHEMA_VERSION
 from runtime.db.store import StudioStore, validate_rel_storage_dir, validate_safe_filename
 
 
@@ -141,8 +142,8 @@ def test_store_removes_admin_methods_and_keeps_legacy_db_compatible(tmp_path: Pa
         mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
         assert str(mode).lower() == "wal"
 
-    assert store.get_setting("schema_version") == 5
-    assert [m["version"] for m in store.list_migrations()] == [1, 2, 3, 4, 5]
+    assert store.get_setting("schema_version") == SCHEMA_VERSION
+    assert [m["version"] for m in store.list_migrations()] == list(range(1, SCHEMA_VERSION + 1))
 
     # Legacy DB with pre-existing admins/sessions data re-initializes cleanly without checksum failure
     with sqlite3.connect(db_path) as conn:
@@ -156,7 +157,7 @@ def test_store_removes_admin_methods_and_keeps_legacy_db_compatible(tmp_path: Pa
     reopened = StudioStore(db_path)
     reopened.initialize()
     try:
-        assert [m["version"] for m in reopened.list_migrations()] == [1, 2, 3, 4, 5]
+        assert [m["version"] for m in reopened.list_migrations()] == list(range(1, SCHEMA_VERSION + 1))
         assert len(reopened.list_avatars()) >= 1
         assert any(v["provider_voice"] == "zh-CN-XiaoxiaoNeural" for v in reopened.list_voices())
         roles = reopened.list_roles()
