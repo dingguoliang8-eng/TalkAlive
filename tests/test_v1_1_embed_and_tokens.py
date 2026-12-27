@@ -490,6 +490,8 @@ def test_p0_embed_origin_bypass_paths_a_b_c_and_missing_referer_blocked(tmp_path
             "http://testserver/?embed=1&role=nonexistent_role&parent_origin=https%3A%2F%2Fcustomer.example.com",
             f"http://testserver/?embed=1&role={role_b['id']}&parent_origin=https%3A%2F%2Fcustomer.example.com",
             "http://testserver/?embed=1&parent_origin=https%3A%2F%2Fcustomer.example.com",
+            f"http://testserver/?embed=1&embed=0&role={role_a['id']}&parent_origin=https%3A%2F%2Fcustomer.example.com",
+            f"http://testserver/?embed=0&embed=1&role={role_a['id']}&parent_origin=https%3A%2F%2Fcustomer.example.com",
         ):
             hdr = {
                 "Authorization": f"Bearer {tast_a}",

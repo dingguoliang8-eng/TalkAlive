@@ -127,7 +127,7 @@ def _referer_matches_embed_iframe(
     if any(v in {"1", "true"} for v in kiosk_vals):
         return False
     embed_vals = [v.strip().lower() for v in (qs.get("embed") or [])]
-    if not any(v in {"1", "true"} for v in embed_vals):
+    if not embed_vals or any(v not in {"1", "true"} for v in embed_vals):
         return False
     if expected_role_id is not None:
         role_vals = [v.strip() for v in (qs.get("role") or []) if v.strip()]
