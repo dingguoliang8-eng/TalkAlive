@@ -8,6 +8,7 @@
 
 import { EmotionController, EmotionTextFilter } from './emotion-controller.js?v=43';
 import { TalkAliveMediaClient } from './webrtc-client.js?v=43';
+import { formatIceDiagnosticCopy, formatWeakNetworkText } from './ice-diagnostics.js';
 import { ChromaKeyCompositor } from './chroma-key.js?v=43';
 import {
   BackgroundCarouselController,
@@ -266,6 +267,16 @@ const els = {
   nameplateEmoDot: document.getElementById('nameplateEmoDot'),
   stageReconnectPill: document.getElementById('stageReconnectPill'),
   stageReconnectText: document.getElementById('stageReconnectText'),
+  stageWeakNetBanner: document.getElementById('stageWeakNetBanner'),
+  stageWeakNetText: document.getElementById('stageWeakNetText'),
+  stageIceDiagCard: document.getElementById('stageIceDiagCard'),
+  stageIceDiagCode: document.getElementById('stageIceDiagCode'),
+  stageIceDiagTitle: document.getElementById('stageIceDiagTitle'),
+  stageIceDiagSummary: document.getElementById('stageIceDiagSummary'),
+  stageIceDiagHint: document.getElementById('stageIceDiagHint'),
+  stageIceResumeBtn: document.getElementById('stageIceResumeBtn'),
+  stageIceFallbackBtn: document.getElementById('stageIceFallbackBtn'),
+  stageIceDismissBtn: document.getElementById('stageIceDismissBtn'),
   chatPanel: document.getElementById('chatPanel'),
   chatTopBar: document.getElementById('chatTopBar'),
   chatTopRole: document.getElementById('chatTopRole'),
@@ -342,6 +353,39 @@ let showcaseToken = 0;
 let showcaseTimer = null;
 let isShowcasePlaying = false;
 let showcaseMutedNotified = false;
+let activeIceDiag = null;
+let activeWeakNetState = null;
+
+function renderIceDiagnosticCard(diag) {
+  activeIceDiag = diag || null;
+  if (!els.stageIceDiagCard) return;
+  if (!activeIceDiag) {
+    els.stageIceDiagCard.classList.add('hidden');
+    return;
+  }
+  const copy = formatIceDiagnosticCopy(activeIceDiag, currentLang);
+  if (!copy) return;
+  if (els.stageIceDiagCode) els.stageIceDiagCode.textContent = copy.code;
+  if (els.stageIceDiagTitle) els.stageIceDiagTitle.textContent = copy.title;
+  if (els.stageIceDiagSummary) els.stageIceDiagSummary.textContent = copy.summary;
+  if (els.stageIceDiagHint) els.stageIceDiagHint.textContent = copy.actionHint;
+  if (els.stageIceResumeBtn) els.stageIceResumeBtn.textContent = copy.resumeLabel;
+  if (els.stageIceFallbackBtn) els.stageIceFallbackBtn.textContent = copy.fallbackLabel;
+  els.stageIceDiagCard.classList.remove('hidden');
+}
+
+function renderWeakNetBanner(state) {
+  activeWeakNetState = state?.active ? state : null;
+  if (!els.stageWeakNetBanner) return;
+  if (!activeWeakNetState) {
+    els.stageWeakNetBanner.classList.add('hidden');
+    return;
+  }
+  if (els.stageWeakNetText) {
+    els.stageWeakNetText.textContent = formatWeakNetworkText(activeWeakNetState, currentLang);
+  }
+  els.stageWeakNetBanner.classList.remove('hidden');
+}
 
 function isZeroBakeAvatar(manifestOrKey) {
   const m = typeof manifestOrKey === 'string' ? demoAvatars?.[manifestOrKey] : manifestOrKey;
@@ -518,6 +562,8 @@ function applyLanguage(lang) {
   if (els.noKeyText) els.noKeyText.textContent = dict.noKeyText;
   if (els.noKeyAdminLink) els.noKeyAdminLink.textContent = dict.noKeyAdminLink;
   if (els.modeReadyText) els.modeReadyText.textContent = dict.modeReadyText;
+  if (activeIceDiag) renderIceDiagnosticCard(activeIceDiag);
+  if (activeWeakNetState) renderWeakNetBanner(activeWeakNetState);
   if (els.rehearsalBannerBtn) els.rehearsalBannerBtn.textContent = dict.rehearsalBannerBtn;
   syncQuickPromptCards();
   if (els.asrToastText) els.asrToastText.textContent = dict.asrToastText;
@@ -1711,6 +1757,7 @@ async function createFreshBackendSession(backendName) {
   }
   const sess = await sessResp.json();
   sessionId = sess.session_id;
+  media?.setIceServers?.(sess.ice_servers);
   return sess;
 }
 
@@ -2390,6 +2437,13 @@ async function bootstrap() {
     disconnectedGraceMs: WEBRTC_DISCONNECTED_GRACE_MS,
     onWebRTCStateChange: (ev) => {
       keepalive?.handleWebRTCStateEvent(ev);
+      if (ev?.state === 'connected') renderIceDiagnosticCard(null);
+    },
+    onIceDiagnostic: (diag) => {
+      renderIceDiagnosticCard(diag);
+    },
+    onWeakNetwork: (weak) => {
+      renderWeakNetBanner(weak);
     },
     onSpeakingEnded: () => {
       setGenerating(false);
@@ -2413,6 +2467,8 @@ async function bootstrap() {
   });
   const sess = await sessResp.json();
   sessionId = sess.session_id;
+  // Prefer the session-scoped ICE list: anonymous /status only exposes STUN in public token mode.
+  media.setIceServers(sess.ice_servers);
 
   mountController(initialProfile);
   media.setMockAvatar(initialProfile.idle_avatar_id);
@@ -2478,6 +2534,31 @@ els.runtimeModeTopBadge?.addEventListener('click', (e) => {
 
 els.stageReconnectPill?.addEventListener('click', (e) => {
   e.stopPropagation();
+  void triggerManualWebRTCReconnect();
+});
+
+els.stageIceDismissBtn?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  renderIceDiagnosticCard(null);
+});
+
+els.stageIceFallbackBtn?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  userForcedMock = true;
+  renderIceDiagnosticCard(null);
+  renderWeakNetBanner(null);
+  keepalive?.manualDisconnect({ reason: 'switch_mock', switchToMock: true });
+  updateRuntimeModeBadge();
+});
+
+els.stageIceResumeBtn?.addEventListener('click', async (e) => {
+  e.stopPropagation();
+  const diag = activeIceDiag;
+  renderIceDiagnosticCard(null);
+  if (diag?.canResumePlayback && media) {
+    await media.resumePlayback();
+    return;
+  }
   void triggerManualWebRTCReconnect();
 });
 

@@ -56,6 +56,10 @@ class SessionRecord:
     active_turn_id: str | None = None
     active_pipe: TurnPipeline | None = None
     role_id: str | None = None
+    locked_role_id: str | None = None
+    owner_kind: str = "anonymous"
+    owner_token_hash: str | None = None
+    device_id: str | None = None
     resolved_avatar: str | None = None
     active_ws: Any = None
     ws_epoch: int = 0

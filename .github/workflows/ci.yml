@@ -103,4 +103,4 @@ jobs:
           node-version: "22"
 
       - name: Run Node.js frontend contract tests
-        run: node --test tests/test_emotion_controller.mjs tests/test_stylized_3d_frontend.mjs tests/test_demo_catalog.mjs tests/test_voice_session.mjs tests/test_admin_ui.mjs tests/test_qa_frontend_boundaries.mjs
+        run: node --test tests/test_emotion_controller.mjs tests/test_stylized_3d_frontend.mjs tests/test_demo_catalog.mjs tests/test_voice_session.mjs tests/test_admin_ui.mjs tests/test_qa_frontend_boundaries.mjs tests/test_ice_diagnostics.mjs tests/test_greenscreen_bg_carousel.mjs

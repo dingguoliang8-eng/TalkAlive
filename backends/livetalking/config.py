@@ -87,8 +87,8 @@ def parse_args(argv=None):
     parser.add_argument(
         "--stun",
         type=str,
-        default="stun:stun.freeswitch.org:3478",
-        help="STUN server url (empty to disable)",
+        default="stun:stun.miwifi.com:3478,stun:stun.qq.com:3478,stun:stun.freeswitch.org:3478",
+        help="Comma-separated STUN server URL(s) (empty to disable; TURN via TURN_URLS/ICE_SERVERS_JSON)",
     )
     parser.add_argument(
         "--push_url",
