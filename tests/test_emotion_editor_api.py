@@ -11,7 +11,6 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from runtime.config import load_config
-from runtime.db.schema import SCHEMA_VERSION
 from runtime.db.store import StudioStore
 from runtime.emotions import (
     compile_emotion_profile,
@@ -65,8 +64,8 @@ def test_migrations_0003_and_0004_upgrade_from_v2_losslessly(tmp_path: Path) -> 
     store = StudioStore(db_path)
     store.initialize()
     try:
-        assert [m["version"] for m in store.list_migrations()] == list(range(1, SCHEMA_VERSION + 1))
-        assert store.get_setting("schema_version") == SCHEMA_VERSION
+        assert [m["version"] for m in store.list_migrations()] == [1, 2, 3, 4, 5]
+        assert store.get_setting("schema_version") == 5
         with sqlite3.connect(str(db_path)) as c:
             av_cols = {r[1] for r in c.execute("PRAGMA table_info('avatars')").fetchall()}
             role_cols = {r[1] for r in c.execute("PRAGMA table_info('roles')").fetchall()}

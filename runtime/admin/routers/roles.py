@@ -17,61 +17,17 @@ from runtime.admin.bake_scheduler import (
     fetch_worker_baked_avatar_ids,
 )
 from runtime.admin.routers.deps import (
-    RoleCloneRequest,
     RoleCreateRequest,
-    RoleFromPresetRequest,
     RoleUpdateRequest,
     check_admin_access,
 )
 from runtime.admin.security import api_error
 from runtime.db.store import AssetDisabledError
-from runtime.role_presets import create_role_from_preset, list_role_presets
 
 logger = logging.getLogger(__name__)
 
 
 def register_roles_routes(admin_router: APIRouter, state: Any) -> None:
-    @admin_router.get("/role-presets")
-    def admin_list_role_presets(request: Request) -> Response:
-        _sess, err = check_admin_access(request, state)
-        if err is not None:
-            return err
-        return JSONResponse({"presets": list_role_presets()})
-
-    @admin_router.post("/roles/from-preset")
-    def admin_create_role_from_preset(request: Request, body: RoleFromPresetRequest) -> Response:
-        _sess, err = check_admin_access(request, state)
-        if err is not None:
-            return err
-        try:
-            role = create_role_from_preset(
-                state.store,
-                preset_key=body.preset_key,
-                lang=body.lang,
-                name=body.name,
-                avatar_id=body.avatar_id,
-            )
-            return JSONResponse(status_code=201, content={"role": role, "preset_key": body.preset_key, "lang": body.lang})
-        except KeyError:
-            return api_error(404, "PRESET_NOT_FOUND", f"未知场景预设：{body.preset_key}")
-        except AssetDisabledError as exc:
-            return api_error(422, exc.code, str(exc))
-        except ValueError as exc:
-            return api_error(422, "VALIDATION_ERROR", str(exc))
-
-    @admin_router.post("/roles/{role_id}/clone")
-    def admin_clone_role(request: Request, role_id: str, body: RoleCloneRequest | None = None) -> Response:
-        _sess, err = check_admin_access(request, state)
-        if err is not None:
-            return err
-        try:
-            cloned = state.store.clone_role(role_id, name=body.name if body else None)
-            return JSONResponse(status_code=201, content={"role": cloned})
-        except KeyError:
-            return api_error(404, "NOT_FOUND", "角色不存在")
-        except ValueError as exc:
-            return api_error(422, "VALIDATION_ERROR", str(exc))
-
     @admin_router.get("/roles")
     def admin_list_roles(request: Request) -> Response:
         _sess, err = check_admin_access(request, state)
@@ -152,10 +108,6 @@ def register_roles_routes(admin_router: APIRouter, state: Any) -> None:
                 system_prompt=body.system_prompt,
                 opening_line=body.opening_line,
                 emotion_profile=body.emotion_profile,
-                allowed_origins=body.allowed_origins,
-                quick_prompts=body.quick_prompts,
-                embed_config=body.embed_config,
-                preset_key=body.preset_key,
                 is_enabled=body.is_enabled,
             )
             return JSONResponse(status_code=201, content={"role": role})
@@ -187,7 +139,6 @@ def register_roles_routes(admin_router: APIRouter, state: Any) -> None:
         llm_arg = None if body.clear_llm_config else (body.llm_config_id if body.llm_config_id is not None else "__KEEP__")
         tts_arg = None if body.clear_tts_config else (body.tts_config_id if body.tts_config_id is not None else "__KEEP__")
         ls_arg = None if body.clear_lipsync_config else (body.lipsync_config_id if body.lipsync_config_id is not None else "__KEEP__")
-        ec_arg: Any = None if body.clear_embed_config else (body.embed_config if body.embed_config is not None else "__KEEP__")
         try:
             role = state.store.update_role(
                 role_id,
@@ -204,10 +155,6 @@ def register_roles_routes(admin_router: APIRouter, state: Any) -> None:
                 system_prompt=body.system_prompt,
                 opening_line=body.opening_line,
                 emotion_profile=body.emotion_profile,
-                allowed_origins=body.allowed_origins,
-                quick_prompts=body.quick_prompts,
-                embed_config=ec_arg,
-                preset_key=body.preset_key,
                 is_enabled=body.is_enabled,
             )
             return JSONResponse({"role": role})

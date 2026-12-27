@@ -20,7 +20,6 @@ import {
   formatModelConfigDisplayName,
   localizeSeedText,
 } from '/admin/static/views/shared.js?v=43';
-import { openCloneRoleModal } from '/admin/static/role-embed-card.js?v=43';
 
 export async function renderRoles(ctx, opts = {}) {
   const {
@@ -156,10 +155,6 @@ export async function renderRoles(ctx, opts = {}) {
         <p class="wb-banner-desc">${escapeHtml(t('rolesDesc', lang))}</p>
         <div class="roles-hero-actions">
           <button type="button" class="btn btn-primary" id="newRoleBtn">${escapeHtml(t('newRole', lang))}</button>
-          <button type="button" class="btn" id="fromPresetBtn">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><path d="M17 13v8M13 17h8"/></svg>
-            ${escapeHtml(en ? 'From Scene Preset' : '从场景模板新建')}
-          </button>
         </div>
       </div>
     </div>
@@ -323,21 +318,8 @@ export async function renderRoles(ctx, opts = {}) {
         try {
           if (action === 'config' || action === 'edit') {
             onRouteChange(`roles/${encodeURIComponent(id)}`);
-          } else if (action === 'copy') {
-            openCloneRoleModal({
-              role,
-              api,
-              lang,
-              openModal,
-              closeModal,
-              toast,
-              showError,
-              onCloned: async (cloned) => {
-                if (cloned?.id) onRouteChange(`roles/${encodeURIComponent(cloned.id)}`);
-                else await renderRoles(ctx);
-              },
-            });
-          } else if (action === 'default') {
+          } else if (action === 'copy') openRoleForm(role, true);
+          else if (action === 'default') {
             await api.post(`/api/v1/admin/roles/${encodeURIComponent(id)}/set-default`, {});
             toast(t('defaultBadge', lang));
             await renderRoles(ctx);
@@ -351,106 +333,7 @@ export async function renderRoles(ctx, opts = {}) {
     });
   };
 
-  const openPresetModal = async () => {
-    let presets = [];
-    try {
-      const res = await api.get('/api/v1/admin/role-presets');
-      presets = Array.isArray(res?.presets) ? res.presets : [];
-    } catch (err) {
-      showError(err);
-      return;
-    }
-    let presetLang = lang === 'en' ? 'en' : 'zh';
-    const renderModalBody = (body) => {
-      const isEn = presetLang === 'en';
-      body.innerHTML = `
-        <div class="ta-preset-modal">
-          <div class="ta-preset-bar">
-            <span class="ta-preset-sub">${escapeHtml(en
-              ? 'Binds recommended avatar, voice, 3 quick prompts, and channel defaults automatically.'
-              : '自动绑定推荐形象、音色、3 条快捷追问与渠道默认配置')}</span>
-            <div class="plp-seg" role="tablist">
-              <button type="button" class="plp-seg-btn ${presetLang === 'zh' ? 'active' : ''}" data-preset-lang="zh">中文模板</button>
-              <button type="button" class="plp-seg-btn ${presetLang === 'en' ? 'active' : ''}" data-preset-lang="en">English</button>
-            </div>
-          </div>
-          <div class="ta-preset-grid">
-            ${presets.map((p) => {
-              const title = isEn ? p.name_en : p.name_zh;
-              const desc = isEn ? p.description_en : p.description_zh;
-              const surface = isEn ? p.surface_label_en : p.surface_label_zh;
-              const qps = (isEn ? p.quick_prompts_en : p.quick_prompts_zh) || [];
-              const iconSvg = p.recommended_surface === 'kiosk'
-                ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2.5" width="14" height="19" rx="2"/><line x1="9" y1="18" x2="15" y2="18"/><circle cx="12" cy="9.5" r="2.4"/></svg>'
-                : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2.5"/><path d="M8 20h8"/><circle cx="17" cy="14" r="2.2"/></svg>';
-              return `
-                <article class="ta-preset-card">
-                  <div class="ta-preset-card-top">
-                    <span class="ta-preset-icon">${iconSvg}</span>
-                    <span class="plp-pill plp-pill-muted">${escapeHtml(surface)}</span>
-                  </div>
-                  <h3 class="ta-preset-name">${escapeHtml(title)}</h3>
-                  <p class="ta-preset-desc">${escapeHtml(desc)}</p>
-                  <ol class="ta-preset-prompts">
-                    ${qps.map((q) => `<li>${escapeHtml(q)}</li>`).join('')}
-                  </ol>
-                  <button type="button" class="btn btn-primary ta-preset-create-btn" data-use-preset="${escapeHtml(p.preset_key)}">
-                    ${escapeHtml(en ? 'Create from Preset' : '使用此模板创建')}
-                  </button>
-                </article>
-              `;
-            }).join('')}
-          </div>
-          <div class="ta-preset-foot">
-            <input type="text" class="input" id="taPresetCustomName" maxlength="120" placeholder="${escapeHtml(en ? 'Optional custom role name (auto-dedupes if left blank)' : '可选：自定义角色名称（留空自动去重命名）')}" />
-            <span class="ta-preset-dedupe-note">${escapeHtml(en ? 'Auto-dedupes as Name (2), Name (3)…' : '连续创建自动生成「名称 (2)」，不会触发重名冲突')}</span>
-          </div>
-          <div class="probe-banner probe-err hidden" id="taPresetErr"></div>
-        </div>
-      `;
-      body.querySelectorAll('[data-preset-lang]').forEach((b) => {
-        b.onclick = () => {
-          presetLang = b.dataset.presetLang;
-          renderModalBody(body);
-        };
-      });
-      body.querySelectorAll('[data-use-preset]').forEach((btn) => {
-        btn.onclick = async () => {
-          const presetKey = btn.dataset.usePreset;
-          const customName = String(body.querySelector('#taPresetCustomName')?.value || '').trim();
-          const errEl = body.querySelector('#taPresetErr');
-          btn.disabled = true;
-          errEl?.classList.add('hidden');
-          try {
-            const created = await api.post('/api/v1/admin/roles/from-preset', {
-              preset_key: presetKey,
-              lang: presetLang,
-              ...(customName ? { name: customName } : {}),
-            });
-            closeModal();
-            toast(en ? 'Preset role created' : `已从模板创建「${created?.role?.name || ''}」`);
-            if (created?.role?.id) {
-              onRouteChange(`roles/${encodeURIComponent(created.role.id)}`);
-            } else {
-              await renderRoles(ctx);
-            }
-          } catch (err) {
-            btn.disabled = false;
-            if (errEl) {
-              errEl.textContent = err?.message || String(err);
-              errEl.classList.remove('hidden');
-            } else {
-              showError(err);
-            }
-          }
-        };
-      });
-    };
-    openModal(en ? 'Create Role from Scene Preset' : '从场景模板新建角色', '', renderModalBody);
-  };
-
   viewRoot.querySelector('#newRoleBtn')?.addEventListener('click', () => openRoleForm(null));
-  viewRoot.querySelector('#fromPresetBtn')?.addEventListener('click', () => void openPresetModal());
   const searchEl = viewRoot.querySelector('#roleSearch');
   searchEl?.addEventListener('input', () => draw(searchEl.value));
   draw('');

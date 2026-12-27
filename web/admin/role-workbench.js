@@ -21,10 +21,6 @@ import {
   formatModelConfigDisplayName,
   localizeSeedText,
 } from '/admin/static/views/shared.js?v=43';
-import {
-  mountRoleEmbedCard,
-  openCloneRoleModal,
-} from '/admin/static/role-embed-card.js?v=43';
 
 const PROMPT_TEMPLATES = [
   {
@@ -338,7 +334,6 @@ export async function renderRoleWorkbench(ctx, roleId) {
         </div>
         <div class="wb-card-head-right">
           <span class="wb-save-hint">${escapeHtml(en ? 'Applies to new sessions' : '保存后新会话生效')}</span>
-          <button type="button" class="btn btn-sm" id="wbCloneRoleBtn">${escapeHtml(en ? 'Clone Role' : '复制角色')}</button>
           ${role.is_default ? '' : `<button type="button" class="btn btn-sm" id="wbSetDefaultBtn">${escapeHtml(t('setDefault', lang))}</button>`}
           <button type="button" class="btn btn-sm btn-primary wb-save-btn" id="wbSaveBtn" disabled>${escapeHtml(t('save', lang))}</button>
           <button type="button" class="btn btn-sm" id="wbResetBtn" disabled>${escapeHtml(t('reset', lang))}</button>
@@ -520,7 +515,6 @@ export async function renderRoleWorkbench(ctx, roleId) {
         </section>
       </form>
     </div>
-    <div id="wbEmbedCardSlot"></div>
   `;
 
   viewRoot.querySelector('#wbBackBtn').onclick = () => onRouteChange('roles');
@@ -1497,32 +1491,6 @@ export async function renderRoleWorkbench(ctx, roleId) {
     });
   };
   bindBgCardEvents();
-
-  viewRoot.querySelector('#wbCloneRoleBtn')?.addEventListener('click', () => {
-    openCloneRoleModal({
-      role,
-      api,
-      lang,
-      openModal,
-      closeModal,
-      toast,
-      showError,
-      onCloned: async (cloned) => {
-        if (cloned?.id) onRouteChange(`roles/${encodeURIComponent(cloned.id)}`);
-      },
-    });
-  });
-
-  mountRoleEmbedCard(viewRoot.querySelector('#wbEmbedCardSlot'), {
-    role,
-    api,
-    lang,
-    toast,
-    showError,
-    onSaved: async () => {
-      await renderRoleWorkbench(ctx, roleId);
-    },
-  });
 
   viewRoot.querySelector('#wbSetDefaultBtn')?.addEventListener('click', async () => {
     try {
