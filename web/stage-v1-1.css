@@ -1,0 +1,385 @@
+/* TalkAlive v1.1 Stage Surface Styles: UI-02 (OBS Transparent & Frameless Embed) & UI-03 (Kiosk) */
+
+html[data-ta-theme="dark"] body {
+  background: #111113;
+  color: #F4F4F5;
+}
+html[data-ta-theme="dark"] .chat-panel,
+html[data-ta-theme="dark"] .welcome-stage {
+  background: #111113;
+  color: #F4F4F5;
+}
+html[data-ta-theme="dark"] .welcome-title,
+html[data-ta-theme="dark"] .prompt-card-title {
+  color: #F4F4F5;
+}
+html[data-ta-theme="dark"] .welcome-sub,
+html[data-ta-theme="dark"] .prompt-card-desc {
+  color: #A1A1AA;
+}
+html[data-ta-theme="dark"] .prompt-card,
+html[data-ta-theme="dark"] .chat-footer {
+  background: #18181B;
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #F4F4F5;
+}
+html[data-ta-theme="dark"] .chat-input {
+  color: #F4F4F5;
+}
+html[data-ta-theme="dark"] .send-btn {
+  background: #FFFFFF;
+  color: #000000;
+}
+
+/* UI-02: OBS Transparent Source (forceTransparent=true) */
+body.ta-force-transparent,
+html[data-ta-mode="obs"],
+body.ta-mode-obs,
+body.ta-mode-obs .workspace,
+body.ta-mode-obs .stage-col,
+body.ta-mode-obs .stage-frame {
+  background: transparent !important;
+  box-shadow: none !important;
+  border: none !important;
+  border-radius: 0 !important;
+}
+body.ta-mode-obs .test-header,
+body.ta-mode-obs .chat-panel,
+body.ta-mode-obs .stage-top-actions,
+body.ta-mode-obs #stageNameplate,
+body.ta-mode-obs #stageBgLayer,
+body.ta-mode-obs #stageReconnectPill,
+body.ta-mode-obs #stageIceDiagCard,
+body.ta-mode-obs #stageWeakNetBanner {
+  display: none !important;
+}
+body.ta-mode-obs .workspace {
+  display: flex !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  max-width: none !important;
+  height: 100vh !important;
+  align-items: flex-end;
+  justify-content: center;
+}
+body.ta-mode-obs .stage-col {
+  width: 100% !important;
+  height: 100% !important;
+  padding: 10% 0 0 0 !important;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+body.ta-mode-obs .stage-frame {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  max-height: none !important;
+}
+.ta-obs-disconnect-dot {
+  position: fixed;
+  top: 14px;
+  left: 14px;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #991B1B;
+  opacity: 0.5;
+  pointer-events: none;
+  z-index: 40;
+}
+.ta-obs-warn-pill {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(29, 29, 31, 0.82);
+  color: #FFFFFF;
+  font-size: 12px;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  pointer-events: none;
+  z-index: 40;
+}
+
+/* UI-02: Frameless Embed Mode */
+body.ta-mode-embed {
+  overflow: hidden !important;
+  height: 100vh !important;
+  max-height: 100vh !important;
+}
+body.ta-mode-embed .test-header,
+body.ta-mode-embed #stageSwitchBtn,
+body.ta-mode-embed #stageBgWrap {
+  display: none !important;
+}
+body.ta-mode-embed .workspace {
+  display: grid !important;
+  grid-template-columns: 42% 58%;
+  gap: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  max-width: none !important;
+  height: 100vh !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+body.ta-mode-embed .stage-col,
+body.ta-mode-embed .stage-frame {
+  height: 100% !important;
+  width: 100% !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  aspect-ratio: auto !important;
+  border-radius: 0 !important;
+  border: none !important;
+  overflow: hidden !important;
+}
+body.ta-mode-embed .chat-panel {
+  height: 100vh !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+  border-left: 1px solid #E5E5EA;
+  padding: 12px 14px !important;
+}
+html[data-ta-theme="dark"] body.ta-mode-embed .chat-panel {
+  border-left-color: rgba(255, 255, 255, 0.12);
+}
+@media (max-width: 639px) {
+  body.ta-mode-embed .workspace {
+    grid-template-columns: 1fr !important;
+    grid-template-rows: 42% 58% !important;
+  }
+  body.ta-mode-embed .chat-panel {
+    height: 100% !important;
+    border-left: none;
+    border-top: 1px solid #E5E5EA;
+  }
+  body.ta-mode-embed .welcome-stage {
+    gap: 10px !important;
+    padding: 8px 2px !important;
+  }
+  body.ta-mode-embed .welcome-title {
+    font-size: 16px !important;
+  }
+  body.ta-mode-embed .welcome-sub {
+    font-size: 12px !important;
+  }
+  body.ta-mode-embed .prompt-card-grid {
+    gap: 6px !important;
+  }
+  body.ta-mode-embed .prompt-card {
+    padding: 8px 10px !important;
+  }
+}
+
+/* UI-03: Exhibition Kiosk Unattended Display */
+body.ta-mode-kiosk .workspace {
+  display: grid !important;
+  grid-template-columns: 55% 45%;
+  gap: 0 !important;
+  max-width: none !important;
+  height: 100vh !important;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+body.ta-mode-kiosk.is-portrait .workspace {
+  grid-template-columns: 1fr !important;
+  grid-template-rows: 58% 42% !important;
+}
+body.ta-mode-kiosk .stage-col,
+body.ta-mode-kiosk .stage-frame {
+  width: 100% !important;
+  height: 100% !important;
+  max-height: none !important;
+  border-radius: 0 !important;
+}
+body.ta-mode-kiosk .chat-panel {
+  padding: 28px 32px !important;
+  height: 100% !important;
+}
+body.ta-mode-kiosk .welcome-title {
+  font-size: clamp(26px, 2.5vw, 40px);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+body.ta-mode-kiosk .welcome-sub {
+  font-size: clamp(14px, 1.25vw, 18px);
+}
+body.ta-mode-kiosk .prompt-card-grid {
+  grid-template-columns: 1fr !important;
+  gap: 12px;
+}
+body.ta-mode-kiosk .prompt-card,
+.ta-kiosk-prompt-card {
+  min-height: 76px;
+  border-radius: 14px;
+  padding: 16px 18px;
+  transition: transform 120ms ease, border-color 120ms ease;
+}
+body.ta-mode-kiosk .prompt-card:active,
+.ta-kiosk-prompt-card:active {
+  transform: scale(0.985);
+}
+body.ta-mode-kiosk .chat-footer {
+  min-height: 62px;
+  border-radius: 999px;
+}
+body.ta-mode-kiosk .msg-bubble {
+  font-size: 18px;
+  line-height: 1.55;
+}
+.ta-kiosk-countdown {
+  position: fixed;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 35;
+  background: #FFFBEB;
+  border: 1px solid #D97706;
+  color: #92400E;
+  border-radius: 999px;
+  padding: 9px 18px 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.ta-kiosk-countdown-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.ta-kiosk-countdown-track {
+  width: 100%;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(217, 119, 6, 0.18);
+  overflow: hidden;
+}
+.ta-kiosk-countdown-fill {
+  height: 100%;
+  background: #D97706;
+  transition: width 250ms linear;
+}
+.ta-kiosk-net-badge {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  z-index: 25;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid #E5E5EA;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #1D1D1F;
+  font-size: 12.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.ta-kiosk-net-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #D97706;
+  animation: taKioskPulse 2.4s ease-in-out infinite;
+}
+.ta-kiosk-lock-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+html[data-ta-theme="dark"] .ta-kiosk-lock-screen {
+  background: #111113;
+}
+.ta-kiosk-lock-card {
+  width: 100%;
+  max-width: 440px;
+  padding: 28px;
+  border-radius: 16px;
+  background: #FFFFFF;
+  border: 1px solid #E5E5EA;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.08);
+}
+html[data-ta-theme="dark"] .ta-kiosk-lock-card {
+  background: #18181B;
+  border-color: rgba(255, 255, 255, 0.14);
+}
+.ta-kiosk-lock-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+  font-size: 15px;
+  margin-bottom: 18px;
+}
+.ta-kiosk-lock-title {
+  font-size: 20px;
+  font-weight: 650;
+  margin: 0 0 8px;
+}
+.ta-kiosk-lock-sub {
+  font-size: 13.5px;
+  color: #6E6E73;
+  line-height: 1.55;
+  margin: 0 0 18px;
+}
+.ta-kiosk-lock-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ta-kiosk-lock-input {
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid #E5E5EA;
+  background: #FAFAFC;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 13.5px;
+  color: #1D1D1F;
+}
+.ta-kiosk-lock-input.is-error {
+  border-color: #DC2626;
+  background: #FEF2F2;
+}
+.ta-kiosk-lock-error {
+  font-size: 12.5px;
+  color: #DC2626;
+}
+.ta-kiosk-pair-btn {
+  height: 44px;
+  border-radius: 10px;
+  border: 1px solid #000000;
+  background: #000000;
+  color: #FFFFFF;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+@keyframes taKioskPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ta-kiosk-net-dot,
+  .ta-kiosk-countdown-fill,
+  body.ta-mode-kiosk .prompt-card {
+    animation: none !important;
+    transition: none !important;
+  }
+}

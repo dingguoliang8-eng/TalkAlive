@@ -74,6 +74,7 @@ export class TalkAliveMediaClient {
       : 4000;
 
     this.mode = 'mock';
+    this.forceTransparent = false;
     this.currentAvatarId = this.getIdleAvatarId();
     this.pendingAvatarId = null;
     this._lastSpeakingAvatarId = null;
@@ -1500,10 +1501,18 @@ export class TalkAliveMediaClient {
     this.rafId = requestAnimationFrame(step);
   }
 
+  setForceTransparent(enabled) {
+    this.forceTransparent = Boolean(enabled);
+  }
+
   _drawMockAvatar(t) {
     const ctx = this.ctx;
     const w = this.canvasEl.width;
     const h = this.canvasEl.height;
+    if (this.forceTransparent) {
+      ctx.clearRect(0, 0, w, h);
+      return;
+    }
     const id = this.currentAvatarId || 'demo_idle';
     const isThinking = id.includes('thinking');
     const isIdle = id.includes('idle') || id.includes('neutral');

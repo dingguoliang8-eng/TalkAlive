@@ -26,7 +26,9 @@ export class StageKeepaliveController {
     onLinkStateChange = () => {},
     sendWsPing = () => false,
     reconnectWs = () => {},
+    onWsSessionGone = null,
     isWsOpenOrConnecting = () => false,
+    kioskMode = false,
     reconnectDelaysMs = WEBRTC_RECONNECT_DELAYS_MS,
     backgroundPauseDelayMs = BACKGROUND_PAUSE_DELAY_MS,
     wsPingIntervalMs = WS_PING_INTERVAL_MS,
@@ -45,7 +47,9 @@ export class StageKeepaliveController {
     this._onLinkStateChange = onLinkStateChange;
     this._sendWsPing = sendWsPing;
     this._reconnectWs = reconnectWs;
+    this._onWsSessionGone = typeof onWsSessionGone === 'function' ? onWsSessionGone : null;
     this._isWsOpenOrConnecting = isWsOpenOrConnecting;
+    this._kioskMode = Boolean(kioskMode);
 
     this.reconnectDelaysMs = Array.isArray(reconnectDelaysMs)
       ? reconnectDelaysMs.slice()
@@ -54,7 +58,9 @@ export class StageKeepaliveController {
     this.wsPingIntervalMs = Math.max(10, Number(wsPingIntervalMs) || WS_PING_INTERVAL_MS);
     this.wsMaxReconnectAttempts = Math.max(0, Number(wsMaxReconnectAttempts) || 0);
     this.wsReconnectBaseDelayMs = Math.max(10, Number(wsReconnectBaseDelayMs) || WS_RECONNECT_BASE_DELAY_MS);
-    this.wsReconnectMaxDelayMs = Math.max(this.wsReconnectBaseDelayMs, Number(wsReconnectMaxDelayMs) || WS_RECONNECT_MAX_DELAY_MS);
+    const defaultMaxWsDelay = kioskMode ? 30000 : WS_RECONNECT_MAX_DELAY_MS;
+    const explicitMaxWsDelay = wsReconnectMaxDelayMs === WS_RECONNECT_MAX_DELAY_MS ? defaultMaxWsDelay : wsReconnectMaxDelayMs;
+    this.wsReconnectMaxDelayMs = Math.max(this.wsReconnectBaseDelayMs, Number(explicitMaxWsDelay) || defaultMaxWsDelay);
     this._now = now;
 
     this._linkState = 'mock';
@@ -167,17 +173,22 @@ export class StageKeepaliveController {
 
   _scheduleWebRTCReconnect(reason = 'stream_lost') {
     if (this._disposed || !this._isGpuMode() || this._webrtcReconnectTimer !== null) return;
-    if (this._webrtcReconnectAttempt >= this.reconnectDelaysMs.length) {
+    if (!this._kioskMode && this._webrtcReconnectAttempt >= this.reconnectDelaysMs.length) {
       this._needsReconnectOnVisible = true;
       this._setLinkState('disconnected', { reason: 'retries_exhausted' });
       return;
     }
+    const idx = Math.min(this._webrtcReconnectAttempt, Math.max(0, this.reconnectDelaysMs.length - 1));
+    const baseDelay = this._kioskMode
+      ? Math.min(30000, 1000 * Math.pow(2, Math.min(this._webrtcReconnectAttempt, 5)))
+      : this.reconnectDelaysMs[idx];
+    const jitter = this._kioskMode ? (0.8 + Math.random() * 0.4) : 1;
+    const delayMs = Math.max(10, Math.round(baseDelay * jitter));
     const attempt = this._webrtcReconnectAttempt + 1;
-    const delayMs = this.reconnectDelaysMs[this._webrtcReconnectAttempt];
     this._webrtcReconnectAttempt = attempt;
     this._setLinkState('reconnecting', {
       attempt,
-      maxAttempts: this.reconnectDelaysMs.length,
+      maxAttempts: this._kioskMode ? Infinity : this.reconnectDelaysMs.length,
       delayMs,
       reason,
     });
@@ -375,26 +386,34 @@ export class StageKeepaliveController {
     this.startWsHeartbeat();
   }
 
-  onWsClose() {
+  onWsClose(ev = {}) {
     this.stopWsHeartbeat();
     if (!this._disposed) {
-      this.scheduleWsReconnect();
+      this.scheduleWsReconnect({ sessionGone: Number(ev?.code) === 4404 });
     }
   }
 
-  scheduleWsReconnect() {
+  scheduleWsReconnect({ sessionGone = false } = {}) {
     if (!this._wsShouldReconnect || this._disposed || this._wsReconnectTimer !== null) return;
-    if (this._wsReconnectAttempt >= this.wsMaxReconnectAttempts) return;
-    const delayMs = Math.min(
-      this.wsReconnectMaxDelayMs,
-      this.wsReconnectBaseDelayMs * Math.pow(2, this._wsReconnectAttempt),
-    );
+    if (!this._kioskMode && this._wsReconnectAttempt >= this.wsMaxReconnectAttempts) return;
+    const cappedExp = this.wsReconnectBaseDelayMs * Math.pow(2, Math.min(this._wsReconnectAttempt, 6));
+    const rawDelay = Math.min(this.wsReconnectMaxDelayMs, cappedExp);
+    const delayMs = this._kioskMode
+      ? Math.max(10, Math.round(rawDelay * (0.8 + Math.random() * 0.4)))
+      : rawDelay;
     this._wsReconnectAttempt += 1;
     this._wsReconnectTimer = setTimeout(() => {
       this._wsReconnectTimer = null;
-      if (this._wsShouldReconnect && !this._disposed) {
-        this._reconnectWs();
+      if (!this._wsShouldReconnect || this._disposed) return;
+      if (sessionGone && this._onWsSessionGone) {
+        void Promise.resolve(this._onWsSessionGone()).then((rebuilt) => {
+          if (rebuilt !== false && this._wsShouldReconnect && !this._disposed) {
+            this._reconnectWs();
+          }
+        });
+        return;
       }
+      this._reconnectWs();
     }, delayMs);
   }
 

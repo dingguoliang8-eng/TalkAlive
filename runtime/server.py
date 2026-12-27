@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 
 from runtime import __version__
 from runtime.admin.bake_scheduler import classify_avatar_worker_bake, fetch_worker_baked_avatar_ids
-from runtime.admin.routers.deps import check_client_access
+from runtime.admin.routers.deps import authenticate_client_credentials, check_client_access
 from runtime.admin.routes import _sanitize_role_for_client, check_admin_access, register_studio_routes
 from runtime.admin.security import (
     allow_unauthenticated_public,
@@ -100,6 +100,8 @@ class SessionCreateRequest(BaseModel):
     backend: str | None = None
     avatar_id: str | None = None
     role_id: str | None = None
+    session_token: str | None = None
+    channel: str | None = None
 
 
 class AvatarSwitchRequest(BaseModel):
@@ -162,6 +164,15 @@ class RuntimeState:
             profile_name=config.emotions.profile_name,
         )
         self.sessions: dict[str, SessionRecord] = {}
+        self.session_tokens: dict[str, Any] = {}
+        try:
+            self.max_session_tokens: int = max(1, int(os.environ.get("TALKALIVE_MAX_SESSION_TOKENS", "512")))
+        except ValueError:
+            self.max_session_tokens = 512
+        try:
+            self.speak_max_queue: int = max(1, int(os.environ.get("TALKALIVE_SPEAK_MAX_QUEUE", "8")))
+        except ValueError:
+            self.speak_max_queue = 8
         try:
             self.max_sessions: int = max(1, int(os.environ.get("TALKALIVE_MAX_SESSIONS", "16")))
         except ValueError:
@@ -738,11 +749,38 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
             if avatar is not None and str(avatar).strip()
             else avatars.get(default_key, {})
         )
-        public_roles = [
-            _sanitize_role_for_client(r, store=state.store) for r in state.store.list_roles(enabled_only=True)
-        ]
-        default_role = next((r for r in public_roles if r and r.get("is_default")), None)
-        default_role_full = state.store.get_default_role()
+        principal = authenticate_client_credentials(
+            request.headers,
+            request.cookies,
+            request.query_params,
+            state,
+            allow_query_device_token=False,
+            allow_query_session_token=False,
+        )
+        scoped_role_id: str | None = None
+        if principal is not None and principal.get("kind") in {"device", "session_token"}:
+            if principal.get("kind") == "session_token" and not principal.get("origin_allowed", True):
+                return api_error(403, "ORIGIN_NOT_ALLOWED", "请求来源 Origin 不在短效会话令牌白名单中")
+            scoped_role_id = str(principal.get("locked_role_id") or "").strip() or None
+            if scoped_role_id is None and principal.get("kind") == "device":
+                fallback_def = state.store.get_default_role()
+                scoped_role_id = fallback_def["id"] if fallback_def else None
+
+        if scoped_role_id:
+            scoped_row = state.store.get_role(scoped_role_id)
+            public_roles = (
+                [_sanitize_role_for_client(scoped_row, store=state.store)]
+                if scoped_row is not None and scoped_row.get("is_enabled", True)
+                else []
+            )
+            default_role = public_roles[0] if public_roles else None
+            default_role_full = scoped_row
+        else:
+            public_roles = [
+                _sanitize_role_for_client(r, store=state.store) for r in state.store.list_roles(enabled_only=True)
+            ]
+            default_role = next((r for r in public_roles if r and r.get("is_default")), None)
+            default_role_full = state.store.get_default_role()
         effective_llm = state._resolve_llm_for_role(default_role_full)
         effective_llm_provider = str(getattr(effective_llm, "provider_id", "") or state.config.llm.provider)
         effective_llm_base_url = str(getattr(effective_llm, "base_url", "") or state.llm.base_url)
@@ -874,7 +912,9 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
         }
 
     def _check_session_owner(principal: dict[str, Any], rec: SessionRecord) -> Response | None:
-        if state.auth_mode != "token" or principal.get("kind") == "admin":
+        if principal.get("kind") == "admin":
+            return None
+        if state.auth_mode != "token" and rec.owner_kind != "session_token":
             return None
         if rec.owner_token_hash and not constant_time_equals(principal.get("token_hash"), rec.owner_token_hash):
             return api_error(403, "SESSION_FORBIDDEN", "无权操作其他终端的会话")
@@ -882,7 +922,11 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
 
     @app.post("/api/v1/session")
     async def create_session(request: Request, body: SessionCreateRequest | None = None) -> Any:
-        principal, err = check_client_access(request, state)
+        principal, err = check_client_access(
+            request,
+            state,
+            body_session_token=(body.session_token if body else None),
+        )
         if err is not None:
             return err
         assert principal is not None
@@ -892,16 +936,36 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
         requested_backend = (body.backend if body and body.backend else state.config.lipsync.backend).strip()
         role_id = body.role_id if (body and body.role_id) else None
         locked_role_id: str | None = None
-        if principal.get("kind") == "device" and principal.get("locked_role_id"):
+        allowed_origins: list[str] = []
+        expires_at: float | None = None
+        allow_speak_inject: bool = True
+        channel: str = str((body.channel if body and body.channel else principal.get("channel")) or "stage").strip().lower()
+        session_token_hash: str | None = None
+        st_rec = principal.get("session_token_record")
+
+        if principal.get("kind") in {"device", "session_token"} and principal.get("locked_role_id"):
             locked_role_id = str(principal["locked_role_id"])
             if role_id is not None and role_id != locked_role_id:
                 return api_error(
                     403,
                     "ROLE_LOCKED",
-                    "设备已绑定固定角色，禁止切换到其他角色",
+                    "当前令牌已绑定固定角色，禁止切换到其他角色",
                     extra={"locked_role_id": locked_role_id},
                 )
             role_id = locked_role_id
+        if principal.get("kind") == "session_token" and st_rec is not None:
+            if st_rec.active_session_id and st_rec.active_session_id in state.sessions:
+                return api_error(
+                    409,
+                    "SESSION_CONCURRENCY_LIMIT",
+                    "单短效会话令牌仅允许 1 个并发活跃会话，请先关闭旧会话",
+                )
+            allowed_origins = list(st_rec.allowed_origins or [])
+            expires_at = time.monotonic() + float(st_rec.max_duration_s)
+            allow_speak_inject = bool(st_rec.allow_speak_inject)
+            channel = str(st_rec.channel or "embed")
+            session_token_hash = st_rec.token_hash
+
         if role_id is not None and state.store.get_role(role_id) is None:
             raise HTTPException(422, f"Unknown role_id: {role_id}")
         avatar_id = (body.avatar_id if body and body.avatar_id else state.profile.idle_avatar_id)
@@ -921,7 +985,14 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
             owner_kind=str(principal.get("kind") or "anonymous"),
             owner_token_hash=principal.get("token_hash"),
             device_id=principal.get("device_id"),
+            allowed_origins=allowed_origins,
+            expires_at=expires_at,
+            allow_speak_inject=allow_speak_inject,
+            channel=channel,
+            session_token_hash=session_token_hash,
         )
+        if st_rec is not None:
+            st_rec.active_session_id = ls_sess.session_id
         return {
             "session_id": ls_sess.session_id,
             "backend": requested_backend,
@@ -1288,6 +1359,11 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
     def favicon() -> Response:
         return Response(content=_FAVICON_SVG, media_type="image/svg+xml", headers={"Cache-Control": "public, max-age=86400"})
 
+    from runtime.api_v1_ext import register_v1_ext_routes
+    from runtime.mcp_server import register_mcp_routes
+
+    register_v1_ext_routes(app, state)
+    register_mcp_routes(app, state)
     register_studio_routes(app, state)
 
     assets_dir = resolve_repo_path("assets")

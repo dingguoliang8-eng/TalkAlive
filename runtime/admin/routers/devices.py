@@ -13,13 +13,17 @@ from fastapi import (
 from fastapi.responses import JSONResponse
 
 from runtime.admin.routers.deps import (
+    DeviceAuthRequest,
     DeviceCreateRequest,
     DeviceHeartbeatRequest,
     DevicePatchRequest,
     DeviceRoleAssignRequest,
     _authenticate_device,
+    _clear_device_token_cookie,
     _client_ip,
+    _extract_bearer_token,
     _sanitize_role_for_client,
+    _set_device_token_cookie,
     check_admin_access,
 )
 from runtime.admin.security import api_error
@@ -125,6 +129,54 @@ def register_devices_routes(admin_router: APIRouter, state: Any) -> None:
 
 
 def register_device_client_routes(device_router: APIRouter, state: Any) -> None:
+    @device_router.post("/auth")
+    def device_auth(request: Request, body: DeviceAuthRequest | None = None) -> Response:
+        if "device_token" in request.query_params:
+            return api_error(
+                400,
+                "QUERY_TOKEN_FORBIDDEN",
+                "禁止通过 URL Query (?device_token=) 传递设备令牌，请改用 #device_token= 或首屏配对页",
+            )
+        raw_token = (
+            (body.device_token if body and body.device_token else "")
+            or _extract_bearer_token(request.headers)
+        ).strip()
+        if not raw_token:
+            return api_error(401, "DEVICE_AUTH_REQUIRED", "请提供有效的设备令牌 (tad_*)")
+        dev = state.store.get_device_by_token(
+            raw_token, offline_after_seconds=state.config.admin.device_offline_seconds
+        )
+        if dev is None:
+            err = api_error(401, "DEVICE_TOKEN_INVALID", "设备令牌无效或已吊销")
+            _clear_device_token_cookie(err)
+            return err
+        role_id = dev.get("pending_role_id") or dev.get("role_id")
+        role = state.store.get_role(role_id) if role_id else state.store.get_default_role()
+        resolved_role_id = role["id"] if role else (str(role_id) if role_id else None)
+        resp = JSONResponse(
+            {
+                "ok": True,
+                "device_id": dev["id"],
+                "device": dev,
+                "role_id": resolved_role_id,
+                "role": _sanitize_role_for_client(role, store=state.store),
+                "pending_role_id": dev.get("pending_role_id"),
+            }
+        )
+        _set_device_token_cookie(
+            resp,
+            request,
+            raw_token,
+            cookie_secure=state.config.admin.cookie_secure,
+        )
+        return resp
+
+    @device_router.post("/logout")
+    def device_logout() -> Response:
+        resp = JSONResponse({"ok": True})
+        _clear_device_token_cookie(resp)
+        return resp
+
     @device_router.post("/heartbeat")
     def device_heartbeat(request: Request, body: DeviceHeartbeatRequest) -> Response:
         dev, err = _authenticate_device(request, state)

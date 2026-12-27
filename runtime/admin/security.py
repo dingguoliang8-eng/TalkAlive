@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import ipaddress
 import os
+import re
 import secrets
 import time
 from collections.abc import Mapping
@@ -16,8 +17,11 @@ from fastapi.responses import JSONResponse
 
 ADMIN_TOKEN_COOKIE_NAME = "talkalive_admin_token"
 ADMIN_TOKEN_HEADER_NAME = "X-Admin-Token"
+DEVICE_TOKEN_COOKIE_NAME = "talkalive_device_token"
+SESSION_TOKEN_HEADER_NAME = "X-Session-Token"
 
 _LOOPBACK_NAMES = {"localhost", "testclient"}
+_STRICT_ORIGIN_RE = re.compile(r"^https?://[^/\*\s\?#]+(?::\d{1,5})?$", re.IGNORECASE)
 
 
 def utc_iso_now() -> str:
@@ -36,6 +40,82 @@ def generate_device_token() -> tuple[str, str, str]:
     """Return (plaintext_token, sha256_hash, non_secret_prefix)."""
     raw = f"tad_{secrets.token_urlsafe(28)}"
     return raw, sha256_hex(raw), raw[:6]
+
+
+def generate_session_token() -> tuple[str, str, str]:
+    """Return (plaintext_token, sha256_hash, non_secret_prefix) for short-lived embed/API tokens."""
+    raw = f"tast_{secrets.token_urlsafe(28)}"
+    return raw, sha256_hex(raw), raw[:8]
+
+
+def normalize_origin(raw: str | None) -> str | None:
+    """Validate and normalize a strict origin (`scheme://host[:port]`, no path/wildcard/query)."""
+    text = str(raw or "").strip()
+    if not text or text.lower() == "null":
+        return None
+    if text.endswith("/"):
+        text = text[:-1]
+    if "*" in text or not _STRICT_ORIGIN_RE.match(text):
+        return None
+    parsed = urlsplit(text)
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        return None
+    if parsed.path not in {"", "/"} or parsed.query or parsed.fragment:
+        return None
+    if parsed.username or parsed.password:
+        return None
+    try:
+        port = parsed.port
+    except ValueError:
+        return None
+    host = (parsed.hostname or "").lower()
+    if not host:
+        return None
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    scheme = parsed.scheme.lower()
+    if port is not None and not ((scheme == "http" and port == 80) or (scheme == "https" and port == 443)):
+        return f"{scheme}://{host}:{port}"
+    return f"{scheme}://{host}"
+
+
+def validate_allowed_origins(origins: list[str] | None) -> list[str]:
+    """Validate a list of allowed embed origins, rejecting wildcards, paths, or malformed URLs."""
+    if not origins:
+        return []
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for item in origins:
+        norm = normalize_origin(item)
+        if norm is None:
+            raise ValueError(
+                f"Invalid origin {item!r}: must be strict http(s)://host[:port] without path or wildcard '*'"
+            )
+        if norm not in seen:
+            seen.add(norm)
+            cleaned.append(norm)
+    return cleaned
+
+
+def is_origin_in_allowlist(origin_header: str | None, allowed_origins: list[str]) -> bool:
+    """Strict allowlist check: when allowed_origins is non-empty, missing or 'null' Origin is ALWAYS rejected."""
+    if not allowed_origins:
+        return True
+    norm = normalize_origin(origin_header)
+    if norm is None:
+        return False
+    allowed_set = {o for o in (normalize_origin(x) for x in allowed_origins) if o}
+    return norm in allowed_set
+
+
+def is_cross_origin_header_present(origin_header: str | None, host_header: str | None) -> bool:
+    """Return True when an Origin header is supplied and does NOT match the request Host (blocks browser CSRF/DNS rebinding)."""
+    raw = str(origin_header or "").strip()
+    if not raw:
+        return False
+    if raw.lower() == "null":
+        return True
+    return not is_same_origin(raw, None, host_header)
 
 
 def constant_time_equals(a: str | None, b: str | None) -> bool:

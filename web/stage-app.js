@@ -20,6 +20,16 @@ import {
   WEBRTC_DISCONNECTED_GRACE_MS,
 } from './stage-keepalive.js?v=43';
 import {
+  applySurfaceModeDocumentClasses,
+  parseStageSurfaceMode,
+} from './stage-modes.js?v=43';
+import { StagePostMessageBridge } from './stage-bridge.js?v=43';
+import {
+  KioskController,
+  KIOSK_COUNTDOWN_WARN_S,
+  mountKioskChrome,
+} from './stage-kiosk.js?v=43';
+import {
   getAvatarPosterUrl,
   getVoiceDisplayLabel,
 } from '/admin/static/api.js?v=43';
@@ -219,6 +229,67 @@ const I18N = {
     initFailedPrefix: 'Initialization failed',
   },
 };
+
+const surfaceMode = parseStageSurfaceMode(window.location?.search || '', window.location?.hash || '');
+applySurfaceModeDocumentClasses(document, surfaceMode);
+
+let embedSessionToken = surfaceMode.initialToken || '';
+let bridge = null;
+let kioskCtrl = null;
+let kioskChrome = null;
+let obsWarnTimer = null;
+
+if (surfaceMode.hadQueryToken) {
+  try {
+    const clean = new URL(window.location.href);
+    clean.searchParams.delete('token');
+    clean.searchParams.delete('session_token');
+    window.history?.replaceState?.(null, '', clean.pathname + clean.search + clean.hash);
+  } catch {
+    // ignore history restrictions
+  }
+}
+
+if (surfaceMode.kiosk) {
+  // Security & UI red line: zero /admin DOM elements in Kiosk mode
+  document.querySelector('.test-header')?.remove();
+  for (const id of ['studioAdminLink', 'noKeyAdminLink', 'asrToastLink', 'stageBgConfigLink', 'stageSwitchBtn', 'stageBgWrap']) {
+    document.getElementById(id)?.remove();
+  }
+  const syncPortrait = () => {
+    document.body.classList.toggle('is-portrait', window.innerHeight > window.innerWidth);
+  };
+  syncPortrait();
+  window.addEventListener('resize', syncPortrait);
+} else if (!surfaceMode.showHeader) {
+  document.querySelector('.test-header')?.classList.add('hidden');
+}
+
+function getRuntimeAuthHeaders(extra = {}) {
+  const hdrs = { ...extra };
+  if (embedSessionToken) {
+    hdrs.Authorization = `Bearer ${embedSessionToken}`;
+  }
+  return hdrs;
+}
+
+function showObsNonGreenWarning() {
+  if (!surfaceMode.forceTransparent) return;
+  bridge?.emit('embed.warning', { code: 'avatar_not_green_screen' });
+  let pill = document.getElementById('taObsWarnPill');
+  if (!pill) {
+    pill = document.createElement('div');
+    pill.id = 'taObsWarnPill';
+    pill.className = 'ta-obs-warn-pill';
+    els.stageFrame?.appendChild(pill);
+  }
+  pill.textContent = currentLang === 'en'
+    ? 'Avatar is not green-screen; stage container stays transparent.'
+    : '当前形象非绿幕底片，仅透明化舞台背景';
+  pill.classList.remove('hidden');
+  if (obsWarnTimer) clearTimeout(obsWarnTimer);
+  obsWarnTimer = setTimeout(() => pill?.classList.add('hidden'), 5000);
+}
 
 const els = {
   taglineBadge: document.getElementById('taglineBadge'),
@@ -485,6 +556,21 @@ function syncNameplate() {
 
 function syncQuickPromptCards() {
   const dict = I18N[currentLang] || I18N.zh;
+  const activeRole = studioRoles.find((r) => r.id === currentRoleId);
+  const customPrompts = Array.isArray(activeRole?.quick_prompts)
+    ? activeRole.quick_prompts.filter((x) => String(x || '').trim()).slice(0, 3)
+    : [];
+  const promptGrid = document.getElementById('promptCards');
+  if (promptGrid && customPrompts.length > 0) {
+    promptGrid.innerHTML = customPrompts.map((p) => {
+      const safe = String(p).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+      return `<button type="button" class="prompt-card quick-prompt ${surfaceMode.kiosk ? 'ta-kiosk-prompt-card' : ''}" data-prompt="${safe}"><span class="prompt-card-title">${safe}</span></button>`;
+    }).join('');
+    promptGrid.querySelectorAll('.quick-prompt').forEach((btn) => {
+      btn.onclick = () => sendChat(btn.dataset.prompt || '');
+    });
+    return;
+  }
   if (els.quickPromptHappy) {
     els.quickPromptHappy.dataset.promptKey = 'happy';
     els.quickPromptHappy.dataset.prompt = dict.quickHappyPrompt;
@@ -706,6 +792,7 @@ async function transcribeAndSend(rawBlob) {
 }
 
 async function toggleMicRecording() {
+  if (surfaceMode.mic === 'off') return;
   if (!asrActive) {
     showAsrToast();
     return;
@@ -1008,20 +1095,38 @@ function connectWebSocket() {
   }
   if (!sessionId) return;
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const roleQuery = currentRoleId ? `?role_id=${encodeURIComponent(currentRoleId)}` : '';
+  const wsParams = new URLSearchParams();
+  if (currentRoleId && surfaceMode.allowWsRoleSwitch) wsParams.set('role_id', currentRoleId);
+  if (embedSessionToken) wsParams.set('session_token', embedSessionToken);
+  const roleQuery = wsParams.toString() ? `?${wsParams.toString()}` : '';
   const sock = new WebSocket(`${proto}//${location.host}/ws/chat/${encodeURIComponent(sessionId)}${roleQuery}`);
   ws = sock;
   sock.onopen = () => {
     if (ws !== sock) return;
     wsReconnectAttempt = 0;
     setConnection(true, 'connConnected');
+    kioskChrome?.setReconnecting(false);
+    document.getElementById('taObsDisconnectDot')?.classList.add('hidden');
+    bridge?.emit('talkalive:state', { connected: true, state: currentEmo });
     keepalive?.onWsOpen();
   };
-  sock.onclose = () => {
+  sock.onclose = (ev) => {
     if (ws !== sock) return;
     setConnection(false, 'connDisconnected');
+    kioskChrome?.setReconnecting(true);
+    if (surfaceMode.obs) {
+      let dot = document.getElementById('taObsDisconnectDot');
+      if (!dot) {
+        dot = document.createElement('span');
+        dot.id = 'taObsDisconnectDot';
+        dot.className = 'ta-obs-disconnect-dot';
+        els.stageFrame?.appendChild(dot);
+      }
+      dot.classList.remove('hidden');
+    }
+    bridge?.emit('talkalive:state', { connected: false, code: ev?.code || 0 });
     if (keepalive) {
-      keepalive.onWsClose();
+      keepalive.onWsClose(ev);
     } else {
       scheduleWsReconnect();
     }
@@ -1134,7 +1239,9 @@ function connectWebSocket() {
       activeBubbleRawText = '';
       activeBubbleNeedsBreak = false;
       const finishedTurnId = meta.turn_id || activeTurnId;
-      const willPlayTts = Boolean(msg.text && ttsEnabled && media.mode === 'mock');
+      const playedByWebrtc = meta.audio_played_by === 'webrtc';
+      const willPlayTts = Boolean(msg.text && ttsEnabled && media.mode === 'mock' && !playedByWebrtc);
+      bridge?.emit('talkalive:message', { turnId: finishedTurnId, text: msg.text || '', source: meta.source || 'chat' });
       if (willPlayTts) {
         void media.playTTSPreview(msg.text, ttsEnabled, { roleId: currentRoleId }).then((played) => {
           if (!played) {
@@ -1745,9 +1852,11 @@ async function createFreshBackendSession(backendName) {
   const idleId = media?.getIdleAvatarId?.() || demoAvatars[currentAvatarKey]?.states?.idle?.avatar_id || undefined;
   const sessResp = await fetch('/api/v1/session', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    headers: getRuntimeAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({
       backend: backendName,
+      channel: surfaceMode.mode === 'standard' ? 'stage' : surfaceMode.mode,
       ...(idleId ? { avatar_id: idleId } : {}),
       ...(currentRoleId ? { role_id: currentRoleId } : {}),
     }),
@@ -2143,6 +2252,10 @@ function clearStageBgSlots() {
 
 function applyBackgroundLayer() {
   if (!els.stageBgLayer) return;
+  if (surfaceMode.forceTransparent) {
+    clearStageBgSlots();
+    return;
+  }
   if (!isCurrentAvatarGreenScreen()) {
     clearStageBgSlots();
     return;
@@ -2191,6 +2304,29 @@ function syncStageChromaRender() {
 function applyRoleBackgroundConfig(bgCfg) {
   stopStageBgCarousel();
   previewBgId = null;
+  if (surfaceMode.forceTransparent) {
+    bgState.background_id = null;
+    bgState.background_url = null;
+    if (isCurrentAvatarGreenScreen()) {
+      const ck = bgCfg?.chroma_key || {};
+      bgState.chroma = {
+        enabled: true,
+        mode: ck.mode || 'auto',
+        preset: ck.preset || 'green',
+        key_color: String(ck.key_color || bgCfg?.default_key_color || '#00FF00').toUpperCase(),
+        similarity: Number(ck.similarity ?? 0.14),
+        smoothness: Number(ck.smoothness ?? 0.08),
+        spill: Number(ck.spill ?? 0.65),
+      };
+    } else {
+      bgState.chroma = { ...DEFAULT_CHROMA, enabled: false };
+      showObsNonGreenWarning();
+    }
+    stageBgCarousel.syncSelected(ORIGINAL_BG_ID);
+    syncStageChromaRender();
+    els.stagePoster?.classList.add('hidden');
+    return;
+  }
   if (isCurrentAvatarGreenScreen() && bgCfg && typeof bgCfg === 'object') {
     const ck = bgCfg.chroma_key || {};
     bgState.background_id = bgCfg.background_id || null;
@@ -2335,8 +2471,94 @@ window.addEventListener('resize', () => {
 });
 
 async function bootstrap() {
+  if (surfaceMode.lang) currentLang = surfaceMode.lang;
   applyLanguage(currentLang);
-  const st = await (await fetch('/api/v1/status')).json();
+
+  if (surfaceMode.enableBridge && surfaceMode.parentOrigin) {
+    bridge = new StagePostMessageBridge({
+      expectedOrigin: surfaceMode.parentOrigin,
+      onCommand: (cmd) => {
+        if (cmd.type === 'set_token' && cmd.token) {
+          embedSessionToken = String(cmd.token).trim();
+        } else if (cmd.type === 'send_message' && cmd.text) {
+          void sendChat(String(cmd.text));
+        } else if (cmd.type === 'interrupt') {
+          triggerInterrupt();
+        } else if (cmd.type === 'set_theme' && (cmd.theme === 'light' || cmd.theme === 'dark')) {
+          document.documentElement.setAttribute('data-ta-theme', cmd.theme);
+        } else if (cmd.type === 'set_lang' && (cmd.lang === 'zh' || cmd.lang === 'en')) {
+          applyLanguage(cmd.lang);
+        } else if (cmd.type === 'reset_context') {
+          void startNewChat();
+        }
+      },
+    });
+    bridge.attach();
+  }
+
+  if (surfaceMode.enableKiosk) {
+    kioskChrome = mountKioskChrome(document, {
+      lang: currentLang,
+      onSubmitToken: async (tok) => {
+        const res = await kioskCtrl.pairWithToken(tok);
+        if (res.ok) {
+          window.location.reload();
+        }
+        return res;
+      },
+      onResetVisitor: () => {
+        kioskCtrl?.markActivity();
+      },
+    });
+    kioskCtrl = new KioskController({
+      idleResetS: surfaceMode.idleResetS,
+      onLockChange: (locked, reason) => kioskChrome?.setLocked(locked, reason),
+      onCountdownTick: (rem) => kioskChrome?.setCountdown(rem, KIOSK_COUNTDOWN_WARN_S),
+      onAutoReset: () => {
+        void startNewChat();
+      },
+      onPendingRoleSwitch: (nextRoleId) => {
+        if (nextRoleId && nextRoleId !== currentRoleId) {
+          window.location.reload();
+        }
+      },
+      isIdle: () => !isGenerating && !(media?.isAudioActive?.()),
+      hasConversation: () => Boolean(els.chatLog && !els.chatLog.classList.contains('hidden') && els.chatLog.children.length > 0),
+      getCurrentRoleId: () => currentRoleId,
+    });
+    if (surfaceMode.rejectedQueryDeviceToken) {
+      window.history?.replaceState?.(null, '', '/?kiosk=1');
+      kioskCtrl.setLocked(true, 'query_token_forbidden');
+      return;
+    }
+    if (surfaceMode.hashDeviceToken) {
+      const pairRes = await kioskCtrl.pairWithHashToken(
+        surfaceMode.hashDeviceToken,
+        window.location.pathname + window.location.search,
+        window.location.hash,
+      );
+      if (!pairRes.ok) return;
+    } else {
+      const existing = await kioskCtrl.checkExistingSession();
+      if (!existing.ok && existing.status === 401) return;
+    }
+    for (const evtName of ['pointerdown', 'keydown', 'touchstart']) {
+      document.addEventListener(evtName, () => kioskCtrl?.markActivity(), { passive: true });
+    }
+    kioskCtrl.startHeartbeat();
+    kioskCtrl.startIdleWatch();
+  }
+
+  const stResp = await fetch('/api/v1/status', {
+    credentials: 'same-origin',
+    headers: getRuntimeAuthHeaders(),
+  });
+  if (!stResp.ok) {
+    const errPayload = await stResp.json().catch(() => ({}));
+    bridge?.emit('talkalive:error', { status: stResp.status, code: errPayload.code || 'STATUS_FAILED', message: errPayload.message || 'Unauthorized' });
+    throw new Error(errPayload.message || `HTTP ${stResp.status}`);
+  }
+  const st = await stResp.json();
   activeLipsyncBackend = st.active?.lipsync || 'mock';
   gpuLipsyncBackend = activeLipsyncBackend !== 'mock' ? activeLipsyncBackend : '';
   userForcedMock = activeLipsyncBackend === 'mock';
@@ -2347,12 +2569,12 @@ async function bootstrap() {
   hasLlmKey = Boolean(st.has_llm_key);
   syncModePopoverContent();
 
-  asrActive = (st.active?.asr || 'off') !== 'off';
+  asrActive = surfaceMode.mic === 'off' ? false : ((st.active?.asr || 'off') !== 'off');
   updateMicButton();
 
   const urlParams = new URLSearchParams(window.location.search || '');
-  const queryRoleId = urlParams.get('role') || urlParams.get('role_id') || '';
-  const shouldOpenBg = urlParams.get('open_bg') === '1';
+  const queryRoleId = surfaceMode.roleId || urlParams.get('role') || urlParams.get('role_id') || '';
+  const shouldOpenBg = surfaceMode.showBgControls && urlParams.get('open_bg') === '1';
 
   demoAvatars = st.demo_avatars && typeof st.demo_avatars === 'object' ? st.demo_avatars : {};
   runtimeModeInfo = st.runtime_mode || null;
@@ -2361,6 +2583,9 @@ async function bootstrap() {
     ? queryRoleId
     : (st.default_role_id || studioRoles[0]?.id || '');
   const defaultRole = studioRoles.find((r) => r.id === currentRoleId);
+  if (surfaceMode.enableKiosk && defaultRole?.embed_config?.kiosk_idle_reset_s && !urlParams.has('idle_reset')) {
+    kioskCtrl?.setIdleResetSeconds(defaultRole.embed_config.kiosk_idle_reset_s);
+  }
   const fallbackReadyKey = Object.keys(demoAvatars).find((k) => isAvatarAvailableForStage(k))
     || Object.keys(demoAvatars)[0]
     || 'female';
@@ -2387,6 +2612,7 @@ async function bootstrap() {
   syncMuteIcon();
 
   keepalive = new StageKeepaliveController({
+    kioskMode: surfaceMode.enableKiosk,
     isGpuMode: () => isGpuWebRTCMode(),
     isDocumentHidden: () => Boolean(typeof document !== 'undefined' && document.hidden),
     isMediaLive: () => media?.mode === 'livetalking',
@@ -2422,6 +2648,14 @@ async function bootstrap() {
     reconnectWs: () => {
       if (wsShouldReconnect && sessionId) connectWebSocket();
     },
+    onWsSessionGone: async () => {
+      try {
+        await createFreshBackendSession(isGpuWebRTCMode() ? activeLipsyncBackend : 'mock');
+        return true;
+      } catch {
+        return false;
+      }
+    },
     isWsOpenOrConnecting: () => Boolean(
       ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING),
     ),
@@ -2450,6 +2684,7 @@ async function bootstrap() {
       controller?.ended(activeTurnId);
     },
   });
+  media.setForceTransparent(surfaceMode.forceTransparent);
   media.setSoundEnabled(ttsEnabled);
 
   renderSwitchMenu();
@@ -2458,13 +2693,20 @@ async function bootstrap() {
 
   const sessResp = await fetch('/api/v1/session', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    headers: getRuntimeAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({
       backend: isGpuWebRTCMode() ? activeLipsyncBackend : 'mock',
       avatar_id: initialProfile.idle_avatar_id,
+      channel: surfaceMode.mode === 'standard' ? 'stage' : surfaceMode.mode,
       ...(currentRoleId ? { role_id: currentRoleId } : {}),
     }),
   });
+  if (!sessResp.ok) {
+    const errPayload = await sessResp.json().catch(() => ({}));
+    bridge?.emit('talkalive:error', { status: sessResp.status, code: errPayload.code || 'SESSION_FAILED', message: errPayload.message || 'Session denied' });
+    throw new Error(errPayload.message || `HTTP ${sessResp.status}`);
+  }
   const sess = await sessResp.json();
   sessionId = sess.session_id;
   // Prefer the session-scoped ICE list: anonymous /status only exposes STUN in public token mode.
@@ -2486,6 +2728,7 @@ async function bootstrap() {
   connectWebSocket();
   applyRoleBackgroundConfig(defaultRole?.background_config || null);
   if (shouldOpenBg) openBgPopover();
+  bridge?.emit('talkalive:ready', { sessionId, roleId: currentRoleId, mode: surfaceMode.mode });
 }
 
 // Background Strip Event Bindings (session-only temporary preview)
