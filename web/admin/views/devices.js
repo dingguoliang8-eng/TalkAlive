@@ -516,7 +516,7 @@ export async function renderDevices(ctx) {
         if (!dev) return;
         const menuItems = [
           {
-            label: en ? 'Rotate Token & Get Link' : '轮换令牌并获取新链接',
+            label: t('rotateToken', lang),
             dataAttr: `data-action="rotate" data-id="${escapeHtml(dev.id)}"`,
             onClick: async () => {
               try {
@@ -524,18 +524,6 @@ export async function renderDevices(ctx) {
                 await renderDevices(ctx);
                 showTokenOnceModal(res.device_token, dev.role_id || '');
               } catch (err) { showError(err); }
-            },
-          },
-          {
-            label: en ? 'Copy Manual Kiosk URL (/?kiosk=1)' : '复制手动配对页链接 (/?kiosk=1)',
-            onClick: async () => {
-              const url = `${location.origin}/?kiosk=1`;
-              try {
-                await navigator.clipboard.writeText(url);
-                toast(t('copied', lang));
-              } catch {
-                toast(url);
-              }
             },
           },
           {
@@ -629,31 +617,11 @@ export async function renderDevices(ctx) {
 
   const showTokenOnceModal = (token, roleId = '') => {
     const curl = buildCurlHeartbeat(location.origin, token, roleId);
-    const kioskPairUrl = `${location.origin}/?kiosk=1#device_token=${encodeURIComponent(token)}`;
-    const manualKioskUrl = `${location.origin}/?kiosk=1`;
     openModal(t('tokenOnceTitle', lang), `
       <div class="callout callout-warn">${escapeHtml(t('tokenOnceHint', lang))}</div>
-      <div class="field ta-kiosk-pair-block">
-        <label>${escapeHtml(en ? '1. Device Token (tad_...)' : '1. 一次性设备令牌 (tad_...)')}</label>
-        <div class="code-box" id="onceTokenBox">${escapeHtml(token)}</div>
-        <div style="margin-top:8px"><button type="button" class="btn btn-sm" id="copyTokenBtn">${escapeHtml(t('copyToken', lang))}</button></div>
-      </div>
-      <div class="field ta-kiosk-pair-block">
-        <label>${escapeHtml(en ? '2. Kiosk One-Click Pairing Link (#device_token)' : '2. 展厅大屏一键配对链接（#device_token）')}</label>
-        <div class="code-box mono" id="onceKioskPairUrl">${escapeHtml(kioskPairUrl)}</div>
-        <div class="field-help">${escapeHtml(en
-          ? 'Uses URL fragment (#) so tokens never hit server/proxy logs. Auto-exchanges for a persistent HttpOnly SameSite=Strict Cookie and strips the address bar; revoking takes effect within 30s.'
-          : '采用 # Hash 传递（不进入服务端与反代日志），打开后自动换取持久 HttpOnly SameSite=Strict Cookie 并清空地址栏；断电重启不失效，后台吊销 ≤30s 立即锁定。')}</div>
-        <div style="margin-top:8px"><button type="button" class="btn btn-primary btn-sm" id="copyKioskUrlBtn">${escapeHtml(en ? 'Copy Kiosk Pairing Link' : '复制一键配对链接')}</button></div>
-      </div>
-      <details class="detail-fold" style="margin-top:10px">
-        <summary><span>${escapeHtml(en ? '3. Manual Pairing URL & curl Heartbeat' : '3. 手动配对入口与 curl 心跳示例')}</span></summary>
-        <div class="field" style="margin-top:10px">
-          <label>${escapeHtml(en ? 'Manual Pairing Page' : '手动配对页入口')}</label>
-          <div class="code-box mono">${escapeHtml(manualKioskUrl)}</div>
-        </div>
-        <div class="field"><label>curl heartbeat</label><div class="code-box">${escapeHtml(curl)}</div></div>
-      </details>
+      <div class="code-box" id="onceTokenBox">${escapeHtml(token)}</div>
+      <div style="margin:10px 0 12px"><button class="btn btn-primary btn-sm" id="copyTokenBtn">${escapeHtml(t('copyToken', lang))}</button></div>
+      <div class="field"><label>curl heartbeat</label><div class="code-box">${escapeHtml(curl)}</div></div>
     `, (body) => {
       body.querySelector('#copyTokenBtn').onclick = async () => {
         try {
@@ -661,14 +629,6 @@ export async function renderDevices(ctx) {
           toast(t('copied', lang));
         } catch {
           toast(token);
-        }
-      };
-      body.querySelector('#copyKioskUrlBtn').onclick = async () => {
-        try {
-          await navigator.clipboard.writeText(kioskPairUrl);
-          toast(t('copied', lang));
-        } catch {
-          toast(kioskPairUrl);
         }
       };
     });

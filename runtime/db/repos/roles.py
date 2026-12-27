@@ -6,7 +6,6 @@ import json
 import sqlite3
 from typing import Any
 
-from runtime.admin.security import validate_allowed_origins
 from runtime.db.repos._common import (
     DEFAULT_SYSTEM_PROMPT,
     AssetDisabledError,
@@ -14,41 +13,6 @@ from runtime.db.repos._common import (
     _now_iso,
     _parse_knowledge_bindings,
 )
-
-
-def _normalize_quick_prompts(raw: Any) -> list[str]:
-    if raw is None:
-        return []
-    if isinstance(raw, str):
-        try:
-            raw = json.loads(raw)
-        except json.JSONDecodeError:
-            return []
-    if not isinstance(raw, list):
-        raise ValueError("quick_prompts must be a list of strings")
-    cleaned: list[str] = []
-    for item in raw:
-        text = str(item or "").strip()
-        if text:
-            cleaned.append(text[:160])
-        if len(cleaned) >= 6:
-            break
-    return cleaned
-
-
-def _normalize_embed_config(raw: Any) -> dict[str, Any] | None:
-    if raw is None:
-        return None
-    if isinstance(raw, str):
-        if not raw.strip():
-            return None
-        try:
-            raw = json.loads(raw)
-        except json.JSONDecodeError as exc:
-            raise ValueError(f"Invalid embed_config_json: {exc}") from exc
-    if not isinstance(raw, dict):
-        raise ValueError("embed_config must be a JSON object or null")
-    return dict(raw)
 
 
 class RolesRepoMixin:
@@ -100,37 +64,6 @@ class RolesRepoMixin:
         else:
             d["avatar_default_background_config_json"] = None
             d["avatar_default_background_config"] = None
-        raw_origins = d.get("allowed_origins_json")
-        if isinstance(raw_origins, str) and raw_origins.strip():
-            try:
-                parsed_origins = json.loads(raw_origins)
-                d["allowed_origins"] = [str(x) for x in parsed_origins if isinstance(x, str)] if isinstance(parsed_origins, list) else []
-            except json.JSONDecodeError:
-                d["allowed_origins"] = []
-        else:
-            d["allowed_origins_json"] = "[]"
-            d["allowed_origins"] = []
-        raw_qp = d.get("quick_prompts_json")
-        if isinstance(raw_qp, str) and raw_qp.strip():
-            try:
-                parsed_qp = json.loads(raw_qp)
-                d["quick_prompts"] = [str(x) for x in parsed_qp if isinstance(x, str)] if isinstance(parsed_qp, list) else []
-            except json.JSONDecodeError:
-                d["quick_prompts"] = []
-        else:
-            d["quick_prompts_json"] = "[]"
-            d["quick_prompts"] = []
-        raw_ec = d.get("embed_config_json")
-        if isinstance(raw_ec, str) and raw_ec.strip():
-            try:
-                parsed_ec = json.loads(raw_ec)
-                d["embed_config"] = parsed_ec if isinstance(parsed_ec, dict) else None
-            except json.JSONDecodeError:
-                d["embed_config"] = None
-        else:
-            d["embed_config_json"] = None
-            d["embed_config"] = None
-        d["preset_key"] = str(d.get("preset_key") or "")
         return d
 
     def _role_select(self, where: str = "", params: tuple[Any, ...] = ()) -> list[dict[str, Any]]:
@@ -170,22 +103,6 @@ class RolesRepoMixin:
             all_rows = self._role_select("WHERE r.is_enabled = 1")
             return all_rows[0] if all_rows else None
 
-    @staticmethod
-    def _dedupe_role_name_locked(conn: sqlite3.Connection, base_name: str, *, start_suffix: int = 2) -> str:
-        clean = (base_name or "").strip()[:120]
-        if not clean:
-            raise ValueError("Role name is required")
-        exists = conn.execute("SELECT 1 FROM roles WHERE name = ? LIMIT 1", (clean,)).fetchone()
-        if exists is None:
-            return clean
-        n = max(2, int(start_suffix))
-        while True:
-            suffix = f" ({n})"
-            candidate = f"{clean[: max(1, 120 - len(suffix))]}{suffix}"
-            if conn.execute("SELECT 1 FROM roles WHERE name = ? LIMIT 1", (candidate,)).fetchone() is None:
-                return candidate
-            n += 1
-
     def create_role(
         self,
         *,
@@ -202,19 +119,11 @@ class RolesRepoMixin:
         lipsync_config_id: str | None = None,
         opening_line: str = "",
         emotion_profile: str = "demo_9state",
-        allowed_origins: list[str] | None = None,
-        quick_prompts: list[str] | None = None,
-        embed_config: dict[str, Any] | None = None,
-        preset_key: str = "",
         is_enabled: bool = True,
-        dedupe_name: bool = False,
     ) -> dict[str, Any]:
         clean_name = (name or "").strip()
         if not clean_name:
             raise ValueError("Role name is required")
-        norm_origins = validate_allowed_origins(allowed_origins)
-        norm_qp = _normalize_quick_prompts(quick_prompts)
-        norm_ec = _normalize_embed_config(embed_config)
         rid = _new_id("role")
         now = _now_iso()
         norm_bindings = _parse_knowledge_bindings(knowledge_bindings, knowledge_base_id, strict=True)
@@ -243,7 +152,6 @@ class RolesRepoMixin:
                 )
         with self._lock:
             conn = self._connect()
-            final_name = self._dedupe_role_name_locked(conn, clean_name) if dedupe_name else clean_name[:120]
             try:
                 conn.execute(
                     """
@@ -251,14 +159,12 @@ class RolesRepoMixin:
                         id, name, description, avatar_id, voice_id, knowledge_base_id,
                         system_prompt, opening_line, emotion_profile, is_default, is_enabled,
                         asr_config_id, llm_config_id, tts_config_id, lipsync_config_id,
-                        knowledge_bindings_json,
-                        allowed_origins_json, quick_prompts_json, embed_config_json, preset_key,
-                        created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        knowledge_bindings_json, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         rid,
-                        final_name,
+                        clean_name[:120],
                         (description or "")[:500],
                         avatar_id,
                         voice_id,
@@ -272,10 +178,6 @@ class RolesRepoMixin:
                         tts_config_id or None,
                         lipsync_config_id or None,
                         json.dumps(norm_bindings, ensure_ascii=False),
-                        json.dumps(norm_origins, ensure_ascii=False),
-                        json.dumps(norm_qp, ensure_ascii=False),
-                        json.dumps(norm_ec, ensure_ascii=False) if norm_ec is not None else None,
-                        str(preset_key or "")[:64],
                         now,
                         now,
                     ),
@@ -304,10 +206,6 @@ class RolesRepoMixin:
         system_prompt: str | None = None,
         opening_line: str | None = None,
         emotion_profile: str | None = None,
-        allowed_origins: list[str] | None = None,
-        quick_prompts: list[str] | None = None,
-        embed_config: dict[str, Any] | None = "__KEEP__",  # type: ignore[assignment]
-        preset_key: str | None = None,
         is_enabled: bool | None = None,
     ) -> dict[str, Any]:
         current = self.get_role(role_id)
@@ -315,26 +213,6 @@ class RolesRepoMixin:
             raise KeyError("Role not found")
         if is_enabled is False and current["is_default"]:
             raise ValueError("默认角色不能停用，请先将其他角色设为默认")
-        next_origins = (
-            validate_allowed_origins(allowed_origins)
-            if allowed_origins is not None
-            else current.get("allowed_origins", [])
-        )
-        next_qp = (
-            _normalize_quick_prompts(quick_prompts)
-            if quick_prompts is not None
-            else current.get("quick_prompts", [])
-        )
-        next_ec = (
-            current.get("embed_config")
-            if embed_config == "__KEEP__"
-            else _normalize_embed_config(embed_config)
-        )
-        next_preset_key = (
-            str(preset_key or "")[:64]
-            if preset_key is not None
-            else str(current.get("preset_key") or "")
-        )
         if knowledge_bindings is not None:
             norm_bindings = _parse_knowledge_bindings(knowledge_bindings, None, strict=True)
             local_first = next((b["id"] for b in norm_bindings if b["type"] == "local"), None)
@@ -388,9 +266,7 @@ class RolesRepoMixin:
                         knowledge_base_id = ?, system_prompt = ?, opening_line = ?,
                         emotion_profile = ?, is_enabled = ?,
                         asr_config_id = ?, llm_config_id = ?, tts_config_id = ?, lipsync_config_id = ?,
-                        knowledge_bindings_json = ?,
-                        allowed_origins_json = ?, quick_prompts_json = ?, embed_config_json = ?, preset_key = ?,
-                        updated_at = ?
+                        knowledge_bindings_json = ?, updated_at = ?
                     WHERE id = ?
                     """,
                     (
@@ -408,10 +284,6 @@ class RolesRepoMixin:
                         next_tts,
                         next_lipsync,
                         json.dumps(norm_bindings, ensure_ascii=False),
-                        json.dumps(next_origins, ensure_ascii=False),
-                        json.dumps(next_qp, ensure_ascii=False),
-                        json.dumps(next_ec, ensure_ascii=False) if next_ec is not None else None,
-                        next_preset_key,
                         now,
                         role_id,
                     ),
@@ -422,64 +294,6 @@ class RolesRepoMixin:
         updated = self.get_role(role_id)
         assert updated is not None
         return updated
-
-    def clone_role(self, role_id: str, *, name: str | None = None) -> dict[str, Any]:
-        """Deep-copy all role fields (model bindings, KB, emotion override, background, embed/origins/prompts) with auto name deduplication."""
-        src = self.get_role(role_id)
-        if src is None:
-            raise KeyError("Role not found")
-        rid = _new_id("role")
-        now = _now_iso()
-        base_name = (name or "").strip() or str(src["name"])
-        with self._lock:
-            conn = self._connect()
-            final_name = self._dedupe_role_name_locked(conn, base_name)
-            try:
-                conn.execute(
-                    """
-                    INSERT INTO roles (
-                        id, name, description, avatar_id, voice_id, knowledge_base_id,
-                        system_prompt, opening_line, emotion_profile, is_default, is_enabled,
-                        asr_config_id, llm_config_id, tts_config_id, lipsync_config_id,
-                        knowledge_bindings_json, emotion_override_json, background_config_json,
-                        allowed_origins_json, quick_prompts_json, embed_config_json, preset_key,
-                        created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        rid,
-                        final_name,
-                        src.get("description", ""),
-                        src["avatar_id"],
-                        src["voice_id"],
-                        src.get("knowledge_base_id"),
-                        src["system_prompt"],
-                        src.get("opening_line", ""),
-                        src.get("emotion_profile", "demo_9state"),
-                        1 if src.get("is_enabled", True) else 0,
-                        src.get("asr_config_id"),
-                        src.get("llm_config_id"),
-                        src.get("tts_config_id"),
-                        src.get("lipsync_config_id"),
-                        json.dumps(src.get("knowledge_bindings") or [], ensure_ascii=False),
-                        src.get("emotion_override_json"),
-                        src.get("background_config_json"),
-                        json.dumps(src.get("allowed_origins") or [], ensure_ascii=False),
-                        json.dumps(src.get("quick_prompts") or [], ensure_ascii=False),
-                        json.dumps(src.get("embed_config"), ensure_ascii=False)
-                        if src.get("embed_config") is not None
-                        else None,
-                        str(src.get("preset_key") or ""),
-                        now,
-                        now,
-                    ),
-                )
-                conn.commit()
-            except sqlite3.IntegrityError as exc:
-                raise ValueError(f"Cannot clone role: {exc}") from exc
-        cloned = self.get_role(rid)
-        assert cloned is not None
-        return cloned
 
     def set_default_role(self, role_id: str) -> dict[str, Any]:
         if self.get_role(role_id) is None:

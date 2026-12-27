@@ -60,13 +60,6 @@ class SessionRecord:
     owner_kind: str = "anonymous"
     owner_token_hash: str | None = None
     device_id: str | None = None
-    allowed_origins: list[str] = field(default_factory=list)
-    expires_at: float | None = None
-    allow_speak_inject: bool = True
-    channel: str = "stage"
-    session_token_hash: str | None = None
-    speak_queue: Any = None
-    speak_worker_task: asyncio.Task[None] | None = None
     resolved_avatar: str | None = None
     active_ws: Any = None
     ws_epoch: int = 0
@@ -84,21 +77,6 @@ class SessionRecord:
         self.last_active_at = utc_iso_now()
 
 
-async def cancel_session_speak_queue(rec: SessionRecord) -> int:
-    """Clear pending /speak queue items and cancel any running speak worker task."""
-    cleared = 0
-    q = getattr(rec, "speak_queue", None)
-    if q is not None:
-        cleared = len(q)
-        q.clear()
-    task = getattr(rec, "speak_worker_task", None)
-    if task is not None and not task.done():
-        task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
-    rec.speak_worker_task = None
-    return cleared
-
-
 async def close_session(state: Any, session_id: str) -> bool:
     rec = state.sessions.pop(session_id, None)
     if rec is None:
@@ -113,11 +91,6 @@ async def close_session(state: Any, session_id: str) -> bool:
             logger.debug("close_session barge_in ignored for %s: %s", session_id, exc)
     if rec.active_task is not None and not rec.active_task.done():
         rec.active_task.cancel()
-    await cancel_session_speak_queue(rec)
-    if rec.session_token_hash and isinstance(getattr(state, "session_tokens", None), dict):
-        tok_rec = state.session_tokens.get(rec.session_token_hash)
-        if tok_rec is not None and getattr(tok_rec, "active_session_id", None) == session_id:
-            tok_rec.active_session_id = None
     ws = rec.active_ws
     rec.active_ws = None
     rec.ws_connected = False
@@ -164,7 +137,6 @@ async def reset_session_context(
     if active_task is not None and not active_task.done():
         active_task.cancel()
         await asyncio.gather(active_task, return_exceptions=True)
-    await cancel_session_speak_queue(rec)
     rec.active_turn_id = None
     rec.active_pipe = None
     rec.history.clear()
@@ -190,8 +162,6 @@ async def reset_session_context(
 
 
 def _is_session_expired(state: Any, rec: SessionRecord, now: float) -> bool:
-    if rec.expires_at is not None and now >= rec.expires_at:
-        return True
     if rec.active_task is not None and not rec.active_task.done():
         return False
     has_ws = bool(getattr(rec, "ws_connected", False))
