@@ -1411,13 +1411,30 @@ def create_app(config: TalkAliveConfig | None = None) -> FastAPI:
     @app.get("/")
     def index_page(request: Request) -> FileResponse:
         resp = FileResponse(web_dir / "index.html")
-        if str(request.query_params.get("embed") or "").strip().lower() in {"1", "true"}:
-            req_role = str(request.query_params.get("role") or request.query_params.get("role_id") or "").strip()
-            role = state.store.get_role(req_role) if req_role else state.store.get_default_role()
-            origins = list(role.get("allowed_origins") or []) if role else []
-            if origins:
-                ancestors = " ".join(["'self'", *origins])
-                resp.headers["Content-Security-Policy"] = f"frame-ancestors {ancestors}"
+        resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        is_kiosk = str(request.query_params.get("kiosk") or "").strip().lower() in {"1", "true"}
+        is_embed = (not is_kiosk) and str(request.query_params.get("embed") or "").strip().lower() in {"1", "true"}
+        origins: list[str] = []
+        if is_embed:
+            role_vals = [v.strip() for v in request.query_params.getlist("role") if v.strip()]
+            role_id_vals = [v.strip() for v in request.query_params.getlist("role_id") if v.strip()]
+            ambiguous = (
+                len(set(role_vals)) > 1
+                or len(set(role_id_vals)) > 1
+                or (bool(role_vals) and bool(role_id_vals) and set(role_vals) != set(role_id_vals))
+            )
+            if not ambiguous:
+                req_role = (role_vals or role_id_vals or [""])[0]
+                role = state.store.get_role(req_role) if req_role else state.store.get_default_role()
+                origins = list(role.get("allowed_origins") or []) if role else []
+        if is_embed and origins:
+            ancestors = " ".join(["'self'", *origins])
+            resp.headers["Content-Security-Policy"] = f"frame-ancestors {ancestors}"
+        else:
+            # Fail-closed framing for non-embed pages, unknown roles, or roles without DB allowed_origins.
+            # Top-level OBS Browser Source is not inside an iframe, so frame-ancestors 'self' does not affect it.
+            resp.headers["Content-Security-Policy"] = "frame-ancestors 'self'"
+            resp.headers["X-Frame-Options"] = "SAMEORIGIN"
         return resp
 
     if web_dir.is_dir():

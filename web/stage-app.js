@@ -23,7 +23,10 @@ import {
   applySurfaceModeDocumentClasses,
   parseStageSurfaceMode,
 } from './stage-modes.js?v=43';
-import { StagePostMessageBridge } from './stage-bridge.js?v=43';
+import {
+  StagePostMessageBridge,
+  createEmbedBootstrapRunner,
+} from './stage-bridge.js?v=43';
 import {
   KioskController,
   KIOSK_COUNTDOWN_WARN_S,
@@ -233,13 +236,14 @@ const I18N = {
 const surfaceMode = parseStageSurfaceMode(window.location?.search || '', window.location?.hash || '');
 applySurfaceModeDocumentClasses(document, surfaceMode);
 
-let embedSessionToken = surfaceMode.initialToken || '';
+let embedSessionToken = (surfaceMode.obs && !surfaceMode.parentOrigin) ? (surfaceMode.initialToken || '') : '';
 let bridge = null;
 let kioskCtrl = null;
 let kioskChrome = null;
 let obsWarnTimer = null;
 let awaitingEmbedToken = false;
 let embedBootstrapInFlight = false;
+let pendingBootstrapRetry = false;
 
 if (surfaceMode.hadQueryToken) {
   try {
@@ -272,7 +276,7 @@ function getRuntimeAuthHeaders(extra = {}) {
     'X-TalkAlive-Surface': surfaceMode.mode,
     ...extra,
   };
-  if (surfaceMode.parentOrigin) {
+  if (surfaceMode.enableBridge && surfaceMode.parentOrigin) {
     hdrs['X-TalkAlive-Embed-Origin'] = surfaceMode.parentOrigin;
   }
   if (embedSessionToken) {
@@ -281,18 +285,30 @@ function getRuntimeAuthHeaders(extra = {}) {
   return hdrs;
 }
 
-async function retryEmbedBootstrap() {
-  if (embedBootstrapInFlight || sessionId) return;
-  embedBootstrapInFlight = true;
-  awaitingEmbedToken = false;
-  try {
-    await bootstrap();
-  } catch (err) {
+const bootstrapRunner = createEmbedBootstrapRunner({
+  run: async () => {
+    embedBootstrapInFlight = true;
+    try {
+      await bootstrap();
+    } finally {
+      embedBootstrapInFlight = false;
+      pendingBootstrapRetry = bootstrapRunner.hasPendingRetry();
+    }
+  },
+  hasSession: () => Boolean(sessionId),
+  onError: (err) => {
     setConnection(false, 'connInitFailed');
     appendMessage('error', `${t('initFailedPrefix')}: ${err.message}`);
-  } finally {
-    embedBootstrapInFlight = false;
+  },
+});
+
+function retryEmbedBootstrap() {
+  if (sessionId) return Promise.resolve();
+  awaitingEmbedToken = false;
+  if (bootstrapRunner.isInFlight()) {
+    pendingBootstrapRetry = true;
   }
+  return bootstrapRunner.requestRetry();
 }
 
 function showObsNonGreenWarning() {
@@ -1118,9 +1134,10 @@ function connectWebSocket() {
   if (!sessionId) return;
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const wsParams = new URLSearchParams();
+  wsParams.set('surface', surfaceMode.mode);
   if (currentRoleId && surfaceMode.allowWsRoleSwitch) wsParams.set('role_id', currentRoleId);
   if (embedSessionToken) wsParams.set('session_token', embedSessionToken);
-  if (surfaceMode.parentOrigin) wsParams.set('parent_origin', surfaceMode.parentOrigin);
+  if (surfaceMode.enableBridge && surfaceMode.parentOrigin) wsParams.set('parent_origin', surfaceMode.parentOrigin);
   const roleQuery = wsParams.toString() ? `?${wsParams.toString()}` : '';
   const sock = new WebSocket(`${proto}//${location.host}/ws/chat/${encodeURIComponent(sessionId)}${roleQuery}`);
   ws = sock;
@@ -2494,6 +2511,7 @@ window.addEventListener('resize', () => {
 });
 
 async function bootstrap() {
+  const hadTokenAtStart = Boolean(embedSessionToken);
   if (surfaceMode.lang) currentLang = surfaceMode.lang;
   applyLanguage(currentLang);
 
@@ -2505,7 +2523,7 @@ async function bootstrap() {
           const nextTok = String(cmd.token).trim();
           const changed = nextTok !== embedSessionToken;
           embedSessionToken = nextTok;
-          if (!sessionId && (awaitingEmbedToken || changed)) {
+          if (!sessionId && (awaitingEmbedToken || changed || embedBootstrapInFlight)) {
             void retryEmbedBootstrap();
           }
         } else if (cmd.type === 'send_message' && cmd.text) {
@@ -2586,17 +2604,27 @@ async function bootstrap() {
   if (!stResp.ok) {
     const errPayload = await stResp.json().catch(() => ({}));
     if (stResp.status === 401 && surfaceMode.enableBridge) {
-      awaitingEmbedToken = true;
-      bridge?.emit('talkalive:token_required', { roleId: surfaceMode.roleId, status: 401 });
+      if (!hadTokenAtStart && embedSessionToken) {
+        void retryEmbedBootstrap();
+      } else {
+        awaitingEmbedToken = true;
+        bridge?.emit('talkalive:token_required', { roleId: surfaceMode.roleId, status: 401 });
+      }
       return;
     }
     bridge?.emit('talkalive:error', { status: stResp.status, code: errPayload.code || 'STATUS_FAILED', message: errPayload.message || 'Unauthorized' });
     throw new Error(errPayload.message || `HTTP ${stResp.status}`);
   }
   const st = await stResp.json();
-  if (st.auth_mode === 'token' && surfaceMode.enableBridge && !embedSessionToken) {
-    awaitingEmbedToken = true;
-    bridge?.emit('talkalive:token_required', { roleId: surfaceMode.roleId, authMode: 'token' });
+  if (st.auth_mode === 'token' && surfaceMode.enableBridge && !hadTokenAtStart) {
+    if (!embedSessionToken) {
+      awaitingEmbedToken = true;
+      bridge?.emit('talkalive:token_required', { roleId: surfaceMode.roleId, authMode: 'token' });
+    } else {
+      // Token arrived via postMessage while unauthenticated /status was in flight;
+      // exit cleanly so bootstrapRunner performs a single authenticated rerun (never double-POST /session).
+      void retryEmbedBootstrap();
+    }
     return;
   }
   activeLipsyncBackend = st.active?.lipsync || 'mock';
@@ -2746,8 +2774,12 @@ async function bootstrap() {
   if (!sessResp.ok) {
     const errPayload = await sessResp.json().catch(() => ({}));
     if (sessResp.status === 401 && surfaceMode.enableBridge) {
-      awaitingEmbedToken = true;
-      bridge?.emit('talkalive:token_required', { roleId: currentRoleId || surfaceMode.roleId, status: 401 });
+      if (!hadTokenAtStart && embedSessionToken) {
+        void retryEmbedBootstrap();
+      } else {
+        awaitingEmbedToken = true;
+        bridge?.emit('talkalive:token_required', { roleId: currentRoleId || surfaceMode.roleId, status: 401 });
+      }
       return;
     }
     bridge?.emit('talkalive:error', { status: sessResp.status, code: errPayload.code || 'SESSION_FAILED', message: errPayload.message || 'Session denied' });
@@ -2912,7 +2944,4 @@ for (const btn of document.querySelectorAll('.quick-prompt')) {
   btn.onclick = () => runQuickPromptCard(btn.dataset.promptKey || '', btn.dataset.prompt || '');
 }
 
-bootstrap().catch((err) => {
-  setConnection(false, 'connInitFailed');
-  appendMessage('error', `${t('initFailedPrefix')}: ${err.message}`);
-});
+void bootstrapRunner.start();

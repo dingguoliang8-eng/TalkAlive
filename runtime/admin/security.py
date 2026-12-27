@@ -11,7 +11,7 @@ import secrets
 import time
 from collections.abc import Mapping
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from fastapi.responses import JSONResponse
 
@@ -110,23 +110,68 @@ def is_origin_in_allowlist(origin_header: str | None, allowed_origins: list[str]
     return norm in allowed_set
 
 
+def _referer_matches_embed_iframe(
+    referer_hdr: str,
+    host_hdr: str,
+    *,
+    expected_role_id: str | None = None,
+) -> bool:
+    """Verify Referer is same-origin with Host, served at '/', includes embed=1 (non-kiosk), and matches locked role."""
+    if not referer_hdr or not is_same_origin(None, referer_hdr, host_hdr):
+        return False
+    parsed = urlsplit(referer_hdr)
+    if parsed.path not in {"", "/"}:
+        return False
+    qs = parse_qs(parsed.query, keep_blank_values=False)
+    kiosk_vals = [v.strip().lower() for v in (qs.get("kiosk") or [])]
+    if any(v in {"1", "true"} for v in kiosk_vals):
+        return False
+    embed_vals = [v.strip().lower() for v in (qs.get("embed") or [])]
+    if not any(v in {"1", "true"} for v in embed_vals):
+        return False
+    if expected_role_id is not None:
+        role_vals = [v.strip() for v in (qs.get("role") or []) if v.strip()]
+        role_id_vals = [v.strip() for v in (qs.get("role_id") or []) if v.strip()]
+        if role_vals and role_id_vals and set(role_vals) != set(role_id_vals):
+            return False
+        effective_vals = role_vals or role_id_vals
+        if len(effective_vals) != 1 or effective_vals[0] != expected_role_id:
+            return False
+    return True
+
+
 def is_origin_allowed_for_embed(
     headers: Mapping[str, str],
     allowed_origins: list[str],
     *,
     query_parent_origin: str | None = None,
     allow_same_origin_get_without_origin: bool = False,
+    expected_role_id: str | None = None,
+    role_allowed_origins: list[str] | None = None,
+    require_embed_referer: bool = True,
 ) -> bool:
-    """Validate Origin against allowed_origins with TalkAlive same-origin iframe synergy.
+    """Validate Origin against allowed_origins with strict TalkAlive same-origin iframe synergy.
 
-    Security contract:
-    1. If allowed_origins is empty, allow.
-    2. Direct cross-origin API calls: Origin must be present, non-'null', and in allowed_origins.
-    3. Cross-site <talkalive-stage> iframe (served from TalkAlive's own origin with CSP frame-ancestors):
-       browser sends Origin == TalkAlive Host (or omits Origin on same-origin GET) alongside
-       X-TalkAlive-Embed-Origin (or WS ?parent_origin=). Allowed ONLY when:
-       - embed_origin is strictly in allowed_origins, AND
-       - Origin is strictly same-origin with Host (or for same-origin GET without Origin, Referer/Sec-Fetch-Site proves same-origin embed iframe).
+    Security contract & honest boundary:
+    - `allowed_origins` + CSP `frame-ancestors` defend against browser-side unauthorized third-party
+      iframe embedding and cross-origin browser API calls. HTTP headers alone cannot cryptographically
+      prevent a non-browser client (e.g. `curl`) holding a valid `tast_*` token from forging
+      `Host`/`Origin`/`Referer`.
+    1. If `allowed_origins` is empty, allow.
+    2. Direct cross-origin API/WS calls: `Origin` must be present, non-'null', and in `allowed_origins`.
+    3. Cross-site `<talkalive-stage>` iframe synergy (browser sends `Origin == TalkAlive Host`, or omits
+       `Origin` on same-origin GET, alongside `X-TalkAlive-Embed-Origin` or WS `?parent_origin=`):
+       Allowed ONLY when ALL hold:
+       - `embed_origin` is strictly in `allowed_origins`, AND
+       - `role_allowed_origins` (DB role allowlist) is non-empty AND contains `embed_origin`
+         (token-only allowlists with empty DB role allowlist could not emit HTML `frame-ancestors`,
+         so the same-origin iframe synergy branch MUST reject with 403), AND
+       - `Origin` is strictly same-origin with `Host` (or omitted only on same-origin GET), AND
+       - For HTTP (`require_embed_referer=True`): `Referer` is present, same-origin with `Host`,
+         served at `/`, includes `embed=1` (non-kiosk), and its `role` strictly equals `expected_role_id`
+         (no `Sec-Fetch-Site: same-origin` fallback without `Referer`).
+       - For WS upgrades on an established session (`require_embed_referer=False`): browsers may omit
+         `Referer`, so `Origin == Host` + non-empty DB `role_allowed_origins` + session binding apply.
     """
     if not allowed_origins:
         return True
@@ -137,29 +182,15 @@ def is_origin_allowed_for_embed(
             return False
         if is_origin_in_allowlist(origin_hdr, allowed_origins):
             return True
-        host_hdr = str(headers.get("host") or headers.get("Host") or "").strip()
-        embed_origin = str(
-            headers.get(EMBED_ORIGIN_HEADER_NAME)
-            or headers.get(EMBED_ORIGIN_HEADER_NAME.lower())
-            or query_parent_origin
-            or ""
-        ).strip()
-        if (
-            embed_origin
-            and is_same_origin(origin_hdr, None, host_hdr)
-            and is_origin_in_allowlist(embed_origin, allowed_origins)
-        ):
-            referer_hdr = str(headers.get("referer") or headers.get("Referer") or "").strip()
-            if referer_hdr and not is_same_origin(None, referer_hdr, host_hdr):
-                return False
-            return True
+
+    host_hdr = str(headers.get("host") or headers.get("Host") or "").strip()
+    if origin_hdr:
+        if not is_same_origin(origin_hdr, None, host_hdr):
+            return False
+    elif not allow_same_origin_get_without_origin:
+        # Missing Origin header: strictly rejected for all mutating/WS calls.
         return False
 
-    # Missing Origin header: strictly rejected for all mutating/WS calls;
-    # for same-origin GET (browsers omit Origin on same-origin GET), require both same-origin iframe proof AND allowlisted embed origin.
-    if not allow_same_origin_get_without_origin:
-        return False
-    host_hdr = str(headers.get("host") or headers.get("Host") or "").strip()
     embed_origin = str(
         headers.get(EMBED_ORIGIN_HEADER_NAME)
         or headers.get(EMBED_ORIGIN_HEADER_NAME.lower())
@@ -168,13 +199,23 @@ def is_origin_allowed_for_embed(
     ).strip()
     if not embed_origin or not is_origin_in_allowlist(embed_origin, allowed_origins):
         return False
+
+    # Same-origin iframe synergy requires non-empty DB role allowed_origins covering embed_origin
+    # (otherwise GET /?embed=1 could not have emitted CSP frame-ancestors for this parent origin).
+    if not role_allowed_origins or not is_origin_in_allowlist(embed_origin, role_allowed_origins):
+        return False
+
     referer_hdr = str(headers.get("referer") or headers.get("Referer") or "").strip()
-    sec_fetch_site = str(headers.get("sec-fetch-site") or headers.get("Sec-Fetch-Site") or "").strip().lower()
-    if referer_hdr and is_same_origin(None, referer_hdr, host_hdr) and "embed=1" in referer_hdr:
-        return True
-    if sec_fetch_site == "same-origin":
-        return True
-    return False
+    if require_embed_referer:
+        return _referer_matches_embed_iframe(
+            referer_hdr,
+            host_hdr,
+            expected_role_id=expected_role_id,
+        )
+
+    if referer_hdr and not is_same_origin(None, referer_hdr, host_hdr):
+        return False
+    return True
 
 
 def is_cross_origin_header_present(origin_header: str | None, host_header: str | None) -> bool:

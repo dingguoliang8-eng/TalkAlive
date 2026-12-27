@@ -58,6 +58,7 @@ export class StagePostMessageBridge {
 
   _handleMessage(ev) {
     if (!ev || !ev.data || typeof ev.data !== 'object') return;
+    if (!this._win?.parent || this._win.parent === this._win || ev.source !== this._win.parent) return;
     const evOrigin = normalizeOrigin(ev.origin);
     if (!evOrigin) return;
     if (!this._expectedOrigin || evOrigin !== this._expectedOrigin) return;
@@ -85,4 +86,53 @@ export class StagePostMessageBridge {
       return false;
     }
   }
+}
+
+/**
+ * Single-flight bootstrap coordinator for embed token handshake.
+ * Prevents concurrent bootstrap() runs (and duplicate POST /api/v1/session -> 409) when
+ * set_token arrives via postMessage while the initial /api/v1/status fetch is still in flight.
+ */
+export function createEmbedBootstrapRunner({
+  run,
+  hasSession = () => false,
+  onError = () => {},
+} = {}) {
+  let inFlight = false;
+  let pendingRetry = false;
+  let activePromise = null;
+
+  function trigger() {
+    if (hasSession()) return Promise.resolve();
+    if (inFlight) {
+      pendingRetry = true;
+      return activePromise || Promise.resolve();
+    }
+    inFlight = true;
+    activePromise = (async () => {
+      try {
+        do {
+          pendingRetry = false;
+          if (hasSession()) break;
+          try {
+            await run();
+          } catch (err) {
+            onError(err);
+          }
+        } while (pendingRetry && !hasSession());
+      } finally {
+        inFlight = false;
+        pendingRetry = false;
+        activePromise = null;
+      }
+    })();
+    return activePromise;
+  }
+
+  return {
+    start: () => trigger(),
+    requestRetry: () => trigger(),
+    isInFlight: () => inFlight,
+    hasPendingRetry: () => pendingRetry,
+  };
 }

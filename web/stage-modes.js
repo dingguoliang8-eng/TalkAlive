@@ -78,18 +78,25 @@ export function parseStageSurfaceMode(
   const rawLang = String(qs.get('lang') || hs.get('lang') || '').trim().toLowerCase();
   const lang = rawLang.startsWith('en') ? 'en' : (rawLang.startsWith('zh') ? 'zh' : '');
 
+  const enableBridge = mode === SURFACE_MODES.EMBED || mode === SURFACE_MODES.OBS;
   const roleId = String(qs.get('role') || qs.get('role_id') || '').trim();
-  const parentOrigin = normalizeOriginSafe(qs.get('parent_origin') || '');
+  const parentOrigin = enableBridge ? normalizeOriginSafe(qs.get('parent_origin') || '') : '';
   const idleResetS = clampInt(qs.get('idle_reset') || hs.get('idle_reset'), 15, 600, 60);
 
   // Security red line: NEVER accept ?device_token= in URL query (logs leak).
   const rejectedQueryDeviceToken = qs.has('device_token') && Boolean(String(qs.get('device_token') || '').trim());
   const hashDeviceToken = String(hs.get('device_token') || '').trim();
 
-  // Short-lived tast_* embed token (prefer postMessage or #token=; strip ?token= immediately on init).
+  // Short-lived tast_* token:
+  // - In embed/standard/kiosk modes (or OBS with parentOrigin bridge), URL #token= injection is FORBIDDEN;
+  //   embed tokens MUST arrive via parent postMessage verified against ev.source === window.parent && ev.origin.
+  // - Top-level OBS Browser Source (no parent window / no parent_origin) may supply #token=tast_*.
   const hashToken = String(hs.get('token') || hs.get('session_token') || '').trim();
   const queryToken = String(qs.get('token') || qs.get('session_token') || '').trim();
-  const initialToken = (hashToken.startsWith('tast_') ? hashToken : '') || (queryToken.startsWith('tast_') ? queryToken : '');
+  const allowUrlSessionToken = mode === SURFACE_MODES.OBS && !parentOrigin;
+  const initialToken = allowUrlSessionToken
+    ? ((hashToken.startsWith('tast_') ? hashToken : '') || (queryToken.startsWith('tast_') ? queryToken : ''))
+    : '';
   const hadQueryToken = Boolean(queryToken);
 
   return Object.freeze({
@@ -111,7 +118,7 @@ export function parseStageSurfaceMode(
     showRoleSwitcher: mode === SURFACE_MODES.STANDARD,
     showBgControls: mode === SURFACE_MODES.STANDARD,
     showHud: mode === SURFACE_MODES.STANDARD || (mode === SURFACE_MODES.EMBED && qs.get('hud') === '1'),
-    enableBridge: mode === SURFACE_MODES.EMBED || mode === SURFACE_MODES.OBS,
+    enableBridge,
     enableKiosk: mode === SURFACE_MODES.KIOSK,
     allowWsRoleSwitch: mode === SURFACE_MODES.STANDARD,
     rejectedQueryDeviceToken,

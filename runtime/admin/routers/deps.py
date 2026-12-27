@@ -268,6 +268,7 @@ def authenticate_client_credentials(
     allow_query_session_token: bool = False,
     body_session_token: str | None = None,
     request_method: str = "",
+    require_embed_referer: bool = True,
 ) -> dict[str, Any] | None:
     """Resolve admin token, active tast_* session token, or active tad_* device token (Header or HttpOnly Cookie).
 
@@ -324,12 +325,17 @@ def authenticate_client_credentials(
         explicit_st_presented = True
         st_rec = _resolve_session_token_record(state, cand)
         if st_rec is not None:
+            role_row = state.store.get_role(st_rec.role_id) if st_rec.role_id else None
+            role_allowed_origins = list(role_row.get("allowed_origins") or []) if role_row else []
             q_parent = str(query_params.get("parent_origin") or "").strip() if query_params is not None else ""
             origin_ok = is_origin_allowed_for_embed(
                 headers,
                 list(st_rec.allowed_origins or []),
                 query_parent_origin=q_parent or None,
                 allow_same_origin_get_without_origin=(request_method.upper() == "GET"),
+                expected_role_id=st_rec.role_id,
+                role_allowed_origins=role_allowed_origins,
+                require_embed_referer=require_embed_referer,
             )
             return {
                 "kind": "session_token",
@@ -340,6 +346,7 @@ def authenticate_client_credentials(
                 "device_id": None,
                 "locked_role_id": st_rec.role_id,
                 "allowed_origins": list(st_rec.allowed_origins or []),
+                "role_allowed_origins": role_allowed_origins,
                 "origin_allowed": origin_ok,
                 "allow_speak_inject": bool(st_rec.allow_speak_inject),
                 "max_duration_s": int(st_rec.max_duration_s),
@@ -425,7 +432,7 @@ def check_client_access(
         return None, api_error(
             403,
             "ORIGIN_NOT_ALLOWED",
-            "请求来源 Origin 不在短效会话令牌白名单中（缺失或 null Origin 同样被拒绝）",
+            "请求来源 Origin 不在短效会话令牌白名单中（同源 iframe 协同须携带匹配的 embed=1&role= 同源 Referer 且角色已在 DB 配置 allowed_origins；缺失或 null Origin 同样被拒绝）",
         )
     return principal, None
 

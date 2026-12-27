@@ -433,3 +433,262 @@ def test_p1_kiosk_cookie_does_not_hijack_non_kiosk_embed_or_standard_surfaces(tm
         assert sess_kiosk.status_code == 200
         assert sess_kiosk.json()["role_id"] == showroom["id"]
 
+
+def test_p0_embed_origin_bypass_paths_a_b_c_and_missing_referer_blocked(tmp_path: Path) -> None:
+    admin_tok = "ta-admin-p0-bypass-hardening"
+    app = create_app(_make_cfg(tmp_path, admin_token=admin_tok))
+    admin_hdr = {ADMIN_TOKEN_HEADER_NAME: admin_tok}
+
+    with TestClient(app) as client:
+        state = app.state.runtime
+        role_a = state.store.get_default_role()
+        assert role_a is not None
+        client.put(
+            f"/api/v1/admin/roles/{role_a['id']}",
+            headers=admin_hdr,
+            json={"allowed_origins": ["https://customer.example.com"]},
+        )
+        # role_b has NO allowed_origins in DB
+        role_b = client.post(
+            "/api/v1/admin/roles/from-preset",
+            headers=admin_hdr,
+            json={"preset_key": "preset_web_concierge", "lang": "zh"},
+        ).json()["role"]
+        assert not role_b.get("allowed_origins")
+
+        # Mint tast_a locked to role_a (inherits DB allowed_origins)
+        tast_a = client.post(
+            "/api/v1/session/token",
+            headers=admin_hdr,
+            json={"role_id": role_a["id"], "expires_in_s": 300},
+        ).json()["token"]
+
+        # Mint tast_c locked to role_b (DB allowed_origins=[], token-level allowed_origins ONLY)
+        tast_c = client.post(
+            "/api/v1/session/token",
+            headers=admin_hdr,
+            json={
+                "role_id": role_b["id"],
+                "expires_in_s": 300,
+                "allowed_origins": ["https://customer.example.com"],
+            },
+        ).json()["token"]
+
+        # --- Path A: unknown role or role with empty DB allowed_origins MUST emit frame-ancestors 'self' + XFO ---
+        for url in (
+            "/?embed=1&role=nonexistent_role&parent_origin=https%3A%2F%2Fcustomer.example.com",
+            f"/?embed=1&role={role_b['id']}&parent_origin=https%3A%2F%2Fcustomer.example.com",
+        ):
+            r_page = client.get(url)
+            assert r_page.status_code == 200
+            assert r_page.headers.get("content-security-policy") == "frame-ancestors 'self'"
+            assert r_page.headers.get("x-frame-options") == "SAMEORIGIN"
+            assert r_page.headers.get("referrer-policy") == "strict-origin-when-cross-origin"
+
+        # Path A API bypass attempt: Referer role != tast_a locked role_a -> MUST 403
+        for bad_ref in (
+            "http://testserver/?embed=1&role=nonexistent_role&parent_origin=https%3A%2F%2Fcustomer.example.com",
+            f"http://testserver/?embed=1&role={role_b['id']}&parent_origin=https%3A%2F%2Fcustomer.example.com",
+            "http://testserver/?embed=1&parent_origin=https%3A%2F%2Fcustomer.example.com",
+        ):
+            hdr = {
+                "Authorization": f"Bearer {tast_a}",
+                "Origin": "http://testserver",
+                "Referer": bad_ref,
+                "X-TalkAlive-Embed-Origin": "https://customer.example.com",
+                "X-TalkAlive-Surface": "embed",
+            }
+            assert client.get("/api/v1/status", headers=hdr).status_code == 403
+            r_sess = client.post("/api/v1/session", headers=hdr, json={"backend": "mock"})
+            assert r_sess.status_code == 403
+            assert r_sess.json()["code"] == "ORIGIN_NOT_ALLOWED"
+
+        # --- Path B: omitting embed=1 MUST emit frame-ancestors 'self' + XFO, and Referer without embed=1 MUST 403 ---
+        for url in (
+            "/",
+            f"/?role={role_a['id']}&parent_origin=https%3A%2F%2Fcustomer.example.com",
+            f"/?kiosk=1&embed=1&role={role_a['id']}",
+        ):
+            r_page = client.get(url)
+            assert r_page.status_code == 200
+            assert r_page.headers.get("content-security-policy") == "frame-ancestors 'self'"
+            assert r_page.headers.get("x-frame-options") == "SAMEORIGIN"
+
+        no_embed_hdr = {
+            "Authorization": f"Bearer {tast_a}",
+            "Origin": "http://testserver",
+            "Referer": f"http://testserver/?role={role_a['id']}&parent_origin=https%3A%2F%2Fcustomer.example.com",
+            "X-TalkAlive-Embed-Origin": "https://customer.example.com",
+            "X-TalkAlive-Surface": "standard",
+        }
+        assert client.get("/api/v1/status", headers=no_embed_hdr).status_code == 403
+        assert client.post("/api/v1/session", headers=no_embed_hdr, json={"backend": "mock"}).status_code == 403
+
+        # --- Missing Referer relying solely on Sec-Fetch-Site: same-origin MUST 403 ---
+        sec_fetch_get_hdr = {
+            "Authorization": f"Bearer {tast_a}",
+            "Sec-Fetch-Site": "same-origin",
+            "X-TalkAlive-Embed-Origin": "https://customer.example.com",
+            "X-TalkAlive-Surface": "embed",
+        }
+        assert client.get("/api/v1/status", headers=sec_fetch_get_hdr).status_code == 403
+        sec_fetch_post_hdr = {
+            "Authorization": f"Bearer {tast_a}",
+            "Origin": "http://testserver",
+            "Sec-Fetch-Site": "same-origin",
+            "X-TalkAlive-Embed-Origin": "https://customer.example.com",
+            "X-TalkAlive-Surface": "embed",
+        }
+        assert client.post("/api/v1/session", headers=sec_fetch_post_hdr, json={"backend": "mock"}).status_code == 403
+
+        # --- Path C: token-only allowlist (DB role allowed_origins=[]) MUST 403 on same-origin synergy ---
+        path_c_hdr = {
+            "Authorization": f"Bearer {tast_c}",
+            "Origin": "http://testserver",
+            "Referer": f"http://testserver/?embed=1&role={role_b['id']}&parent_origin=https%3A%2F%2Fcustomer.example.com",
+            "X-TalkAlive-Embed-Origin": "https://customer.example.com",
+            "X-TalkAlive-Surface": "embed",
+        }
+        assert client.get("/api/v1/status", headers=path_c_hdr).status_code == 403
+        assert client.post("/api/v1/session", headers=path_c_hdr, json={"backend": "mock"}).status_code == 403
+        # Direct cross-origin API call with Origin matching token allowlist still succeeds
+        direct_c_hdr = {
+            "Authorization": f"Bearer {tast_c}",
+            "Origin": "https://customer.example.com",
+        }
+        assert client.get("/api/v1/status", headers=direct_c_hdr).status_code == 200
+
+        # --- Legitimate cross-site iframe end-to-end: CSP has no XFO, HTTP with valid Referer succeeds, WS without Referer succeeds ---
+        r_good_page = client.get(f"/?embed=1&role={role_a['id']}&parent_origin=https%3A%2F%2Fcustomer.example.com")
+        assert r_good_page.status_code == 200
+        assert r_good_page.headers.get("content-security-policy") == "frame-ancestors 'self' https://customer.example.com"
+        assert "x-frame-options" not in {k.lower() for k in r_good_page.headers.keys()}
+        assert r_good_page.headers.get("referrer-policy") == "strict-origin-when-cross-origin"
+
+        good_iframe_hdr = {
+            "Authorization": f"Bearer {tast_a}",
+            "Origin": "http://testserver",
+            "Referer": f"http://testserver/?embed=1&role={role_a['id']}&parent_origin=https%3A%2F%2Fcustomer.example.com",
+            "X-TalkAlive-Embed-Origin": "https://customer.example.com",
+            "X-TalkAlive-Surface": "embed",
+        }
+        assert client.get("/api/v1/status", headers=good_iframe_hdr).status_code == 200
+        good_get_no_origin = {k: v for k, v in good_iframe_hdr.items() if k != "Origin"}
+        assert client.get("/api/v1/status", headers=good_get_no_origin).status_code == 200
+        s_ok = client.post("/api/v1/session", headers=good_iframe_hdr, json={"backend": "mock"})
+        assert s_ok.status_code == 200, s_ok.text
+        sid = s_ok.json()["session_id"]
+
+        # Browser WS upgrade omits Referer; with established session + matching Origin/Host + allowlisted parent_origin -> succeeds
+        with client.websocket_connect(
+            f"/ws/chat/{sid}?surface=embed&session_token={tast_a}&parent_origin=https%3A%2F%2Fcustomer.example.com",
+            headers={"Origin": "http://testserver"},
+        ) as ws:
+            ws.send_json({"type": "ping", "ts": 99})
+            assert ws.receive_json() == {"kind": "pong", "metadata": {"ts": 99}}
+
+        # WS to nonexistent session with same-origin synergy (no established session) -> rejected
+        with client.websocket_connect(
+            f"/ws/chat/nonexistent-sid?surface=embed&session_token={tast_a}&parent_origin=https%3A%2F%2Fcustomer.example.com",
+            headers={"Origin": "http://testserver"},
+        ) as ws_ghost:
+            with pytest.raises(Exception) as exc_info:
+                ws_ghost.receive_json()
+            assert getattr(exc_info.value, "code", None) in {4403, 4404}
+
+
+def test_p1_ws_surface_param_prevents_kiosk_cookie_hijack(tmp_path: Path) -> None:
+    # 1. auth_mode == "none": lingering Kiosk cookie must NOT lock role on WS when ?surface=standard or ?surface=embed
+    app_none = create_app(_make_cfg(tmp_path / "ws_none", admin_token=""))
+    with TestClient(app_none) as client:
+        default_role = app_none.state.runtime.store.get_default_role()
+        assert default_role is not None
+        showroom = client.post(
+            "/api/v1/admin/roles/from-preset",
+            json={"preset_key": "preset_showroom_guide", "lang": "zh"},
+        ).json()["role"]
+        dev_tok = client.post(
+            "/api/v1/admin/devices",
+            json={"device_name": "Kiosk-WS-1", "device_type": "web_kiosk", "role_id": showroom["id"]},
+        ).json()["device_token"]
+        assert client.post("/api/v1/device/auth", json={"device_token": dev_tok}).status_code == 200
+
+        # Standard session + WS with ?surface=standard can switch roles freely despite lingering Kiosk cookie
+        sid_std = client.post(
+            "/api/v1/session",
+            headers={"X-TalkAlive-Surface": "standard"},
+            json={"backend": "mock", "role_id": default_role["id"]},
+        ).json()["session_id"]
+        # Control check: omitting ?surface= allows lingering Kiosk cookie to lock WS role
+        with client.websocket_connect(f"/ws/chat/{sid_std}") as ws_no_surface:
+            ws_no_surface.send_json({"type": "set_role", "role_id": default_role["id"]})
+            ev_hijack = ws_no_surface.receive_json()
+            assert ev_hijack["kind"] == "error"
+            assert ev_hijack["metadata"]["code"] == "ROLE_LOCKED"
+
+        with client.websocket_connect(f"/ws/chat/{sid_std}?surface=standard") as ws_std:
+            ws_std.send_json({"type": "set_role", "role_id": showroom["id"]})
+            ev = ws_std.receive_json()
+            assert ev["kind"] == "role.applied", ev
+            ws_std.send_json({"type": "set_role", "role_id": default_role["id"]})
+            ev2 = ws_std.receive_json()
+            assert ev2["kind"] == "role.applied", ev2
+
+        # Embed WS with ?surface=embed in none mode is also not hijacked by Kiosk cookie
+        sid_emb = client.post(
+            "/api/v1/session",
+            headers={"X-TalkAlive-Surface": "embed"},
+            json={"backend": "mock", "role_id": default_role["id"]},
+        ).json()["session_id"]
+        with client.websocket_connect(f"/ws/chat/{sid_emb}?surface=embed") as ws_emb:
+            ws_emb.send_json({"type": "set_role", "role_id": default_role["id"]})
+            ev_emb = ws_emb.receive_json()
+            assert ev_emb["kind"] == "role.applied", ev_emb
+
+        # Kiosk WS with ?surface=kiosk IS locked to showroom
+        sid_kiosk = client.post(
+            "/api/v1/session",
+            headers={"X-TalkAlive-Surface": "kiosk"},
+            json={"backend": "mock"},
+        ).json()["session_id"]
+        with client.websocket_connect(f"/ws/chat/{sid_kiosk}?surface=kiosk") as ws_k:
+            ws_k.send_json({"type": "set_role", "role_id": default_role["id"]})
+            ev_k = ws_k.receive_json()
+            assert ev_k["kind"] == "error"
+            assert ev_k["metadata"]["code"] == "ROLE_LOCKED"
+
+    # 2. auth_mode == "token": lingering Kiosk cookie must NOT authenticate ?surface=embed WS -> 4401
+    admin_tok = "ta-admin-ws-surface-tok"
+    admin_hdr = {ADMIN_TOKEN_HEADER_NAME: admin_tok}
+    app_tok = create_app(_make_cfg(tmp_path / "ws_tok", admin_token=admin_tok))
+    with TestClient(app_tok) as client:
+        showroom = client.post(
+            "/api/v1/admin/roles/from-preset",
+            headers=admin_hdr,
+            json={"preset_key": "preset_showroom_guide", "lang": "zh"},
+        ).json()["role"]
+        dev_tok = client.post(
+            "/api/v1/admin/devices",
+            headers=admin_hdr,
+            json={"device_name": "Kiosk-WS-2", "device_type": "web_kiosk", "role_id": showroom["id"]},
+        ).json()["device_token"]
+        assert client.post("/api/v1/device/auth", json={"device_token": dev_tok}).status_code == 200
+
+        sid_kiosk = client.post(
+            "/api/v1/session",
+            headers={"X-TalkAlive-Surface": "kiosk"},
+            json={"backend": "mock"},
+        ).json()["session_id"]
+
+        # Embed WS without tast_* token MUST close 4401 even though Kiosk cookie is present
+        with client.websocket_connect(f"/ws/chat/{sid_kiosk}?surface=embed") as ws_unauth:
+            with pytest.raises(Exception) as exc_info:
+                ws_unauth.receive_json()
+            assert getattr(exc_info.value, "code", None) == 4401
+
+        # Kiosk WS with ?surface=kiosk still works via HttpOnly cookie
+        with client.websocket_connect(f"/ws/chat/{sid_kiosk}?surface=kiosk") as ws_ok:
+            ws_ok.send_json({"type": "ping", "ts": 12})
+            assert ws_ok.receive_json() == {"kind": "pong", "metadata": {"ts": 12}}
+
+
