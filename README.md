@@ -20,7 +20,9 @@
 
 </div>
 
-<!-- HERO_GIF_PLACEHOLDER: assets/readme/talkalive-hero-demo.gif -->
+<div align="center">
+  <img src="assets/readme/talkalive-hero-demo.gif" alt="TalkAlive live lip-sync, barge-in &amp; WebGL2 green-screen swap" width="720" />
+</div>
 
 **TalkAlive** is an **Apache-2.0** modular real-time digital human runtime that cleanly decouples **low-latency WebRTC lip-sync streaming**, **LLM-driven `[emo:*]` emotion choreography**, **6 explicit-allowlist module slots (25 providers)**, and a built-in zero-build **TalkAlive Studio (`/admin`)** console.
 

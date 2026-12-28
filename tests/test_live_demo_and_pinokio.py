@@ -390,12 +390,14 @@ def test_conversion_funnel_lang_autodetect_mobile_github_and_readme_top80() -> N
     assert 'id="linkRepo" class="btn-pill btn-sm hide-mobile"' not in studio_html
     assert "nav-github-btn" in index_html and "nav-github-btn" in studio_html
 
-    # 4. README & README_ZH first 80 lines contain GIF placeholder, 4-row comparison, and Quickstart
+    # 4. README & README_ZH first 80 lines contain verified Hero GIF, 4-row comparison, and Quickstart
+    hero_gif = REPO_ROOT / "assets" / "readme" / "talkalive-hero-demo.gif"
+    assert hero_gif.is_file() and hero_gif.stat().st_size > 0
     for readme_name in ("README.md", "README_ZH.md"):
         lines = (REPO_ROOT / readme_name).read_text(encoding="utf-8").splitlines()
         top80 = "\n".join(lines[:80])
-        assert "<!-- HERO_GIF_PLACEHOLDER: assets/readme/talkalive-hero-demo.gif -->" in top80, readme_name
-        assert "talkalive-hero-demo.gif\"" not in top80 and "talkalive-hero-demo.gif'" not in top80, readme_name
+        assert 'src="assets/readme/talkalive-hero-demo.gif"' in top80, readme_name
+        assert "HERO_GIF_PLACEHOLDER" not in top80, readme_name
         for proj in ("LiveTalking", "Open-LLM-VTuber", "Duix-Avatar"):
             assert proj in top80, f"{readme_name} top 80 missing {proj}"
         assert "./scripts/quickstart.sh" in top80, f"{readme_name} top 80 missing quickstart.sh"

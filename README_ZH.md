@@ -20,7 +20,9 @@
 
 </div>
 
-<!-- HERO_GIF_PLACEHOLDER: assets/readme/talkalive-hero-demo.gif -->
+<div align="center">
+  <img src="assets/readme/talkalive-hero-demo.gif" alt="TalkAlive 实时口型、句中打断与 WebGL2 绿幕换景实机演示" width="720" />
+</div>
 
 **TalkAlive** 是一款 **Apache-2.0** 协议的模块化实时交互数字人引擎，将 **低延迟 WebRTC 口型同步推流**、**LLM 流式 `[emo:*]` 情绪动作编排**、**6 大显式白名单槽位（25 个内置 Provider）** 与零构建管理后台 **TalkAlive Studio（`/admin`）** 彻底解耦。
 
