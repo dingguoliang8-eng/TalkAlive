@@ -198,8 +198,8 @@ const I18N = {
     cleanLabel: '净化字幕（零泄漏到字幕 / TTS）',
     nineStateTitle: '9 态动作直切',
     welcomeHtml:
-      '点上方「<strong>完整演示</strong>」或用下方「<strong>文字输入</strong>」对话，随时「<strong>打断</strong>」秒回待机。',
-    composerCaption: '文字对话 · 预录口型与自然人声音轨，随时「打断」秒回待机',
+      '点上方「<strong>完整演示</strong>」或用下方「<strong>文字输入</strong>」体验预录回复，随时「<strong>打断</strong>」秒回待机；配置 BYOK Key 可接入实时大模型。',
+    composerCaption: '演示模式使用预录口型与中文人声回复 · 配置 BYOK Key 可接入实时大模型 · 随时「打断」秒回待机',
     chatPlaceholder: '输入想说的话，回车发送...',
     sendBtn: '发送',
     interruptBtn: '打断',
@@ -289,8 +289,8 @@ const I18N = {
     cleanLabel: 'Sanitized Subtitles (0 Tag Leak)',
     nineStateTitle: '9-State Direct Clips',
     welcomeHtml:
-      'Click <strong>"Full Demo"</strong> or type below to chat — hit <strong>Interrupt</strong> anytime.',
-    composerCaption: 'Text chat · Pre-rendered lip-sync & natural voice track; hit Interrupt anytime',
+      'Click <strong>"Full Demo"</strong> or type below for preset replies (ZH audio) — connect a BYOK key for live LLM chat, or hit <strong>Interrupt</strong> anytime.',
+    composerCaption: 'Demo mode uses preset replies (ZH audio) · Connect BYOK key for live LLM · Hit Interrupt anytime',
     chatPlaceholder: 'Type a message and press Enter...',
     sendBtn: 'Send',
     interruptBtn: 'Interrupt',
@@ -494,13 +494,35 @@ function writeStoredSelection(selObj) {
   }
 }
 
-let currentLang = (() => {
+function detectInitialLang() {
   try {
-    return localStorage.getItem(LANG_STORAGE_KEY) === 'en' ? 'en' : 'zh';
+    const q = (new URLSearchParams(window.location.search).get('lang') || '').toLowerCase();
+    if (q === 'en' || q === 'zh') return q;
   } catch {
-    return 'zh';
+    // ignore URL parsing errors
   }
-})();
+  try {
+    const saved = localStorage.getItem(LANG_STORAGE_KEY);
+    if (saved === 'en' || saved === 'zh') return saved;
+  } catch {
+    // ignore storage errors
+  }
+  const navLang = String(
+    (typeof navigator !== 'undefined' && (navigator.language || navigator.userLanguage)) || '',
+  ).toLowerCase();
+  return navLang.startsWith('zh') ? 'zh' : 'en';
+}
+
+function hasExplicitLangParam() {
+  try {
+    const q = (new URLSearchParams(window.location.search).get('lang') || '').toLowerCase();
+    return q === 'en' || q === 'zh';
+  } catch {
+    return false;
+  }
+}
+
+let currentLang = detectInitialLang();
 
 let currentAvatarKey = (() => {
   try {
@@ -1526,12 +1548,14 @@ function toggleConsoleModal() {
   else closeConsoleModal();
 }
 
-function applyLanguage(lang) {
+function applyLanguage(lang, { persist = true } = {}) {
   currentLang = lang === 'en' ? 'en' : 'zh';
-  try {
-    localStorage.setItem(LANG_STORAGE_KEY, currentLang);
-  } catch {
-    // ignore storage errors
+  if (persist) {
+    try {
+      localStorage.setItem(LANG_STORAGE_KEY, currentLang);
+    } catch {
+      // ignore storage errors
+    }
   }
   const d = I18N[currentLang];
   document.documentElement.lang = d.htmlLang;
@@ -1556,7 +1580,11 @@ function applyLanguage(lang) {
   if (els.consoleCloseBtn) els.consoleCloseBtn.setAttribute('aria-label', d.consoleCloseLabel);
   if (els.tabByokBtn) els.tabByokBtn.textContent = byokState.enabled ? d.tabByokActive : d.tabByok;
   if (els.tabDevBtn) els.tabDevBtn.textContent = d.tabDev;
-  if (els.linkRepo) els.linkRepo.textContent = d.linkRepo;
+  if (els.linkRepo) {
+    const labelSpan = els.linkRepo.querySelector('span');
+    if (labelSpan) labelSpan.textContent = d.linkRepo;
+    else els.linkRepo.textContent = d.linkRepo;
+  }
   if (els.inlineRehearsalBtn) els.inlineRehearsalBtn.textContent = d.inlineRehearsal;
   if (manifest) updateQuickChipsForPack();
   else {
@@ -2290,7 +2318,7 @@ async function switchAvatar(avatarKey, { persist = true } = {}) {
 }
 
 async function bootstrap() {
-  applyLanguage(currentLang);
+  applyLanguage(currentLang, { persist: hasExplicitLangParam() });
 
   // Load catalog.json and populate AVATAR_PRESETS dynamically for all 6 combos
   try {
@@ -2449,7 +2477,7 @@ if (els.cliModal) {
 if (els.avatarFemaleBtn) els.avatarFemaleBtn.onclick = () => void switchAvatar('female');
 if (els.avatarMaleBtn) els.avatarMaleBtn.onclick = () => void switchAvatar('male');
 if (els.avatar3dBtn) els.avatar3dBtn.onclick = () => void switchAvatar('3d');
-if (els.langToggleBtn) els.langToggleBtn.onclick = () => applyLanguage(currentLang === 'zh' ? 'en' : 'zh');
+if (els.langToggleBtn) els.langToggleBtn.onclick = () => applyLanguage(currentLang === 'zh' ? 'en' : 'zh', { persist: true });
 if (els.soundToggleBtn) els.soundToggleBtn.onclick = toggleSound;
 if (els.consoleToggleBtn) els.consoleToggleBtn.onclick = toggleConsoleModal;
 if (els.llmConfigChipBtn) els.llmConfigChipBtn.onclick = () => openConsoleModal('byok');
