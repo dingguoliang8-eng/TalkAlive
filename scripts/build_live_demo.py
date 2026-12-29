@@ -111,7 +111,7 @@ def build_live_demo(out_dir: Path, repo_root: Path = REPO_ROOT) -> dict[str, obj
     # 2. Reuse zero-build ES Modules from web/
     web_out = out_dir / "web"
     web_out.mkdir(parents=True, exist_ok=True)
-    for name in ("emotion-controller.js", "webrtc-client.js", "chroma-key.js", "bg-carousel.js"):
+    for name in ("emotion-controller.js", "webrtc-client.js", "ice-diagnostics.js", "chroma-key.js", "bg-carousel.js"):
         src = web_src / name
         if not src.is_file():
             raise FileNotFoundError(f"Missing web module: {src}")
@@ -121,7 +121,12 @@ def build_live_demo(out_dir: Path, repo_root: Path = REPO_ROOT) -> dict[str, obj
     css_ver = _file_version(out_dir / "theme.css")
     home_ver = _file_version(out_dir / "home.js")
     ec_ver = _file_version(web_out / "emotion-controller.js")
-    wc_ver = _file_version(web_out / "webrtc-client.js")
+    id_ver = _file_version(web_out / "ice-diagnostics.js")
+    wc_path = web_out / "webrtc-client.js"
+    wc_text = wc_path.read_text(encoding="utf-8")
+    wc_text = re.sub(r"\./ice-diagnostics\.js(?=['\"])", f"./ice-diagnostics.js?v={id_ver}", wc_text)
+    wc_path.write_text(wc_text, encoding="utf-8")
+    wc_ver = _file_version(wc_path)
     ck_ver = _file_version(web_out / "chroma-key.js")
     bgc_ver = _file_version(web_out / "bg-carousel.js")
     cat_ver = _file_version(out_dir / "catalog.js")

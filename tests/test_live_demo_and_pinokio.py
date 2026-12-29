@@ -22,6 +22,7 @@ def test_build_live_demo_packages_all_nine_states(tmp_path: Path) -> None:
     assert (out_dir / "live-demo.js").is_file()
     assert (out_dir / "web" / "emotion-controller.js").is_file()
     assert (out_dir / "web" / "webrtc-client.js").is_file()
+    assert (out_dir / "web" / "ice-diagnostics.js").is_file()
     assert (out_dir / "config" / "emotions.default.json").is_file()
     assert (out_dir / "assets" / "demo-avatar" / "manifest.json").is_file()
     assert (out_dir / ".nojekyll").is_file()
@@ -364,3 +365,41 @@ def test_live_demo_all_10_packs_manifest_and_showcase_integrity(tmp_path: Path) 
         for sc in clips:
             assert (showcase_dir / sc["file"]).is_file(), f"Missing showcase clip: {cb['id']}/{sc['file']}"
             assert sc.get("text_zh"), f"Missing transcript for {cb['id']}/{sc['file']}"
+
+
+def test_conversion_funnel_lang_autodetect_mobile_github_and_readme_top80() -> None:
+    """Guard lang auto-detection, honest welcome audio, mobile GitHub CTA, and README top-80 layout."""
+    home_js = (REPO_ROOT / "docs" / "live-demo" / "home.js").read_text(encoding="utf-8")
+    live_js = (REPO_ROOT / "docs" / "live-demo" / "live-demo.js").read_text(encoding="utf-8")
+    index_html = (REPO_ROOT / "docs" / "live-demo" / "index.html").read_text(encoding="utf-8")
+    studio_html = (REPO_ROOT / "docs" / "live-demo" / "studio.html").read_text(encoding="utf-8")
+
+    # 1. Both entry scripts detect navigator.language when ?lang and localStorage are absent
+    for name, src in (("home.js", home_js), ("live-demo.js", live_js)):
+        assert "function detectInitialLang()" in src, f"{name} missing detectInitialLang()"
+        assert "navigator.language || navigator.userLanguage" in src, f"{name} missing navigator.language fallback"
+        assert "startsWith('zh') ? 'zh' : 'en'" in src, f"{name} missing zh/en fallback"
+
+    # 2. home.js must not ship misleading welcomeEn keys pointing to Chinese clips
+    assert "welcomeEn" not in home_js
+    assert "welcomeAudioLang: 'zh'" in home_js
+    assert "heroAudioBadge" in home_js and "ZH audio" in home_js
+
+    # 3. Top-nav GitHub link must stay visible on mobile (no hide-mobile class)
+    assert 'hide-mobile" href="https://github.com/dingguoliang8-eng/TalkAlive"' not in index_html
+    assert 'id="linkRepo" class="btn-pill btn-sm hide-mobile"' not in studio_html
+    assert "nav-github-btn" in index_html and "nav-github-btn" in studio_html
+
+    # 4. README & README_ZH first 80 lines contain verified Hero GIF, 4-row comparison, and Quickstart
+    hero_gif = REPO_ROOT / "assets" / "readme" / "talkalive-hero-demo.gif"
+    assert hero_gif.is_file() and hero_gif.stat().st_size > 0
+    for readme_name in ("README.md", "README_ZH.md"):
+        lines = (REPO_ROOT / readme_name).read_text(encoding="utf-8").splitlines()
+        top80 = "\n".join(lines[:80])
+        assert 'src="assets/readme/talkalive-hero-demo.gif"' in top80, readme_name
+        assert "HERO_GIF_PLACEHOLDER" not in top80, readme_name
+        for proj in ("LiveTalking", "Open-LLM-VTuber", "Duix-Avatar"):
+            assert proj in top80, f"{readme_name} top 80 missing {proj}"
+        assert "./scripts/quickstart.sh" in top80, f"{readme_name} top 80 missing quickstart.sh"
+        assert "ghcr.io/dingguoliang8-eng/talkalive:latest" in top80, f"{readme_name} top 80 missing ghcr docker run"
+

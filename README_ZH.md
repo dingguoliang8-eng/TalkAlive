@@ -3,10 +3,10 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/talkalive-hero-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="assets/readme/talkalive-hero-light.svg" />
-  <img src="assets/readme/talkalive-hero-light.svg" alt="TalkAlive — 让实时交互数字人真正活起来" width="100%" />
+  <img src="assets/readme/talkalive-hero-light.svg" alt="TalkAlive — 让实时交互数字人真正活起来" width="680" />
 </picture>
 
-<br/><br/>
+<br/>
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-1D1D1F.svg?style=flat-square)](LICENSE)
 [![CI](https://github.com/dingguoliang8-eng/TalkAlive/actions/workflows/ci.yml/badge.svg)](https://github.com/dingguoliang8-eng/TalkAlive/actions/workflows/ci.yml)
@@ -16,17 +16,49 @@
 
 [English](README.md) · **简体中文**
 
-[实机演示](#live-demo) · [核心亮点](#why-talkalive) · [系统架构](#architecture) · [实测基准](#benchmarks) · [60 秒启动](#quickstart) · [定制数字人](#custom-avatar) · [路线图](#roadmap)
+[60 秒启动](#quickstart) · [客观对照](#compare) · [实机演示](#live-demo) · [核心亮点](#why-talkalive) · [系统架构](#architecture) · [实测基准](#benchmarks) · [定制数字人](#custom-avatar) · [路线图](#roadmap)
 
 </div>
 
----
+<div align="center">
+  <img src="assets/readme/talkalive-hero-demo.gif" alt="TalkAlive 实时口型、句中打断与 WebGL2 绿幕换景实机演示" width="720" />
+</div>
 
 **TalkAlive** 是一款 **Apache-2.0** 协议的模块化实时交互数字人引擎，将 **低延迟 WebRTC 口型同步推流**、**LLM 流式 `[emo:*]` 情绪动作编排**、**6 大显式白名单槽位（25 个内置 Provider）** 与零构建管理后台 **TalkAlive Studio（`/admin`）** 彻底解耦。
 
 - **[浏览器零安装在线试玩](https://dingguoliang8-eng.github.io/TalkAlive/)**：免安装、免 GPU，打开即测全部 **10 套开源免费形象**、9 态动作切换、WebGL2 绿幕实时换背景、`[emo:*]` 字幕实时净化、`<50 ms` 打断回待机，并支持纯前端 BYOK 自由对话（直连 OpenAI / DeepSeek / OpenRouter / 本地 Ollama，Key 仅存内存）。
 - **普通笔记本 60 秒零显卡冷启动**：Windows / macOS / Linux 免 GPU 一键跑通完整交互舞台、Studio 后台与演练模式。
-- **单卡满载稳守实时线**：一行参数切换 **MuseTalk 1.5** WebRTC 推流——在 RTX 4090（48 GB）上与 27B LLM + 1.7B TTS 三并发满载时仍稳守 **29.6 FPS**。
+- **单卡满载稳守实时线**：一行参数切换 **MuseTalk 1.5** WebRTC 推流——在 RTX 4090（48 GB）上与 27B LLM + 1.7B TTS 三并发满载时仍稳守 **29.6 FPS**（`sd-vae fp16, bs=8`）。
+
+<a id="compare"></a>
+
+## 开源方案客观对照
+
+| 项目 | 协议边界 | 打断机制与实测口径 | 前端 WebGL2 绿幕换景 | 60s 零 GPU 体验 |
+| :--- | :--- | :--- | :--- | :--- |
+| **TalkAlive** | 核心 **Apache-2.0**（零权重入仓；上游修嘴/TTS/ASR 权重逐项按 [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) 另算） | `turn_id` 打断（单次实测事件 `6 ms`；端到端目标 `<50 ms`）· RTX 4090 `MuseTalk 1.5`（`bs=8`, `sd-vae fp16`）：单跑 `92.2 FPS` / 三并发满载 `29.6 FPS` *（与单跑及历史基线分开计）* | 内置 WebGL2 浏览器实时抠像 + 5 景自动轮播 | 浏览器静态 Demo + 60s CPU 一键启动（`mock` / `stylized_3d`） |
+| **[LiveTalking](https://github.com/lipku/LiveTalking)** *（GPU Worker 上游）* | **Apache-2.0**（上游口型模型权重许可另算） | WebRTC / RTMP 实时推流与语音打断 *（具体延迟与帧率以官方仓库及所选后端为准）* | 服务端全身视频叠加拼接；无内置浏览器 WebGL2 绿幕换景台 | 面向 GPU 实时推流 Worker *（以官方仓库为准）* |
+| **[Open-LLM-VTuber](https://github.com/Open-LLM-VTuber/Open-LLM-VTuber)** | 后端 **MIT**；前端自 `v1.2+` 采用自定义 **Open-LLM-VTuber License 1.0**；Live2D 样例受 Live2D 专有条款约束 | Live2D Cubism 5.0 表情与 VAD 免提语音打断 *（具体延迟以官方仓库为准）* | Live2D 2D 画布渲染 *（非写实绿幕 WebGL2 抠像）* | 跨平台 CPU / Live2D 桌面与网页快速上手 |
+| **[Duix-Avatar](https://github.com/duixcom/Duix-Avatar)** | 自定义 **DUIX.COM 社区协议**（要求署名标注；超 MAU/营收门槛需另签商授，以官方仓库为准） | 离线写实数字人视频生成与克隆 *（非实时 WebRTC 对话打断，以官方仓库为准）* | 离线视频合成管线 *（以官方仓库为准）* | 本地 Docker / 面向 GPU 离线合成管线 *（以官方仓库为准）* |
+
+<a id="quickstart"></a>
+
+## 60 秒快速开始
+
+```bash
+# 1) 本地源码 — 零显卡 CPU 演练模式（Python >= 3.11；Windows：.\scripts\quickstart.bat）
+git clone https://github.com/dingguoliang8-eng/TalkAlive.git && cd TalkAlive
+./scripts/quickstart.sh
+# 交互舞台：http://localhost:8000  |  TalkAlive Studio：http://localhost:8000/admin
+```
+
+```bash
+# 2) 预构建 Docker（GHCR）— 本机回环体验 或 公网/局域网强令牌启动
+docker run --rm -p 127.0.0.1:8000:8000 -e TALKALIVE_ALLOW_UNAUTHENTICATED_PUBLIC=1 ghcr.io/dingguoliang8-eng/talkalive:latest
+docker run --rm -p 8000:8000 -e TALKALIVE_ADMIN_TOKEN=<your-strong-secret> ghcr.io/dingguoliang8-eng/talkalive:latest
+```
+
+> 同时支持 **[浏览器零安装试玩](https://dingguoliang8-eng.github.io/TalkAlive/)**、**Pinokio 一键安装**、**Docker Compose** 与 **CUDA / Apple Silicon GPU 模式**，详见下方 [更多部署方式（Pinokio / Docker / GPU）](#quickstart-gpu)。
 
 ---
 
@@ -307,34 +339,16 @@ flowchart LR
 
 ---
 
-<a id="quickstart"></a>
+<a id="quickstart-gpu"></a>
 
-## 60 秒快速开始
+## 更多部署方式（Pinokio / Docker / GPU）
 
 ### 最快体验路径（零显卡）
 
 - **浏览器在线试玩（零安装）**：直接打开 **[TalkAlive Live Demo](https://dingguoliang8-eng.github.io/TalkAlive/)**。
 - **Pinokio 一键安装**：**Discover → Download from URL** → 填入 `https://github.com/dingguoliang8-eng/TalkAlive` → **Install → Start**。
-- **预构建 Docker（GHCR）**：
-  ```bash
-  # 本地回环体验（仅暴露 127.0.0.1，显式豁免容器内 0.0.0.0 监听护栏）
-  docker run --rm -p 127.0.0.1:8000:8000 -e TALKALIVE_ALLOW_UNAUTHENTICATED_PUBLIC=1 ghcr.io/dingguoliang8-eng/talkalive:latest
-
-  # 公网 / 局域网暴露（强制配置强口令管理令牌）
-  docker run --rm -p 8000:8000 -e TALKALIVE_ADMIN_TOKEN=<your-strong-secret> ghcr.io/dingguoliang8-eng/talkalive:latest
-  ```
-  <sub>容器内默认监听 `0.0.0.0:8000`（见 `Dockerfile`），直接 `docker run` 会触发非回环鉴权护栏拒启：公网/局域网请传 `-e TALKALIVE_ADMIN_TOKEN=<your-strong-secret>`，仅限本机回环 `-p 127.0.0.1:8000:8000` 演练时传 `-e TALKALIVE_ALLOW_UNAUTHENTICATED_PUBLIC=1`。</sub>
-
-### 本地源码 — CPU 演练模式（Python `>= 3.11`）
-
-```bash
-git clone https://github.com/dingguoliang8-eng/TalkAlive.git
-cd TalkAlive
-./scripts/quickstart.sh          # macOS / Linux / WSL2（Windows：.\scripts\quickstart.bat）
-# 或使用 Compose：docker compose --profile mock up
-```
-
-启动后访问 **`http://localhost:8000`** 体验交互舞台，访问 **`http://localhost:8000/admin`** 进入 **TalkAlive Studio**。
+- **Docker Compose（CPU）**：`docker compose --profile mock up`。
+- **GHCR 鉴权护栏说明**：容器内默认监听 `0.0.0.0:8000`（见 `Dockerfile`），直接 `docker run` 会触发非回环鉴权护栏拒启：公网/局域网请传 `-e TALKALIVE_ADMIN_TOKEN=<your-strong-secret>`，仅限本机回环 `-p 127.0.0.1:8000:8000` 演练时传 `-e TALKALIVE_ALLOW_UNAUTHENTICATED_PUBLIC=1`。
 
 ### 本地源码 — GPU 全开源模式（CUDA & Apple Silicon MPS）
 

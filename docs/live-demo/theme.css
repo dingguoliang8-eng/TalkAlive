@@ -477,6 +477,14 @@ button, input, textarea, select {
   gap: 12px;
 }
 
+.hero-demo-note {
+  margin: -12px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+  max-width: 520px;
+}
+
 /* Minimal Hero Composer Card */
 .hero-composer {
   width: 100%;
@@ -743,9 +751,10 @@ button, input, textarea, select {
   right: 14px;
   z-index: 4;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   pointer-events: none;
 }
 
@@ -1798,5 +1807,42 @@ button, input, textarea, select {
   .orb {
     opacity: 0.28;
     filter: blur(56px);
+  }
+}
+
+@media (max-width: 480px) {
+  .top-nav-inner {
+    gap: 8px;
+  }
+  .brand-wordmark {
+    font-size: 20px;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  .nav-actions {
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  .nav-actions .btn-sm {
+    height: 32px;
+    padding: 0 9px;
+    font-size: 12px;
+    gap: 4px;
+  }
+  .nav-actions #homeLangBtn,
+  .nav-actions #langToggleBtn {
+    padding: 0 8px;
+  }
+  .nav-actions .nav-github-btn {
+    padding: 0 9px;
+  }
+  .nav-menu-btn {
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+  }
+  .nav-menu-btn .icon-lg {
+    width: 16px;
+    height: 16px;
   }
 }

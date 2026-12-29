@@ -5,12 +5,14 @@
 
 const LANG_STORAGE_KEY = 'talkalive_live_demo_lang';
 
+// Note: All 10 bundled showcase packs currently ship Mandarin Chinese (zh) voiced
+// rehearsal clips only; there are no separate English welcome MP4s in the repo or Releases.
 const HERO_AVATARS = {
   female: {
     idle: './assets/demo-avatar/demo_idle.mp4',
     poster: './previews/gflow/showroom/demo/welcome.webp',
     welcome: './assets/demo-avatar/showcase/zh_rehearsal_1_welcome.mp4',
-    welcomeEn: './assets/demo-avatar/showcase/zh_rehearsal_1_welcome.mp4',
+    welcomeAudioLang: 'zh',
     specZh: '展厅 · GF-SF-D · 720p 原片',
     specEn: 'Showroom · GF-SF-D · Native 720p',
   },
@@ -18,7 +20,7 @@ const HERO_AVATARS = {
     idle: './assets/demo-avatar-male/demo_male_idle.mp4',
     poster: './previews/gflow/showroom/demo_male/welcome.webp',
     welcome: './assets/demo-avatar-male/showcase/zh_rehearsal_1_welcome.mp4',
-    welcomeEn: './assets/demo-avatar-male/showcase/zh_rehearsal_1_welcome.mp4',
+    welcomeAudioLang: 'zh',
     specZh: '展厅 · GF-SM-D · 720p 原片',
     specEn: 'Showroom · GF-SM-D · Native 720p',
   },
@@ -26,7 +28,7 @@ const HERO_AVATARS = {
     idle: './assets/demo-avatar-3d/demo_3d_idle.mp4',
     poster: './previews/gflow/3d/demo_3d/welcome.webp',
     welcome: './assets/demo-avatar-3d/showcase/zh_rehearsal_1_welcome.mp4',
-    welcomeEn: './assets/demo-avatar-3d/showcase/zh_rehearsal_1_welcome.mp4',
+    welcomeAudioLang: 'zh',
     specZh: '3D 卡通 · GF-3D-D v3 · 720p 原片',
     specEn: '3D · GF-3D-D v3 · Native 720p',
     studioParams: { model: 'gflow', scene: '3d', avatar: '3d' },
@@ -35,7 +37,7 @@ const HERO_AVATARS = {
     idle: './assets/demo-avatar-showroom-female/showroom_female_v4_idle.mp4',
     poster: './previews/aliyun/showroom/showroom_female_v4/welcome.webp',
     welcome: './assets/demo-avatar-showroom-female/showcase/zh_rehearsal_1_welcome.mp4',
-    welcomeEn: './assets/demo-avatar-showroom-female/showcase/zh_rehearsal_1_welcome.mp4',
+    welcomeAudioLang: 'zh',
     specZh: '旗舰展厅 · SR-F v4 · 1080p 原生',
     specEn: 'Flagship Showroom · SR-F v4 · Native 1080p',
     studioParams: { model: 'aliyun', scene: 'showroom', avatar: 'flagship_female' },
@@ -44,7 +46,7 @@ const HERO_AVATARS = {
     idle: './assets/demo-avatar-greenscreen-female/greenscreen_female_v4_idle.mp4',
     poster: './previews/aliyun/greenscreen/greenscreen_female_v4/idle.webp',
     welcome: './assets/demo-avatar-greenscreen-female/showcase/zh_rehearsal_1_welcome.mp4',
-    welcomeEn: './assets/demo-avatar-greenscreen-female/showcase/zh_rehearsal_1_welcome.mp4',
+    welcomeAudioLang: 'zh',
     specZh: '绿幕换景 · GS-F v4 · 1080p 原生',
     specEn: 'Green Screen · GS-F v4 · Native 1080p',
     studioParams: { model: 'aliyun', scene: 'greenscreen', avatar: 'female' },
@@ -66,13 +68,17 @@ const I18N = {
     heroTry: '立即体验',
     heroInputPlaceholder: '输入一句话试试看…',
     heroSendTitle: '发送并打开体验台',
+    heroDemoNote: '演示模式使用预录语音回复 · 进入体验台可配置 BYOK Key 进行实时大模型对话',
+    heroSoundOffTitle: '开启声音（中文演示音轨）',
+    heroSoundOnTitle: '静音',
+    heroAudioBadge: '',
     pillFemale: '展厅女主',
     pillMale: '展厅男主',
     pillFlagshipFemale: '旗舰展厅女',
     pillGreenscreenFemale: '绿幕换景女',
     pill3d: '3D 卡通',
     galleryEyebrow: '10 Open-Source Characters',
-    galleryTitle: '10 套全开源免费角色，全部在线可对话',
+    galleryTitle: '10 套全开源免费角色，全部在线可体验',
     gallerySub: '覆盖原生 1080p 新版旗舰展厅、纯绿幕 WebGL2 实时换景、带货直播与风格化 3D 卡通，全部开源内置可立即体验。',
     cardShowroomTitle: '展厅写实 · 女 / 男',
     cardShowroomDesc: '9 态无缝动作与 24 条有声片段，支持自然迎宾、讲解切换与实时对话打断。',
@@ -121,13 +127,17 @@ const I18N = {
     heroTry: 'Open Studio',
     heroInputPlaceholder: 'Type a line to try…',
     heroSendTitle: 'Send & open Studio',
+    heroDemoNote: 'Demo mode uses preset replies (ZH audio) · Connect BYOK key in Studio for live LLM',
+    heroSoundOffTitle: 'Unmute preview (ZH audio)',
+    heroSoundOnTitle: 'Mute preview (ZH audio)',
+    heroAudioBadge: 'ZH audio',
     pillFemale: 'Showroom Female',
     pillMale: 'Showroom Male',
     pillFlagshipFemale: 'Flagship Female',
     pillGreenscreenFemale: 'Green Screen',
     pill3d: 'Stylized 3D',
     galleryEyebrow: '10 Open-Source Characters',
-    galleryTitle: '10 open-source characters ready to talk live',
+    galleryTitle: '10 open-source characters ready to preview & chat',
     gallerySub: 'Native 1080p flagship presenters, pure green-screen WebGL2 live background swapping, livestream hosts, and stylized 3D — all free and open source.',
     cardShowroomTitle: 'Showroom · Female / Male',
     cardShowroomDesc: '9-state seamless motion with 24 spoken demo clips, welcoming intros, and instant interruption.',
@@ -174,7 +184,15 @@ function detectInitialLang() {
   } catch {
     // ignore storage restrictions
   }
-  return 'zh';
+  const navLang = String(
+    (typeof navigator !== 'undefined' && (navigator.language || navigator.userLanguage)) || '',
+  ).toLowerCase();
+  return navLang.startsWith('zh') ? 'zh' : 'en';
+}
+
+function hasExplicitLangParam() {
+  const q = (new URLSearchParams(window.location.search).get('lang') || '').toLowerCase();
+  return q === 'en' || q === 'zh';
 }
 
 function detectInitialAvatar() {
@@ -189,6 +207,7 @@ let soundOn = false;
 
 const heroVideo = document.getElementById('heroStageVideo');
 const heroSpec = document.getElementById('heroStageSpec');
+const heroAudioBadge = document.getElementById('heroAudioBadge');
 const heroMuteBtn = document.getElementById('heroMuteBtn');
 const heroMuteIconOff = document.getElementById('heroMuteIconOff');
 const heroMuteIconOn = document.getElementById('heroMuteIconOn');
@@ -224,15 +243,17 @@ function updateStudioLinks() {
   if (heroTry) heroTry.href = buildStudioUrl();
 }
 
-function applyLanguage(lang) {
+function applyLanguage(lang, { persist = true } = {}) {
   currentLang = lang === 'en' ? 'en' : 'zh';
   const dict = I18N[currentLang];
   document.documentElement.lang = dict.htmlLang;
   document.title = dict.pageTitle;
-  try {
-    localStorage.setItem(LANG_STORAGE_KEY, currentLang);
-  } catch {
-    // ignore
+  if (persist) {
+    try {
+      localStorage.setItem(LANG_STORAGE_KEY, currentLang);
+    } catch {
+      // ignore
+    }
   }
 
   for (const el of document.querySelectorAll('[data-i18n]')) {
@@ -253,6 +274,7 @@ function applyLanguage(lang) {
   }
   if (langBtn) langBtn.textContent = dict.langToggle;
   updateHeroSpec();
+  updateHeroMuteButton();
   updateStudioLinks();
 }
 
@@ -261,6 +283,21 @@ function updateHeroSpec() {
   if (heroSpec) {
     heroSpec.textContent = currentLang === 'en' ? preset.specEn : preset.specZh;
   }
+  if (heroAudioBadge) {
+    const tag = I18N[currentLang].heroAudioBadge;
+    const showBadge = Boolean(tag && preset.welcomeAudioLang && preset.welcomeAudioLang !== currentLang);
+    heroAudioBadge.textContent = tag || '';
+    heroAudioBadge.classList.toggle('hidden', !showBadge);
+  }
+}
+
+function updateHeroMuteButton() {
+  if (!heroMuteBtn) return;
+  const dict = I18N[currentLang];
+  const label = soundOn ? dict.heroSoundOnTitle : dict.heroSoundOffTitle;
+  heroMuteBtn.setAttribute('aria-pressed', String(soundOn));
+  heroMuteBtn.setAttribute('aria-label', label);
+  heroMuteBtn.setAttribute('title', label);
 }
 
 function switchHeroAvatar(avatarKey) {
@@ -280,9 +317,7 @@ function switchHeroAvatar(avatarKey) {
         frame.style.backgroundPosition = 'top center';
       }
     }
-    const nextSrc = soundOn
-      ? (currentLang === 'en' ? preset.welcomeEn : preset.welcome)
-      : preset.idle;
+    const nextSrc = soundOn ? preset.welcome : preset.idle;
     heroVideo.src = nextSrc;
     heroVideo.muted = !soundOn;
     heroVideo.play().catch(() => {});
@@ -294,24 +329,18 @@ function switchHeroAvatar(avatarKey) {
 function toggleHeroSound() {
   soundOn = !soundOn;
   const preset = HERO_AVATARS[currentAvatar] || HERO_AVATARS.female;
-  if (heroMuteBtn) {
-    heroMuteBtn.setAttribute('aria-pressed', String(soundOn));
-    heroMuteBtn.setAttribute('aria-label', soundOn ? '静音' : '开启声音');
-    heroMuteBtn.setAttribute('title', soundOn ? '静音' : '开启声音');
-  }
+  updateHeroMuteButton();
   heroMuteIconOff?.classList.toggle('hidden', soundOn);
   heroMuteIconOn?.classList.toggle('hidden', !soundOn);
   if (heroVideo) {
-    heroVideo.src = soundOn
-      ? (currentLang === 'en' ? preset.welcomeEn : preset.welcome)
-      : preset.idle;
+    heroVideo.src = soundOn ? preset.welcome : preset.idle;
     heroVideo.muted = !soundOn;
     heroVideo.play().catch(() => {});
   }
 }
 
 if (langBtn) {
-  langBtn.onclick = () => applyLanguage(currentLang === 'zh' ? 'en' : 'zh');
+  langBtn.onclick = () => applyLanguage(currentLang === 'zh' ? 'en' : 'zh', { persist: true });
 }
 
 if (heroMuteBtn) {
@@ -366,5 +395,5 @@ if (heroCliCopyBtn && heroCliCode) {
   };
 }
 
-applyLanguage(currentLang);
+applyLanguage(currentLang, { persist: hasExplicitLangParam() });
 switchHeroAvatar(currentAvatar);

@@ -36,7 +36,7 @@
 
       <div class="nav-actions">
         <button id="homeLangBtn" class="btn-pill btn-sm" type="button" aria-label="切换语言">EN</button>
-        <a class="btn-pill btn-outline btn-sm hide-mobile" href="https://github.com/dingguoliang8-eng/TalkAlive" target="_blank" rel="noopener noreferrer">
+        <a class="btn-pill btn-outline btn-sm nav-github-btn" href="https://github.com/dingguoliang8-eng/TalkAlive" target="_blank" rel="noopener noreferrer">
           <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg>
           <span>GitHub</span>
         </a>
@@ -92,6 +92,7 @@
               </button>
             </div>
           </form>
+          <p class="hero-demo-note" data-i18n="heroDemoNote">演示模式使用预录语音回复 · 进入体验台可配置 BYOK Key 进行实时大模型对话</p>
         </div>
 
         <div class="hero-stage-wrap">
@@ -99,6 +100,7 @@
             <video id="heroStageVideo" src="./assets/demo-avatar/demo_idle.mp4" poster="./previews/gflow/showroom/demo/welcome.webp" autoplay loop muted playsinline preload="metadata"></video>
             <div class="cinema-top-overlay">
               <span id="heroStageSpec" class="badge-pill badge-pill-dark">展厅 · GF-SF-D · 720p 原片</span>
+              <span id="heroAudioBadge" class="badge-pill badge-pill-dark hidden">ZH audio</span>
             </div>
             <button id="heroMuteBtn" class="icon-circle-btn stage-sound" type="button" aria-label="开启声音" aria-pressed="false" title="开启声音">
               <svg id="heroMuteIconOff" class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="m22 9-6 6m0-6 6 6"/></svg>
@@ -123,7 +125,7 @@
         <div class="section-head">
           <div>
             <span class="eyebrow" data-i18n="galleryEyebrow">10 Open-Source Characters</span>
-            <h2 class="display-lg" data-i18n="galleryTitle">10 套全开源免费角色，全部在线可对话</h2>
+            <h2 class="display-lg" data-i18n="galleryTitle">10 套全开源免费角色，全部在线可体验</h2>
             <p data-i18n="gallerySub">覆盖原生 1080p 新版旗舰展厅、纯绿幕 WebGL2 实时换景、带货直播与风格化 3D 卡通，全部开源内置可立即体验。</p>
           </div>
         </div>
