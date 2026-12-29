@@ -16,7 +16,7 @@
 
 **English** · [简体中文](README_ZH.md)
 
-[Quickstart](#quickstart) · [Compare](#compare) · [Demo](#live-demo) · [Highlights](#why-talkalive) · [Architecture](#architecture) · [Benchmarks](#benchmarks) · [Custom Avatar](#custom-avatar) · [Roadmap](#roadmap)
+[Quickstart](#quickstart) · [Compare](#compare) · [Demo](#live-demo) · [Highlights](#why-talkalive) · [Architecture](#architecture) · [Benchmarks](#benchmarks) · [Custom Avatar](#custom-avatar) · [Roadmap](#roadmap) · [FAQ](#faq)
 
 </div>
 
@@ -482,6 +482,50 @@ Verified offline via `python -m runtime.providers.check --all` (**25/25 passed**
 
 **Future**
 - [ ] PyPI release, stabilized public API & `avatar-pack` spec, and more royalty-free official avatar packs
+
+---
+
+<a id="faq"></a>
+
+## FAQ
+
+### 1. How does TalkAlive differ from LiveTalking, Open-LLM-VTuber, and Duix-Avatar — and which should I choose?
+
+- **TalkAlive** (core Apache-2.0, zero weights bundled): Choose it if you want a modular WebRTC runtime with 6 pluggable slots (25 providers), built-in zero-build TalkAlive Studio (`/admin`), LLM-driven 9-state `[emo:*]` choreography, browser WebGL2 green-screen chroma-key, and both a static browser demo and 60s CPU rehearsal start.
+- **[LiveTalking](https://github.com/lipku/LiveTalking)** (Apache-2.0; TalkAlive's GPU worker upstream): Choose it if you only need a lightweight GPU-oriented WebRTC/RTMP lip-sync streaming worker with server-side stitching and no browser WebGL2 keying studio or Studio control plane.
+- **[Open-LLM-VTuber](https://github.com/Open-LLM-VTuber/Open-LLM-VTuber)** (MIT backend; custom Open-LLM-VTuber License 1.0 Web UI on `v1.2+`; Live2D assets under Live2D terms): Choose it if you prefer Live2D 2D anime characters and cross-platform desktop/web chat rather than photorealistic green-screen WebGL2 keying.
+- **[Duix-Avatar](https://github.com/duixcom/Duix-Avatar)** (custom DUIX.COM Community License; attribution required, commercial agreement above MAU/revenue thresholds): Choose it for offline photorealistic avatar video generation/cloning rather than live WebRTC dialogue with barge-in.
+
+### 2. Can I run TalkAlive without a GPU? What works in the Browser Demo vs. local CPU start?
+
+Yes. The **[Browser Live Demo](https://dingguoliang8-eng.github.io/TalkAlive/)** requires zero installation and zero GPU — you can test all 10 open-source characters, 9-state motion switching, WebGL2 green-screen background swapping, `[emo:*]` subtitle sanitization, barge-in, and optional pure-frontend BYOK chat (pre-recorded voice replies play in demo mode when BYOK is off). Running **`./scripts/quickstart.sh`** locally on CPU (Python >= 3.11, ~60 seconds) launches the full stage (`/`), TalkAlive Studio (`/admin`), and CPU rehearsal mode (`mock` backend, native-FPS `stylized_3d`, plus optional `edge_tts` / offline CPU `kokoro_local` and `sensevoice_local`). Real-time lip-sync for photorealistic avatars (`MuseTalk 1.5`) still requires a CUDA or Apple Silicon MPS GPU.
+
+### 3. What is the commercial license boundary?
+
+TalkAlive's core runtime (`runtime/`, `web/`, `scripts/`, `config/`, `skills/avatar-pack/`) is licensed under **Apache-2.0**, and **zero model weights** are committed to Git or bundled in Docker images. Optional upstream weights and endpoints carry separate terms that you must audit in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) before commercial deployment:
+
+- `musetalk-1.5`: MIT code; verify HDTF, `face-parsing` (CelebAMask-HQ), `sd-vae-ft-mse` (CreativeML Open RAIL-M), and `s3fd.pth` (WIDER FACE non-commercial).
+- `wav2lip-256` / `wav2lip-384`: **non-commercial research only** (LRS2).
+- `quicktalk`: **research/evaluation only** (opt-in `ENABLE_QUICKTALK=1`, InsightFace non-commercial).
+- `edge_tts`: LGPL-3.0 + unofficial Microsoft Edge endpoint (no commercial SLA; swap to `openai_tts` or a licensed TTS in production).
+- `kokoro_local`: Apache-2.0 weights + bundled `espeak-ng-data` (`GPL-3.0-or-later`); `f5_tts`: MIT code + Emilia `CC-BY-NC-4.0` weights.
+
+### 4. What is the real-time barge-in (interrupt) latency?
+
+In our RTX 4090 D demo capture, **`6 ms`** is a single recorded `turn_id` cancellation event. **`<50 ms`** is the **end-to-end target** including LLM stream cancellation and PCM queue flush back to `idle` — not a guaranteed worst-case SLA across arbitrary networks or cloud providers.
+
+### 5. How do I connect my own LLM or build a custom digital human avatar?
+
+- **LLM (BYOK / Self-Hosted)**: In the browser Live Demo (`studio.html`), open **Config → BYOK** (`OpenAI`, `DeepSeek`, `OpenRouter`, or local `Ollama`); your API key lives **only in browser tab memory** and is never written to `localStorage`, `sessionStorage`, or cookies. When self-hosting, configure any of the 17 `openai_compat` presets (plus `anthropic_messages` / `dify`) in `/admin#models` (RAM-only `InMemorySecretStore`) or via `OPENAI_BASE_URL` / `OPENAI_API_KEY` / `OPENAI_MODEL`.
+- **Custom Avatar**: Use `skills/avatar-pack` (AI Agent Skill + CLI) from 1 frontal photo or zero photos (`cast`). Follow the [English Avatar Pack Guide](docs/avatar-pack-guide_en.md) ([中文指南](docs/avatar-pack-guide.md)) and [`skills/avatar-pack/SKILL.md`](skills/avatar-pack/SKILL.md).
+
+### 6. What GPU hardware is recommended for production?
+
+Based on the measurements in [`docs/benchmarks.md`](docs/benchmarks.md):
+
+- **Full Offline Local — NVIDIA RTX 4090 (48 GB VRAM, CUDA 12.8; or 24 GB+ tier)**: `MuseTalk 1.5` (`sd-vae fp16, bs=8`) runs at **`92.2 FPS` solo** and holds **`29.6 FPS` under 3-way 100% GPU saturation** alongside a 27B LLM and `Qwen3-TTS-1.7B` (`0.66–0.76s` / 24 chars, `67 ms` TTFB), with `Qwen3-ASR-0.6B` (`0.15s` / 5.3s, `RTF 0.028`).
+- **Sweet Spot — Apple M5 (32 GB unified memory, MPS/MLX) or 8–12 GB GPU**: keep **only `MuseTalk 1.5` on the GPU** (`TAESD fp16, bs=4`: **`32.6–34.0 FPS` solo**, **`29.5–34.0 FPS`** with cloud LLM + `Edge-TTS` / CPU `kokoro_local`). Co-locating a 4B LLM + 0.5B TTS on M5 drops `MuseTalk 1.5` to `16.2–20.8 FPS`.
+- **Minimum VRAM** (backend spec): `musetalk-1.5` needs 6 GB minimum (8–12 GB+ recommended); `mock` needs 0 GB.
 
 ---
 

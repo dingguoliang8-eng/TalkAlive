@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://dingguoliang8-eng.github.io/TalkAlive/sitemap.xml

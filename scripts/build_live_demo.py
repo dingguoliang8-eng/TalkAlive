@@ -91,6 +91,9 @@ def build_live_demo(out_dir: Path, repo_root: Path = REPO_ROOT) -> dict[str, obj
         "voice-session.js",
         "catalog.json",
         "catalog.schema.json",
+        "robots.txt",
+        "sitemap.xml",
+        "llms.txt",
     ):
         src = live_demo_src / name
         if not src.is_file():
