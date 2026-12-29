@@ -16,7 +16,7 @@
 
 [English](README.md) · **简体中文**
 
-[60 秒启动](#quickstart) · [客观对照](#compare) · [实机演示](#live-demo) · [核心亮点](#why-talkalive) · [系统架构](#architecture) · [实测基准](#benchmarks) · [定制数字人](#custom-avatar) · [路线图](#roadmap)
+[60 秒启动](#quickstart) · [客观对照](#compare) · [实机演示](#live-demo) · [核心亮点](#why-talkalive) · [系统架构](#architecture) · [实测基准](#benchmarks) · [定制数字人](#custom-avatar) · [路线图](#roadmap) · [常见问题](#faq)
 
 </div>
 
@@ -482,6 +482,50 @@ export EDGE_TTS_VOICE="en-US-AriaNeural"
 
 **更远期**
 - [ ] PyPI 发布、稳定核心 API 与 `avatar-pack` 规范、扩充更多免版权官方样例角色包
+
+---
+
+<a id="faq"></a>
+
+## 常见问题（FAQ）
+
+### 1. TalkAlive 和 LiveTalking / Open-LLM-VTuber / Duix-Avatar 有什么区别，怎么选？
+
+- **TalkAlive**（核心 Apache-2.0，零权重入仓）：适合需要模块化 WebRTC 实时推流、6 槽位 25 个内置 Provider、零构建管理后台 TalkAlive Studio（`/admin`）、9 态 `[emo:*]` 情绪动作编排以及浏览器 WebGL2 绿幕实时换景的团队；同时提供静态浏览器 Demo 与 60s CPU 演练模式。
+- **[LiveTalking](https://github.com/lipku/LiveTalking)**（Apache-2.0，TalkAlive GPU Worker 上游）：适合只需要轻量 GPU WebRTC/RTMP 实时推流 Worker、服务端视频拼接，且不需要内置浏览器 WebGL2 抠像台与 Studio 后台的场景。
+- **[Open-LLM-VTuber](https://github.com/Open-LLM-VTuber/Open-LLM-VTuber)**（后端 MIT；前端自 `v1.2+` 为自定义 Open-LLM-VTuber License 1.0；Live2D 素材受 Live2D 条款约束）：适合偏好 Live2D 2D 动漫角色与跨平台桌面/网页对话的场景（非写实绿幕 WebGL2 抠像）。
+- **[Duix-Avatar](https://github.com/duixcom/Duix-Avatar)**（自定义 DUIX.COM 社区协议，须署名，超 MAU/营收门槛需另签商授）：适合离线写实数字人视频生成与克隆管线，不主打实时 WebRTC 对话打断。
+
+### 2. 没有 GPU 能不能跑？浏览器 Demo 和本地 CPU 启动分别能体验到什么？
+
+可以。**[浏览器零安装在线试玩](https://dingguoliang8-eng.github.io/TalkAlive/)** 无需安装和显卡，可直接体验全部 10 套开源免费形象、9 态动作切换、WebGL2 绿幕实时换景、`[emo:*]` 字幕净化、实时打断与纯前端 BYOK 对话（未开启 BYOK 时播放预录演示语音）。本地 CPU 运行 **`./scripts/quickstart.sh`**（Python >= 3.11，约 60 秒）可启动完整交互舞台（`/`）、TalkAlive Studio（`/admin`）与演练模式（`mock` 后端或原生帧率 `stylized_3d`，并可搭配 `edge_tts` / 纯 CPU 离线 `kokoro_local` 与 `sensevoice_local`）。真人写实实时修嘴（`MuseTalk 1.5`）仍需 CUDA 或 Apple Silicon MPS GPU。
+
+### 3. 商用许可边界是什么？
+
+TalkAlive 核心代码（`runtime/`、`web/`、`scripts/`、`config/`、`skills/avatar-pack/`）采用 **Apache-2.0** 协议，Git 仓库与 Docker 镜像**零模型权重入仓**。各上游权重与在线接口许可须按 [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) 逐项自核：
+
+- `musetalk-1.5`：代码 MIT；商用前须核查 HDTF、`face-parsing`（CelebAMask-HQ）、`sd-vae-ft-mse`（CreativeML Open RAIL-M）与 `s3fd.pth`（WIDER FACE 非商用）条款。
+- `wav2lip-256` / `wav2lip-384`：**仅限非商用研究**（LRS2）。
+- `quicktalk`：**仅限研究评估**（需显式开启 `ENABLE_QUICKTALK=1`，含非商用 InsightFace）。
+- `edge_tts`：LGPL-3.0 + 非官方 Microsoft Edge 接口（无商用 SLA，商用请替换为 `openai_tts` 或合规商用 TTS）。
+- `kokoro_local`：权重 Apache-2.0 + 随包 `espeak-ng-data`（`GPL-3.0-or-later`）；`f5_tts`：代码 MIT + Emilia `CC-BY-NC-4.0` 权重。
+
+### 4. 实时打断延迟是多少？
+
+在 RTX 4090 D 实机演示录屏中，**`6 ms`** 是**单次实测的 `turn_id` 取消事件耗时**；**`<50 ms`** 是包含取消大模型流式输出并清空 PCM 队列回待机在内的**端到端目标上限**，不等同于任意公网或云端 API 场景下的最坏延迟保证。
+
+### 5. 如何接入自己的大模型或自定义数字人形象？
+
+- **大模型（BYOK / 自托管）**：在浏览器体验台（`studio.html`）点击「**配置 → BYOK 自由对话**」（支持 `OpenAI` / `DeepSeek` / `OpenRouter` / 本地 `Ollama`），API Key **仅驻留当前标签页浏览器内存**，绝不写入 `localStorage`、`sessionStorage` 或 Cookie。自托管实例可在 `/admin#models`（纯内存 `InMemorySecretStore`）配置 17 组 `openai_compat` 预设（另有 `anthropic_messages` / `dify`），或设置 `OPENAI_BASE_URL` / `OPENAI_API_KEY` / `OPENAI_MODEL`。
+- **自定义数字人**：使用 `skills/avatar-pack`（AI Agent Skill + CLI），从 1 张正面照或零原照（`cast`）制作 9 态角色包，详见 [简体中文定制指南](docs/avatar-pack-guide.md)（[English Guide](docs/avatar-pack-guide_en.md)）与 [`skills/avatar-pack/SKILL.md`](skills/avatar-pack/SKILL.md)。
+
+### 6. 生产 GPU 推荐什么配置？
+
+以下数据均取自 [`docs/benchmarks.md`](docs/benchmarks.md) 实测基准：
+
+- **全本地离线旗舰 — NVIDIA RTX 4090（48 GB 显存，CUDA 12.8；或 24 GB+ 档位）**：`MuseTalk 1.5`（`sd-vae fp16, bs=8`）单跑 **`92.2 FPS`**，与 27B LLM + `Qwen3-TTS-1.7B`（`0.66–0.76s` / 24 字，`67 ms` TTFB）三并发 100% 满载时仍稳守 **`29.6 FPS`**；`Qwen3-ASR-0.6B` 为 `0.15s` / 5.3s（`RTF 0.028`）。
+- **甜点推荐档 — Apple M5（32 GB 统一内存，MPS/MLX）或 8–12 GB 显卡**：建议**仅将 `MuseTalk 1.5` 放在 GPU**（`TAESD fp16, bs=4`：单跑 **`32.6–34.0 FPS`**，搭配云端 LLM + `Edge-TTS` / CPU `kokoro_local` 为 **`29.5–34.0 FPS`**）；若在 M5 同卡跑 4B LLM + 0.5B TTS，`MuseTalk 1.5` 会降至 `16.2–20.8 FPS`。
+- **最低显存参考**：`musetalk-1.5` 最低 6 GB（推荐 8–12 GB+）；`mock` 需 0 GB。
 
 ---
 

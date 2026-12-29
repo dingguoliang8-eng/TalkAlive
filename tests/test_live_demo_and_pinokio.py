@@ -403,3 +403,70 @@ def test_conversion_funnel_lang_autodetect_mobile_github_and_readme_top80() -> N
         assert "./scripts/quickstart.sh" in top80, f"{readme_name} top 80 missing quickstart.sh"
         assert "ghcr.io/dingguoliang8-eng/talkalive:latest" in top80, f"{readme_name} top 80 missing ghcr docker run"
 
+
+def test_seo_geo_metadata_and_crawler_files_bundled(tmp_path: Path) -> None:
+    """Guard SEO meta tags, JSON-LD SoftwareApplication, robots.txt, sitemap.xml, llms.txt, and README FAQs."""
+    import re
+    import xml.etree.ElementTree as ET
+
+    out_dir = tmp_path / "_site"
+    build_live_demo(out_dir, repo_root=REPO_ROOT)
+
+    for rel in ("robots.txt", "sitemap.xml", "llms.txt"):
+        assert (out_dir / rel).is_file(), f"Missing bundled GEO/SEO file: {rel}"
+
+    robots = (out_dir / "robots.txt").read_text(encoding="utf-8")
+    assert "Allow: /" in robots
+    assert "Sitemap: https://dingguoliang8-eng.github.io/TalkAlive/sitemap.xml" in robots
+
+    sitemap_root = ET.fromstring((out_dir / "sitemap.xml").read_text(encoding="utf-8"))
+    ns = {"sm": "http://www.sitemaps.org/schemas/sitemap/0.9"}
+    locs = {el.text for el in sitemap_root.findall("sm:url/sm:loc", ns)}
+    assert "https://dingguoliang8-eng.github.io/TalkAlive/" in locs
+    assert "https://dingguoliang8-eng.github.io/TalkAlive/studio.html" in locs
+
+    llms_text = (out_dir / "llms.txt").read_text(encoding="utf-8")
+    assert "Apache-2.0" in llms_text
+    assert "<50 ms" in llms_text and "target" in llms_text.lower()
+    assert "mock" in llms_text and "60s" in llms_text
+    for proj in ("LiveTalking", "Open-LLM-VTuber", "Duix-Avatar", "docs/benchmarks.md"):
+        assert proj in llms_text
+
+    og_image_rel = "assets/readme/talkalive-social-preview-v2.png"
+    assert (REPO_ROOT / og_image_rel).is_file(), f"Missing og:image asset: {og_image_rel}"
+    og_image_url = f"https://raw.githubusercontent.com/dingguoliang8-eng/TalkAlive/main/{og_image_rel}"
+
+    for page_name, expected_url in (
+        ("index.html", "https://dingguoliang8-eng.github.io/TalkAlive/"),
+        ("studio.html", "https://dingguoliang8-eng.github.io/TalkAlive/studio.html"),
+    ):
+        html = (out_dir / page_name).read_text(encoding="utf-8")
+        assert '<meta name="description"' in html, f"{page_name} missing meta description"
+        assert f'<link rel="canonical" href="{expected_url}" />' in html, f"{page_name} missing canonical"
+        assert f'<meta property="og:image" content="{og_image_url}" />' in html, f"{page_name} bad og:image"
+        assert f'<meta property="og:url" content="{expected_url}" />' in html, f"{page_name} bad og:url"
+        assert '<meta name="twitter:card" content="summary_large_image" />' in html
+        assert f'<meta name="twitter:image" content="{og_image_url}" />' in html
+
+        ld_match = re.search(
+            r'<script\s+type="application/ld\+json">\s*(\{.*?\})\s*</script>',
+            html,
+            re.DOTALL,
+        )
+        assert ld_match, f"{page_name} missing JSON-LD block"
+        ld = json.loads(ld_match.group(1))
+        assert ld["@context"] == "https://schema.org"
+        assert ld["@type"] == "SoftwareApplication"
+        assert ld["url"] == expected_url
+        assert ld["programmingLanguage"] == "Python"
+        assert "apache.org/licenses/LICENSE-2.0" in ld["license"]
+        assert ld["codeRepository"] == "https://github.com/dingguoliang8-eng/TalkAlive"
+        for forbidden in ("aggregateRating", "ratingValue", "offers", "price", "downloadCount"):
+            assert forbidden not in ld, f"{page_name} JSON-LD must not fabricate {forbidden}"
+
+    for readme_name, heading in (("README.md", "## FAQ"), ("README_ZH.md", "## 常见问题（FAQ）")):
+        text = (REPO_ROOT / readme_name).read_text(encoding="utf-8")
+        assert '<a id="faq"></a>' in text and heading in text, f"{readme_name} missing FAQ section"
+        assert "6 ms" in text and "50 ms" in text, f"{readme_name} FAQ missing interrupt latency distinction"
+
+

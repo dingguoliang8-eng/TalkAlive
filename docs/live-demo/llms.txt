@@ -1,0 +1,54 @@
+# TalkAlive
+
+> Apache-2.0 modular real-time digital human runtime (v1.0.0 Studio) decoupling low-latency WebRTC lip-sync streaming, LLM-driven `[emo:*]` emotion choreography, 6 explicit-allowlist module slots (25 verified providers), WebGL2 browser green-screen chroma-key, and TalkAlive Studio (`/admin`).
+
+This file covers the full TalkAlive repository and its published browser Live Demo.
+
+## Core Capabilities
+
+- **6 explicit-allowlist module slots (25 verified providers)**: ASR (`6`), LLM (`3`, incl. 17 `openai_compat` presets), TTS (`9`, default `edge_tts`, offline CPU `kokoro_local`), LipSync (`2`: `mock` / `livetalking`), Knowledge (`3`: `local_docs`, `ragflow`, `off`), Tools (`2`: 4 enabled by default, `http_webhook` off by default).
+- **10 free open-source built-in avatar packs**: 6 existing packs + 4 native `1080×1920` v4 flagship packs (2 showroom + 2 pure green-screen with 5 official 9:16 backgrounds for browser WebGL2 chroma-key and dark-hair anti-spill compositing).
+- **9-state choreography & barge-in**: weighted `explain` rotation (`6:3:3:1`), BT.709 `seamlock` transitions, streaming `[emo:*]` / `<think>` sanitization, and `turn_id` barge-in (`6 ms` recorded cancellation event; `<50 ms` end-to-end target including LLM cancel & PCM queue flush).
+- **TalkAlive Studio (`/admin`)**: zero-build ES Module + SQLite console for roles, avatars, emotion mapping, async `MuseTalk 1.5` baking, knowledge bases, models, and `tad_*` device tokens with RAM-only secret storage.
+- **Browser Live Demo**: zero-install static showcase (`index.html` + `studio.html`) with optional pure-frontend BYOK chat (OpenAI / DeepSeek / OpenRouter / local Ollama; API key kept in tab memory only).
+
+## Comparison With Related Projects
+
+- **TalkAlive**: Core Apache-2.0 (0 weights bundled); WebRTC lip-sync + `[emo:*]` choreography + built-in WebGL2 browser chroma-key + Studio `/admin` + static browser demo and 60s CPU `mock` rehearsal mode.
+- **LiveTalking** (`lipku/LiveTalking`, GPU worker upstream): Apache-2.0 (upstream lip-sync weights separate); GPU-oriented WebRTC/RTMP streaming worker with server-side stitching and no built-in browser WebGL2 keying studio.
+- **Open-LLM-VTuber**: MIT backend; custom Open-LLM-VTuber License 1.0 Web UI (`v1.2+`); Live2D models under Live2D terms; Live2D 2D canvas with VAD interrupt (not photorealistic WebGL2 green-screen keying).
+- **Duix-Avatar**: Custom DUIX.COM Community License (attribution required; commercial agreement above MAU/revenue thresholds); offline photorealistic video generation/cloning pipeline (not WebRTC live barge-in).
+
+## Zero-Weight License Boundary
+
+- Core source code (`runtime/`, `web/`, `scripts/`, `config/`, `skills/avatar-pack/`): **Apache-2.0**.
+- **Zero model weights committed** to Git or Docker images; optional weights download separately via `scripts/download_weights.py`.
+- Audit upstream terms before commercial use: `musetalk-1.5` (MIT code; HDTF, CelebAMask-HQ `face-parsing`, `sd-vae-ft-mse` CreativeML Open RAIL-M, `s3fd.pth` WIDER FACE non-commercial); `wav2lip-256`/`wav2lip-384` (non-commercial research only, LRS2); `quicktalk` (research only, `ENABLE_QUICKTALK=1`, InsightFace); `edge_tts` (LGPL-3.0, unofficial Edge endpoint without commercial SLA); `kokoro_local` (Apache-2.0 weights + `espeak-ng-data` GPL-3.0-or-later); `f5_tts` (MIT code + Emilia CC-BY-NC-4.0 weights).
+
+## Measured Benchmarks (Summary)
+
+- **NVIDIA RTX 4090 (48 GB, CUDA 12.8)**: `MuseTalk 1.5` (`sd-vae fp16, bs=8`) `92.2 FPS` standalone / `29.6 FPS` under 3-way 100% GPU saturation (27B LLM + `Qwen3-TTS-1.7B`); `QuickTalk` (`fp32, bs=1`) `307.5 FPS` standalone → `22.0 FPS` saturated; `Qwen3-TTS-1.7B` `0.66–0.76s` / 24 chars (`67 ms` TTFB); `Qwen3-ASR-0.6B` `0.15s` / 5.3s (`RTF 0.028`).
+- **Apple M5 (32 GB unified memory, MPS/MLX)**: `MuseTalk 1.5` (`TAESD fp16, bs=4`) `32.6–34.0 FPS` standalone / `29.5–34.0 FPS` with cloud LLM + `Edge-TTS` / `16.2–20.8 FPS` with local 4B LLM + 0.5B TTS; `kokoro_local` CPU `3.90–4.23s` (`RTF 0.58–0.75`, `140 MB`); `SenseVoice int8` (`233 MB`, 0 GPU).
+
+## Quickstart
+
+- **Browser Live Demo (zero install)**: https://dingguoliang8-eng.github.io/TalkAlive/
+- **60s Local CPU Rehearsal Mode** (`mock` backend, Python >= 3.11; Windows: `.\scripts\quickstart.bat`): `git clone https://github.com/dingguoliang8-eng/TalkAlive.git && cd TalkAlive && ./scripts/quickstart.sh`
+- **Local GPU Mode** (`config/talkalive.gpu.yaml`): `./scripts/quickstart.sh --gpu`
+- **Docker GHCR**: loopback-only demo requires `-e TALKALIVE_ALLOW_UNAUTHENTICATED_PUBLIC=1` with `-p 127.0.0.1:8000:8000`; LAN/public requires `-e TALKALIVE_ADMIN_TOKEN=<secret>`.
+
+## Key Links
+
+- [Live Demo](https://dingguoliang8-eng.github.io/TalkAlive/)
+- [Interactive Studio](https://dingguoliang8-eng.github.io/TalkAlive/studio.html)
+- [GitHub Repository](https://github.com/dingguoliang8-eng/TalkAlive)
+- [README (EN)](https://github.com/dingguoliang8-eng/TalkAlive/blob/main/README.md)
+- [README (ZH)](https://github.com/dingguoliang8-eng/TalkAlive/blob/main/README_ZH.md)
+- [Hardware Benchmarks](https://github.com/dingguoliang8-eng/TalkAlive/blob/main/docs/benchmarks.md)
+- [Third-Party Licenses](https://github.com/dingguoliang8-eng/TalkAlive/blob/main/THIRD_PARTY_LICENSES.md)
+- [Deployment Guide (EN)](https://github.com/dingguoliang8-eng/TalkAlive/blob/main/docs/deployment_en.md)
+- [Deployment Guide (ZH)](https://github.com/dingguoliang8-eng/TalkAlive/blob/main/docs/deployment.md)
+- [Custom Avatar Guide (EN)](https://github.com/dingguoliang8-eng/TalkAlive/blob/main/docs/avatar-pack-guide_en.md)
+- [Custom Avatar Guide (ZH)](https://github.com/dingguoliang8-eng/TalkAlive/blob/main/docs/avatar-pack-guide.md)
+- [Usage Guide (EN)](https://github.com/dingguoliang8-eng/TalkAlive/blob/main/docs/usage_en.md)
+- [Apache-2.0 License](https://github.com/dingguoliang8-eng/TalkAlive/blob/main/LICENSE)
