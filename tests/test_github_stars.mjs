@@ -22,7 +22,7 @@ function createMemoryStorage() {
 
 function createFakeEl() {
   const classes = new Set(['hidden']);
-  const attrs = new Map();
+  const attrs = new Map([['aria-hidden', 'true']]);
   return {
     textContent: '',
     classList: {
@@ -42,6 +42,7 @@ function createFakeEl() {
     },
     setAttribute: (k, v) => attrs.set(k, String(v)),
     getAttribute: (k) => attrs.get(k) ?? null,
+    removeAttribute: (k) => attrs.delete(k),
   };
 }
 
@@ -93,8 +94,12 @@ test('initGitHubStars fetches public REST API, caches result, and renders count'
   assert.equal(count, 17);
   assert.equal(calls, 1);
   assert.equal(elA.textContent, '17');
+  assert.equal(elA.getAttribute('aria-label'), '17 GitHub stars');
+  assert.equal(elA.getAttribute('aria-hidden'), null);
   assert.equal(elA.classList.contains('hidden'), false);
   assert.equal(elB.textContent, '17');
+  assert.equal(elB.getAttribute('aria-label'), '17 GitHub stars');
+  assert.equal(elB.getAttribute('aria-hidden'), null);
   assert.equal(elB.classList.contains('hidden'), false);
 
   // Second call within TTL must hit cache without another network request
@@ -106,7 +111,45 @@ test('initGitHubStars fetches public REST API, caches result, and renders count'
   assert.equal(cached, 17);
   assert.equal(calls, 1);
   assert.equal(elC.textContent, '17');
+  assert.equal(elC.getAttribute('aria-hidden'), null);
   assert.equal(elC.classList.contains('hidden'), false);
+});
+
+test('initGitHubStars tolerates sessionStorage SecurityError on default access', async () => {
+  const prevDesc = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const blockedWindow = {};
+  Object.defineProperty(blockedWindow, 'sessionStorage', {
+    configurable: true,
+    get() {
+      const err = new Error('Storage access blocked');
+      err.name = 'SecurityError';
+      throw err;
+    },
+  });
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: blockedWindow,
+  });
+
+  try {
+    const el = createFakeEl();
+    const doc = { querySelectorAll: () => [el] };
+    const count = await initGitHubStars({
+      doc,
+      fetchFn: async () => ({ ok: true, json: async () => ({ stargazers_count: 23 }) }),
+      now: 2000,
+    });
+    assert.equal(count, 23);
+    assert.equal(el.textContent, '23');
+    assert.equal(el.getAttribute('aria-hidden'), null);
+    assert.equal(el.classList.contains('hidden'), false);
+  } finally {
+    if (prevDesc) {
+      Object.defineProperty(globalThis, 'window', prevDesc);
+    } else {
+      delete globalThis.window;
+    }
+  }
 });
 
 test('initGitHubStars degrades silently on HTTP errors, network errors, and invalid counts', async () => {
@@ -127,14 +170,18 @@ test('initGitHubStars degrades silently on HTTP errors, network errors, and inva
     });
     assert.equal(count, null);
     assert.equal(el.textContent, '');
+    assert.equal(el.getAttribute('aria-hidden'), 'true');
     assert.equal(el.classList.contains('hidden'), true);
   }
 });
 
-test('renderStarCount leaves badge hidden when count is invalid', () => {
+test('renderStarCount leaves badge hidden with aria-hidden when count is invalid', () => {
   const el = createFakeEl();
   el.textContent = '9';
+  el.removeAttribute('aria-hidden');
   el.classList.remove('hidden');
   renderStarCount([el], null);
+  assert.equal(el.textContent, '');
+  assert.equal(el.getAttribute('aria-hidden'), 'true');
   assert.equal(el.classList.contains('hidden'), true);
 });

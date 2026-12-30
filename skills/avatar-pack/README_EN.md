@@ -42,7 +42,7 @@ avatar-pack anchor-prompt --source-photo ./source_photo.jpg --framing full_body 
 avatar-pack images --spec ./project.aliyun_anchor.yaml --dry-run
 ```
 
-### 2. Build & Verify (zero-cost `local_import` route)
+### 2. Build & Verify (zero API cost `local_import` route)
 
 Put 9 start/end-locked silent clips (`demo_<state>.mp4` or `<state>.mp4`, including a real animated `idle`) into `./input_videos/`, then run:
 

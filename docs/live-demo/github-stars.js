@@ -44,6 +44,14 @@ export function writeCachedStars(count, storage, now = Date.now()) {
   }
 }
 
+export function safeSessionStorage() {
+  try {
+    return typeof window !== 'undefined' ? window.sessionStorage : null;
+  } catch {
+    return null;
+  }
+}
+
 export function renderStarCount(elements, count) {
   const formatted = formatStarCount(count);
   for (const el of elements || []) {
@@ -51,17 +59,19 @@ export function renderStarCount(elements, count) {
     if (formatted === null) {
       el.textContent = '';
       el.classList.add('hidden');
+      el.setAttribute('aria-hidden', 'true');
       continue;
     }
     el.textContent = formatted;
     el.setAttribute('aria-label', `${count} GitHub stars`);
+    el.removeAttribute('aria-hidden');
     el.classList.remove('hidden');
   }
 }
 
 export async function initGitHubStars({
   doc = typeof document !== 'undefined' ? document : null,
-  storage = typeof window !== 'undefined' ? window.sessionStorage : null,
+  storage = safeSessionStorage(),
   fetchFn = typeof fetch !== 'undefined' ? fetch : null,
   now = Date.now(),
 } = {}) {
