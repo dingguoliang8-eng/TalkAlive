@@ -1,5 +1,7 @@
 # TalkAlive `avatar-pack` CLI — Model-Agnostic 9-State Foundation Pack
 
+> **Quick Links**: [Concise English Quick Start (`README_EN.md`)](./README_EN.md) · [Agent Skill Spec (`SKILL.md`)](./SKILL.md)
+
 `skills/avatar-pack` is TalkAlive's **model-agnostic 9-state digital human foundation pack**:
 
 - **Verified & Recommended Route (1-Photo Reproducible)**: Currently the **only visually verified recommended generation route** is **`Google Omni 1.2 Flash`** (Google Flow Frames / Vertex AI, start/end same-image hard lock, `4s / 9:16`, used to build TalkAlive's official female 9-state Demo), packaged directly via `examples/project.local_import.yaml`.

@@ -59,6 +59,8 @@ docker run --rm -p 8000:8000 -e TALKALIVE_ADMIN_TOKEN=<your-strong-secret> ghcr.
 ```
 
 > Also available via **[Browser Live Demo](https://dingguoliang8-eng.github.io/TalkAlive/)**, **Pinokio**, **Docker Compose**, and **CUDA / Apple Silicon GPU mode** — see [Full Quickstart & GPU Deployment](#quickstart-gpu).
+>
+> **AI Agent Skill (`avatar-pack`)**: Build a seamless 9-state avatar pack from 1 photo with Claude Code, Codex, OpenClaw, Cursor, or Antigravity — load [`skills/avatar-pack/SKILL.md`](skills/avatar-pack/SKILL.md) (see [English Quick Start](skills/avatar-pack/README_EN.md)).
 
 ---
 
@@ -405,7 +407,7 @@ Use the built-in **`skills/avatar-pack`** (AI Agent Skill + CLI) to turn **1 cle
   - **Existing 6 packs (`assets/`)**: [`demo-avatar/`](assets/demo-avatar/manifest.json) (9-state realistic), [`demo-avatar-male/`](assets/demo-avatar-male/manifest.json) (9-state realistic), [`demo-avatar-3d/`](assets/demo-avatar-3d/manifest.json) (9-state `stylized_3d`), [`demo-avatar-qwen-showroom/`](assets/demo-avatar-qwen-showroom/manifest.json) (9-state realistic), [`demo-avatar-qwen-livestream/`](assets/demo-avatar-qwen-livestream/manifest.json) (8-state realistic), and [`demo-avatar-gflow-livestream/`](assets/demo-avatar-gflow-livestream/manifest.json) (8-state realistic).
   - **New 4 flagship v4 packs (`assets/`)**: [`demo-avatar-showroom-female/`](assets/demo-avatar-showroom-female/manifest.json) (`showroom_female_v4`, real showroom), [`demo-avatar-showroom-male/`](assets/demo-avatar-showroom-male/manifest.json) (`showroom_male_v4`, real showroom), [`demo-avatar-greenscreen-female/`](assets/demo-avatar-greenscreen-female/manifest.json) (`greenscreen_female_v4`, pure green-screen), and [`demo-avatar-greenscreen-male/`](assets/demo-avatar-greenscreen-male/manifest.json) (`greenscreen_male_v4`, pure green-screen).
 
-Guides: **[English Guide](docs/avatar-pack-guide_en.md)** · **[简体中文指南](docs/avatar-pack-guide.md)** · **[`avatar-pack` README](skills/avatar-pack/README.md)** · **[SKILL.md](skills/avatar-pack/SKILL.md)**
+Guides: **[English Guide](docs/avatar-pack-guide_en.md)** · **[简体中文指南](docs/avatar-pack-guide.md)** · **[`avatar-pack` English Quick Start](skills/avatar-pack/README_EN.md)** · **[Full README](skills/avatar-pack/README.md)** · **[SKILL.md](skills/avatar-pack/SKILL.md)**
 
 ---
 

@@ -1,6 +1,6 @@
 # TalkAlive avatar-pack — Aliyun DashScope Preset (Domestic Flagship Default)
 # Status: experimental (until full 9-state real-run verification)
-# Auth: export DASHSCOPE_API_KEY="sk-..."
+# Auth: export DASHSCOPE_API_KEY="your-dashscope-api-key"
 # Region: cn (Beijing, dashscope.aliyuncs.com) | intl (Singapore, dashscope-intl.aliyuncs.com)
 
 schema_version: "1.0"
