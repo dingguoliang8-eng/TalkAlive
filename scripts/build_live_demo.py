@@ -83,6 +83,7 @@ def build_live_demo(out_dir: Path, repo_root: Path = REPO_ROOT) -> dict[str, obj
     for name in (
         "index.html",
         "home.js",
+        "github-stars.js",
         "studio.html",
         "theme.css",
         "live-demo.js",
@@ -123,6 +124,7 @@ def build_live_demo(out_dir: Path, repo_root: Path = REPO_ROOT) -> dict[str, obj
     # 2b. Cache-bust CSS & ES module imports (exact delimiters prevent corrupting './catalog.json')
     css_ver = _file_version(out_dir / "theme.css")
     home_ver = _file_version(out_dir / "home.js")
+    gh_stars_ver = _file_version(out_dir / "github-stars.js")
     ec_ver = _file_version(web_out / "emotion-controller.js")
     id_ver = _file_version(web_out / "ice-diagnostics.js")
     wc_path = web_out / "webrtc-client.js"
@@ -156,12 +158,14 @@ def build_live_demo(out_dir: Path, repo_root: Path = REPO_ROOT) -> dict[str, obj
     index_text = index_path.read_text(encoding="utf-8")
     index_text = re.sub(r"\./theme\.css(?=['\"])", f"./theme.css?v={css_ver}", index_text)
     index_text = re.sub(r"\./home\.js(?=['\"])", f"./home.js?v={home_ver}", index_text)
+    index_text = re.sub(r"\./github-stars\.js(?=['\"])", f"./github-stars.js?v={gh_stars_ver}", index_text)
     index_path.write_text(index_text, encoding="utf-8")
 
     studio_path = out_dir / "studio.html"
     studio_text = studio_path.read_text(encoding="utf-8")
     studio_text = re.sub(r"\./theme\.css(?=['\"])", f"./theme.css?v={css_ver}", studio_text)
     studio_text = re.sub(r"\./live-demo\.js(?=['\"])", f"./live-demo.js?v={live_ver}", studio_text)
+    studio_text = re.sub(r"\./github-stars\.js(?=['\"])", f"./github-stars.js?v={gh_stars_ver}", studio_text)
     studio_path.write_text(studio_text, encoding="utf-8")
 
     # 3. Emotion schema config

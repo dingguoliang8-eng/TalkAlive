@@ -184,7 +184,7 @@ const I18N = {
     avatarSwitchError: '切换角色失败',
     avatar3dUnavailable:
       '3D 卡通角色包暂未就绪，当前保持展厅写实形象。',
-    linkRepo: 'GitHub',
+    linkRepo: 'Star on GitHub',
     inlineRehearsal: '完整演示',
     quickHappy: '微笑打招呼',
     quickHappyPrompt: '做个开心的表情，并介绍一下 TalkAlive',
@@ -275,7 +275,7 @@ const I18N = {
     avatarSwitchError: 'Failed to switch avatar',
     avatar3dUnavailable:
       'The 3D cartoon pack is not available yet; staying on the showroom anchor.',
-    linkRepo: 'GitHub',
+    linkRepo: 'Star on GitHub',
     inlineRehearsal: 'Full Demo',
     quickHappy: 'Smile',
     quickHappyPrompt: 'Show a happy expression and briefly introduce TalkAlive!',
@@ -1581,7 +1581,7 @@ function applyLanguage(lang, { persist = true } = {}) {
   if (els.tabByokBtn) els.tabByokBtn.textContent = byokState.enabled ? d.tabByokActive : d.tabByok;
   if (els.tabDevBtn) els.tabDevBtn.textContent = d.tabDev;
   if (els.linkRepo) {
-    const labelSpan = els.linkRepo.querySelector('span');
+    const labelSpan = els.linkRepo.querySelector('.nav-github-label-full') || els.linkRepo.querySelector('span');
     if (labelSpan) labelSpan.textContent = d.linkRepo;
     else els.linkRepo.textContent = d.linkRepo;
   }

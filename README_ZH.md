@@ -59,6 +59,8 @@ docker run --rm -p 8000:8000 -e TALKALIVE_ADMIN_TOKEN=<your-strong-secret> ghcr.
 ```
 
 > 同时支持 **[浏览器零安装试玩](https://dingguoliang8-eng.github.io/TalkAlive/)**、**Pinokio 一键安装**、**Docker Compose** 与 **CUDA / Apple Silicon GPU 模式**，详见下方 [更多部署方式（Pinokio / Docker / GPU）](#quickstart-gpu)。
+>
+> **AI Agent Skill（`avatar-pack`）**：支持在 Claude Code / Codex / OpenClaw / Cursor / Antigravity 中直接加载 [`skills/avatar-pack/SKILL.md`](skills/avatar-pack/SKILL.md) 用 1 张照片生成 9 态数字人包（英文快速上手见 [`skills/avatar-pack/README_EN.md`](skills/avatar-pack/README_EN.md)）。
 
 ---
 
@@ -405,7 +407,7 @@ export EDGE_TTS_VOICE="en-US-AriaNeural"
   - **既有 6 套（`assets/`）**：[`demo-avatar/`](assets/demo-avatar/manifest.json)（写实 9 态）、[`demo-avatar-male/`](assets/demo-avatar-male/manifest.json)（写实 9 态）、[`demo-avatar-3d/`](assets/demo-avatar-3d/manifest.json)（`stylized_3d` 9 态）、[`demo-avatar-qwen-showroom/`](assets/demo-avatar-qwen-showroom/manifest.json)（写实 9 态）、[`demo-avatar-qwen-livestream/`](assets/demo-avatar-qwen-livestream/manifest.json)（写实 8 态）与 [`demo-avatar-gflow-livestream/`](assets/demo-avatar-gflow-livestream/manifest.json)（写实 8 态）。
   - **新增 4 套旗舰 v4（`assets/`）**：[`demo-avatar-showroom-female/`](assets/demo-avatar-showroom-female/manifest.json)（`showroom_female_v4`，实景展厅女）、[`demo-avatar-showroom-male/`](assets/demo-avatar-showroom-male/manifest.json)（`showroom_male_v4`，实景展厅男）、[`demo-avatar-greenscreen-female/`](assets/demo-avatar-greenscreen-female/manifest.json)（`greenscreen_female_v4`，纯绿幕女）、[`demo-avatar-greenscreen-male/`](assets/demo-avatar-greenscreen-male/manifest.json)（`greenscreen_male_v4`，纯绿幕男）。
 
-教程入口：**[简体中文指南](docs/avatar-pack-guide.md)** · **[English Guide](docs/avatar-pack-guide_en.md)** · **[`avatar-pack` README](skills/avatar-pack/README.md)** · **[SKILL.md](skills/avatar-pack/SKILL.md)**
+教程入口：**[简体中文指南](docs/avatar-pack-guide.md)** · **[English Guide](docs/avatar-pack-guide_en.md)** · **[英文快速上手](skills/avatar-pack/README_EN.md)** · **[`avatar-pack` README](skills/avatar-pack/README.md)** · **[SKILL.md](skills/avatar-pack/SKILL.md)**
 
 ---
 

@@ -470,3 +470,51 @@ def test_seo_geo_metadata_and_crawler_files_bundled(tmp_path: Path) -> None:
         assert "6 ms" in text and "50 ms" in text, f"{readme_name} FAQ missing interrupt latency distinction"
 
 
+def test_star_cta_and_skill_en_entrypoints(tmp_path: Path) -> None:
+    """Guard Star on GitHub CTA with live/fallback counter, skill EN entry, and README highlights."""
+    out_dir = tmp_path / "_site"
+    build_live_demo(out_dir, repo_root=REPO_ROOT)
+
+    assert (out_dir / "github-stars.js").is_file(), "github-stars.js must be bundled into _site"
+    for page_name in ("index.html", "studio.html"):
+        html = (out_dir / page_name).read_text(encoding="utf-8")
+        assert "Star on GitHub" in html, f"{page_name} missing Star on GitHub CTA"
+        assert "data-github-stars" in html, f"{page_name} missing data-github-stars slot"
+        assert "./github-stars.js?v=" in html, f"{page_name} missing cache-busted github-stars.js import"
+
+    # studio live-demo.js preserves memory-only rule and never clobbers star badge span
+    live_js = (REPO_ROOT / "docs" / "live-demo" / "live-demo.js").read_text(encoding="utf-8")
+    assert "sessionStorage." not in live_js
+    assert "Star on GitHub" in live_js
+    assert "nav-github-label-full" in live_js
+
+    # skills/avatar-pack bilingual/English entry & hygiene
+    skill_dir = REPO_ROOT / "skills" / "avatar-pack"
+    skill_md = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
+    assert "## English Overview" in skill_md
+    assert "Claude Code" in skill_md and "OpenClaw" in skill_md
+    assert "AWAITING_ANCHOR_REVIEW" in skill_md
+    assert "README_EN.md" in skill_md
+
+    readme_en = (skill_dir / "README_EN.md").read_text(encoding="utf-8")
+    assert "README.md" in readme_en and "SKILL.md" in readme_en
+    assert "pip install -e ./skills/avatar-pack" in readme_en
+    assert "AWAITING_ANCHOR_REVIEW" in readme_en
+    assert "curl" not in readme_en.lower()
+
+    readme_full = (skill_dir / "README.md").read_text(encoding="utf-8")
+    assert "README_EN.md" in readme_full
+
+    for yaml_name in ("project.google_gemini.yaml", "project.aliyun_dashscope.yaml", "project.aliyun_stylized_3d.yaml"):
+        ytext = (skill_dir / "examples" / yaml_name).read_text(encoding="utf-8")
+        assert '"AIza..."' not in ytext, f"{yaml_name} should use generic placeholder instead of AIza..."
+        assert '"sk-..."' not in ytext, f"{yaml_name} should use generic placeholder instead of sk-..."
+
+    # Main READMEs highlight skills/avatar-pack entry for Agents
+    for readme_name in ("README.md", "README_ZH.md"):
+        rtext = (REPO_ROOT / readme_name).read_text(encoding="utf-8")
+        assert "skills/avatar-pack/README_EN.md" in rtext, f"{readme_name} missing README_EN.md link"
+        assert "skills/avatar-pack/SKILL.md" in rtext, f"{readme_name} missing SKILL.md link"
+        assert "Claude Code" in rtext and "Codex" in rtext and "OpenClaw" in rtext
+
+

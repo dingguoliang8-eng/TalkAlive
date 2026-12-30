@@ -7,7 +7,7 @@
 #   - 完整保留角色全部配饰与图案（护目镜、手环、手套、服装印字等）
 #   - 自动跳过真人 Haar 闭嘴硬拦截，build 默认跳过 25fps 修嘴适配器（如需仍可显式加 --with-adapter 或 export-adapter）
 #
-# Auth: export DASHSCOPE_API_KEY="sk-..."
+# Auth: export DASHSCOPE_API_KEY="your-dashscope-api-key"
 
 schema_version: "1.0"
 character_id: "mascot_3d"

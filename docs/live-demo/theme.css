@@ -336,6 +336,33 @@ button, input, textarea, select {
   gap: 8px;
 }
 
+.nav-github-btn .nav-star-icon {
+  transition: color 0.16s ease, fill 0.16s ease;
+}
+
+.nav-github-btn:hover .nav-star-icon,
+.nav-github-btn:focus-visible .nav-star-icon {
+  color: #b45309;
+  fill: #d97706;
+}
+
+.nav-github-label-short {
+  display: none;
+}
+
+.nav-github-count {
+  display: inline-flex;
+  align-items: center;
+  padding-left: 8px;
+  margin-left: 2px;
+  border-left: 1px solid var(--hairline-strong);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  color: var(--body-strong);
+}
+
 .nav-menu-btn {
   display: none;
   width: 44px;
@@ -1810,6 +1837,15 @@ button, input, textarea, select {
   }
 }
 
+@media (max-width: 640px) {
+  .top-nav .nav-github-label-full {
+    display: none;
+  }
+  .top-nav .nav-github-label-short {
+    display: inline;
+  }
+}
+
 @media (max-width: 480px) {
   .top-nav-inner {
     gap: 8px;
@@ -1836,6 +1872,11 @@ button, input, textarea, select {
   .nav-actions .nav-github-btn {
     padding: 0 9px;
   }
+  .top-nav .nav-github-count {
+    padding-left: 5px;
+    margin-left: 1px;
+    font-size: 11.5px;
+  }
   .nav-menu-btn {
     width: 34px;
     height: 34px;
@@ -1844,5 +1885,29 @@ button, input, textarea, select {
   .nav-menu-btn .icon-lg {
     width: 16px;
     height: 16px;
+  }
+}
+
+@media (max-width: 390px) {
+  .top-nav-inner {
+    gap: 5px;
+  }
+  .brand-wordmark {
+    font-size: 18px;
+  }
+  .nav-actions {
+    gap: 4px;
+  }
+  .nav-actions .btn-sm {
+    padding: 0 7px;
+    font-size: 11.5px;
+  }
+  .nav-actions .nav-github-btn {
+    padding: 0 7px;
+    gap: 3px;
+  }
+  .top-nav .nav-github-count {
+    padding-left: 4px;
+    font-size: 11px;
   }
 }

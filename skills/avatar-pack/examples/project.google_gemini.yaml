@@ -1,6 +1,6 @@
 # TalkAlive avatar-pack — Google Gemini API Preset (Overseas Flagship Default)
 # Status: experimental (until full 9-state real-run verification)
-# Auth (Recommended): export GEMINI_API_KEY="AIza..."  (Google AI Studio Paid Tier: single key for image + video)
+# Auth (Recommended): export GEMINI_API_KEY="your-gemini-api-key"  (Google AI Studio Paid Tier: single key for image + video)
 # Auth (Enterprise): set backend: "vertex_adc" + vertex_project + GCP ADC/Service Account
 # Note: VERTEX_API_KEY (Vertex Express Mode) supports Step 0 image ONLY and is blocked before Step 1 video.
 
