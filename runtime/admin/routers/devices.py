@@ -155,14 +155,22 @@ def register_device_client_routes(device_router: APIRouter, state: Any) -> None:
         if err is not None:
             return err
         assert dev is not None
-        role_id = dev.get("pending_role_id") or dev.get("role_id")
-        role = state.store.get_role(role_id) if role_id else state.store.get_default_role()
+        pending_id = dev.get("pending_role_id")
+        role = None
+        if pending_id:
+            pending_role = state.store.get_role(pending_id)
+            if pending_role is not None and pending_role.get("is_enabled"):
+                role = pending_role
+            else:
+                pending_id = None
+        if role is None:
+            role = state.store.get_role(dev["role_id"]) if dev.get("role_id") else state.store.get_default_role()
         return JSONResponse(
             {
                 "ok": True,
                 "device_id": dev["id"],
                 "role": _sanitize_role_for_client(role, store=state.store),
-                "pending_role_id": dev.get("pending_role_id"),
+                "pending_role_id": pending_id,
             }
         )
 
