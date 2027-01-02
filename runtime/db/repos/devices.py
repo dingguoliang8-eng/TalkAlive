@@ -236,11 +236,13 @@ class DevicesRepoMixin:
         now = _now_iso()
         next_role = current["role_id"]
         next_pending = current["pending_role_id"]
-        if next_pending and reported_role_id == next_pending:
-            next_role = next_pending
-            next_pending = None
-        elif not next_role and reported_role_id and self.get_role(reported_role_id):
-            next_role = reported_role_id
+        if next_pending:
+            pending_role = self.get_role(next_pending)
+            if pending_role is None or not pending_role.get("is_enabled"):
+                next_pending = None
+            elif reported_role_id == next_pending:
+                next_role = next_pending
+                next_pending = None
         with self._lock:
             conn = self._connect()
             conn.execute(

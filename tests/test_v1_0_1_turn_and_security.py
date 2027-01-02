@@ -453,6 +453,117 @@ def test_public_token_mode_fail_closed_http_ws_and_device_role_lock(tmp_path: Pa
                 ws_rev.receive_json()
             assert getattr(exc_info.value, "code", None) == 4401
 
+        # 7. Unbound device (no explicit role_id) cannot self-assign VIP role via heartbeat or session
+        unbound_res = client.post(
+            "/api/v1/admin/devices",
+            headers=admin_hdr,
+            json={"device_name": "Lobby-Kiosk", "device_type": "web_kiosk"},
+        )
+        assert unbound_res.status_code == 201
+        unbound_id = unbound_res.json()["device"]["id"]
+        unbound_tok = unbound_res.json()["device_token"]
+        unbound_hdr = {"Authorization": f"Bearer {unbound_tok}"}
+
+        hb_try = client.post(
+            "/api/v1/device/heartbeat",
+            headers=unbound_hdr,
+            json={"client_version": "1.0.0", "role_id": role_b["id"]},
+        )
+        assert hb_try.status_code == 200
+        assert hb_try.json()["assigned_role"]["id"] == role_a["id"]
+        assert state.store.get_device(unbound_id)["role_id"] is None
+
+        role_check = client.get("/api/v1/device/role", headers=unbound_hdr)
+        assert role_check.status_code == 200
+        assert role_check.json()["role"]["id"] == role_a["id"]
+
+        sess_try = client.post(
+            "/api/v1/session",
+            headers=unbound_hdr,
+            json={"backend": "mock", "role_id": role_b["id"]},
+        )
+        assert sess_try.status_code == 403
+        assert sess_try.json()["code"] == "ROLE_LOCKED"
+
+        # Unbound device omitting role_id automatically locks to the current default role
+        unbound_sess = client.post("/api/v1/session", headers=unbound_hdr, json={"backend": "mock"})
+        assert unbound_sess.status_code == 200
+        assert unbound_sess.json()["role_id"] == role_a["id"]
+        assert state.sessions[unbound_sess.json()["session_id"]].locked_role_id == role_a["id"]
+
+        # Changing the default role updates the effective lock for unbound devices without persisting role_id
+        role_c = client.post(
+            "/api/v1/admin/roles",
+            headers=admin_hdr,
+            json={
+                "name": "New Default Role",
+                "avatar_id": av["id"],
+                "voice_id": vc["id"],
+                "system_prompt": "DEFAULT_C",
+            },
+        ).json()["role"]
+        assert client.post(f"/api/v1/admin/roles/{role_c['id']}/set-default", headers=admin_hdr).status_code == 200
+        unbound_sess_c = client.post("/api/v1/session", headers=unbound_hdr, json={"backend": "mock"})
+        assert unbound_sess_c.status_code == 200
+        assert unbound_sess_c.json()["role_id"] == role_c["id"]
+        assert state.sessions[unbound_sess_c.json()["session_id"]].locked_role_id == role_c["id"]
+        assert client.get("/api/v1/device/role", headers=unbound_hdr).json()["role"]["id"] == role_c["id"]
+        # Restore role_a as default
+        assert client.post(f"/api/v1/admin/roles/{role_a['id']}/set-default", headers=admin_hdr).status_code == 200
+
+        # Pending role disabled before acknowledgment is cleared on heartbeat and never served by /device/role
+        role_tmp = client.post(
+            "/api/v1/admin/roles",
+            headers=admin_hdr,
+            json={
+                "name": "Temp Pending Role",
+                "avatar_id": av["id"],
+                "voice_id": vc["id"],
+                "system_prompt": "TEMP_ROLE",
+            },
+        ).json()["role"]
+        assert client.post(
+            f"/api/v1/admin/devices/{unbound_id}/role",
+            headers=admin_hdr,
+            json={"role_id": role_tmp["id"]},
+        ).status_code == 200
+        assert client.put(
+            f"/api/v1/admin/roles/{role_tmp['id']}",
+            headers=admin_hdr,
+            json={"is_enabled": False},
+        ).status_code == 200
+        disabled_role_check = client.get("/api/v1/device/role", headers=unbound_hdr)
+        assert disabled_role_check.status_code == 200
+        assert disabled_role_check.json()["role"]["id"] == role_a["id"]
+        assert disabled_role_check.json()["pending_role_id"] is None
+        hb_disabled = client.post(
+            "/api/v1/device/heartbeat",
+            headers=unbound_hdr,
+            json={"client_version": "1.0.0", "role_id": role_tmp["id"]},
+        )
+        assert hb_disabled.status_code == 200
+        assert hb_disabled.json()["assigned_role"]["id"] == role_a["id"]
+        assert hb_disabled.json()["pending_role_id"] is None
+        assert state.store.get_device(unbound_id)["role_id"] is None
+        assert state.store.get_device(unbound_id)["pending_role_id"] is None
+
+        # Admin-approved pending_role_id assignment still transitions normally on matching heartbeat
+        assign_res = client.post(
+            f"/api/v1/admin/devices/{unbound_id}/role",
+            headers=admin_hdr,
+            json={"role_id": role_b["id"]},
+        )
+        assert assign_res.status_code == 200
+        hb_ack = client.post(
+            "/api/v1/device/heartbeat",
+            headers=unbound_hdr,
+            json={"client_version": "1.0.0", "role_id": role_b["id"]},
+        )
+        assert hb_ack.status_code == 200
+        assert hb_ack.json()["assigned_role"]["id"] == role_b["id"]
+        assert hb_ack.json()["pending_role_id"] is None
+        assert state.store.get_device(unbound_id)["role_id"] == role_b["id"]
+
 
 def test_loopback_none_mode_keeps_zero_config_ux(tmp_path: Path) -> None:
     cfg = _make_cfg(tmp_path, admin_token="")

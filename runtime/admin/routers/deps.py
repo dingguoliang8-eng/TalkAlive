@@ -245,6 +245,10 @@ def authenticate_client_credentials(
         )
         if dev is not None:
             bound_role = str(dev.get("role_id") or "").strip() or None
+            if bound_role is None:
+                default_role = state.store.get_default_role()
+                if default_role is not None:
+                    bound_role = str(default_role.get("id") or "").strip() or None
             return {
                 "kind": "device",
                 "auth_mode": "token",
